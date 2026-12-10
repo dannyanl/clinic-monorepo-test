@@ -2,7 +2,7 @@ from datetime import datetime, time, timedelta, timezone
 from uuid import uuid4
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
-from sqlalchemy import and_
+from sqlalchemy import and_, text
 from sqlalchemy.orm import Session, joinedload
 
 from app.api.v1.dependencies.auth import get_current_active_user, require_permission
@@ -100,11 +100,20 @@ def _resolve_duration(doctor: Doctor, weekday: int, appt_type: str) -> int:
 
 
 def _lock_doctor_for_booking(db: Session, doctor_id: int, *, load_details: bool = False) -> Doctor | None:
-    """Acquire the per-doctor transaction lock shared by every booking writer."""
+    """Acquire a transaction-scoped per-doctor lock shared by all booking writers.
+
+    PostgreSQL advisory locks avoid conflicts between the booking lock and the
+    foreign-key KEY SHARE locks taken when an appointment row is inserted.
+    """
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(
+            text("SELECT pg_advisory_xact_lock(hashtext('clinix:appointment-booking'), :doctor_id)"),
+            {"doctor_id": int(doctor_id)},
+        )
     query = db.query(Doctor).filter(Doctor.id == doctor_id)
     if load_details:
         query = query.options(joinedload(Doctor.user), joinedload(Doctor.schedules))
-    return query.with_for_update(of=Doctor).first()
+    return query.first()
 
 
 def _has_overlap(db: Session, doctor_id: int, starts_at: datetime, ends_at: datetime,
