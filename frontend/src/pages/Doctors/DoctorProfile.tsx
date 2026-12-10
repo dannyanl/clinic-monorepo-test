@@ -35,7 +35,7 @@ export default function DoctorProfile() {
   const [icalUrl, setIcalUrl] = useState("");
   const [copied, setCopied] = useState(false);
   const [sched, setSched] = useState({ weekday: 0, start_time: "09:00", end_time: "17:00", slot_minutes: 30 });
-  const [abs, setAbs] = useState({ date: "", reason: "" });
+  const [abs, setAbs] = useState({ start_date: "", end_date: "", reason: "" });
   const [err, setErr] = useState<string | null>(null);
 
   const isOwner = me?.role === "doctor" && doctor?.user_id === me?.id;
@@ -146,7 +146,7 @@ export default function DoctorProfile() {
             {absences.map((a) => (
               <div key={a.id} className="flex items-center gap-4 px-4 py-3 rounded-xl bg-amber-50 border border-amber-200">
                 <CalendarOff className="w-4 h-4 text-amber-600" />
-                <span className="font-semibold">{a.date}</span>
+                <span className="font-semibold">{a.start_date}{a.end_date !== a.start_date ? ` – ${a.end_date}` : ""}</span>
                 {a.reason && <span className="text-ink-600 text-sm">{a.reason}</span>}
               </div>
             ))}
@@ -208,8 +208,16 @@ export default function DoctorProfile() {
       <Modal open={absModal} onClose={() => setAbsModal(false)} title={t("doctors.absModal.title")} size="sm">
         <div className="space-y-4">
           <div>
-            <label className="label">{t("doctors.absModal.dateLabel")}</label>
-            <input className="input" type="date" value={abs.date} onChange={(e) => setAbs({ ...abs, date: e.target.value })} />
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="label">{t("doctors.absModal.dateLabel")} · Desde</label>
+                <input className="input" type="date" value={abs.start_date} onChange={(e) => setAbs({ ...abs, start_date: e.target.value, end_date: abs.end_date && abs.end_date < e.target.value ? e.target.value : abs.end_date })} min={new Date().toISOString().split("T")[0]} />
+              </div>
+              <div>
+                <label className="label">Hasta</label>
+                <input className="input" type="date" value={abs.end_date} onChange={(e) => setAbs({ ...abs, end_date: e.target.value })} min={abs.start_date || new Date().toISOString().split("T")[0]} />
+              </div>
+            </div>
           </div>
           <div>
             <label className="label">{t("doctors.absModal.reasonLabel")}</label>
@@ -218,7 +226,7 @@ export default function DoctorProfile() {
           {err && <div className="text-sm text-rose-600">{err}</div>}
           <div className="flex gap-2 justify-end">
             <button className="btn-secondary" onClick={() => setAbsModal(false)}>{t("common.cancel")}</button>
-            <button className="btn-primary" onClick={() => addAbs.mutate()} disabled={!abs.date || addAbs.isPending}>{t("common.save")}</button>
+            <button className="btn-primary" onClick={() => addAbs.mutate()} disabled={!abs.start_date || !abs.end_date || abs.end_date < abs.start_date || addAbs.isPending}>{t("common.save")}</button>
           </div>
         </div>
       </Modal>
