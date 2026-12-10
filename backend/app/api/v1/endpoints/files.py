@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
@@ -7,7 +9,7 @@ from app.config.settings import settings
 from app.core.phi_audit import log_phi
 from app.core.tenant_guard import block_superadmin_phi, tenant_scope_ids
 from app.database.database import get_db
-from app.models import Attachment, MedicalRecord, Patient, User
+from app.models import Attachment, Doctor, MedicalRecord, Patient, User
 from app.schemas import AttachmentOut
 from app.services.storage_service import open_for_download, save_upload
 
@@ -40,17 +42,59 @@ def _valid_file_signature(mime_type: str, header: bytes) -> bool:
     return False
 
 
-def _assert_staff_patient_scope(user: User, patient: Patient, db: Session) -> None:
+def _doctor_for_user(user: User, db: Session) -> Doctor:
+    doctor = db.query(Doctor).filter(Doctor.user_id == user.id).first()
+    if not doctor:
+        raise HTTPException(403, "Doctor profile required")
+    return doctor
+
+
+def _authorize_patient(user: User, patient: Patient, db: Session, action: str,
+                       *, record_id: int | None = None) -> None:
+    if user.role == "superadmin":
+        block_superadmin_phi(user)
     if user.role == "patient":
+        if patient.user_id != user.id or patient.tenant_id != user.tenant_id:
+            raise HTTPException(403, "Access denied")
+        if action == "write":
+            require_permission("medical_records", "write", "patient")(user, db)
+        else:
+            require_permission("medical_records", "read", "patient")(user, db)
         return
+
+    require_permission(
+        "medical_records", action, "admin", "doctor", "receptionist"
+    )(user, db)
     if patient.tenant_id not in tenant_scope_ids(user, db):
         raise HTTPException(403, "Access denied: wrong clinic")
 
+    if user.role == "doctor":
+        doctor = _doctor_for_user(user, db)
+        if record_id is None:
+            raise HTTPException(403, "Doctors must access attachments through their own medical records")
+        record = db.query(MedicalRecord).filter(
+            MedicalRecord.id == record_id,
+            MedicalRecord.patient_id == patient.id,
+            MedicalRecord.doctor_id == doctor.id,
+        ).first()
+        if not record:
+            raise HTTPException(403, "Access denied to this medical record")
 
-@router.post("/upload", response_model=AttachmentOut, status_code=201,
-             dependencies=[Depends(require_permission("medical_records", "write",
-                             "doctor", "admin", "receptionist"))])
+
+def _attachment_patient(db: Session, att: Attachment) -> Patient:
+    patient = db.get(Patient, att.patient_id)
+    if not patient:
+        raise HTTPException(404, "Attachment not found")
+    if att.record_id is not None:
+        record = db.get(MedicalRecord, att.record_id)
+        if not record or record.patient_id != patient.id:
+            raise HTTPException(404, "Attachment not found")
+    return patient
+
+
+@router.post("/upload", response_model=AttachmentOut, status_code=201)
 async def upload(
+    request: Request,
     file: UploadFile = File(...),
     patient_id: int = Form(...),
     record_id: int | None = Form(None),
@@ -61,92 +105,115 @@ async def upload(
     patient = db.get(Patient, patient_id)
     if not patient:
         raise HTTPException(404, "Patient not found")
-    _assert_staff_patient_scope(user, patient, db)
-    if file.content_type not in _ALLOWED_MIMES:
-        raise HTTPException(415, f"File type '{file.content_type}' is not allowed.")
-    if record_id is not None:
-        record = db.query(MedicalRecord).filter(
-            MedicalRecord.id == record_id,
-            MedicalRecord.patient_id == patient_id,
-        ).first()
-        if not record:
-            raise HTTPException(404, "Medical record not found for this patient")
+    _authorize_patient(user, patient, db, "write", record_id=record_id)
+
+    mime_type = file.content_type or ""
+    if mime_type not in _ALLOWED_MIMES:
+        raise HTTPException(415, "File type is not allowed")
 
     max_bytes = settings.MAX_UPLOAD_MB * 1024 * 1024
     total = 0
-    CHUNK = 1024 * 1024
-    while chunk := await file.read(CHUNK):
-        total += len(chunk)
-        if total > max_bytes:
-            await file.close()
-            raise HTTPException(413, f"Max upload size is {settings.MAX_UPLOAD_MB}MB")
-    if total == 0:
+    try:
+        while chunk := await file.read(1024 * 1024):
+            total += len(chunk)
+            if total > max_bytes:
+                raise HTTPException(413, f"Max upload size is {settings.MAX_UPLOAD_MB}MB")
+        if total == 0:
+            raise HTTPException(400, "Uploaded file is empty")
+        await file.seek(0)
+        header = await file.read(16)
+        if not _valid_file_signature(mime_type, header):
+            raise HTTPException(415, "File content does not match its declared type")
+        await file.seek(0)
+        storage_path, size = save_upload(file, subdir=f"patient_{patient_id}")
+    except HTTPException:
+        raise
+    except OSError as exc:
+        raise HTTPException(503, "File storage is temporarily unavailable") from exc
+    finally:
         await file.close()
-        raise HTTPException(400, "Uploaded file is empty")
 
-    file.file.seek(0)
-    header = file.file.read(16)
-    file.file.seek(0)
-    if not _valid_file_signature(file.content_type, header):
-        await file.close()
-        raise HTTPException(415, "File content does not match its declared type")
-
-    storage_path, size = save_upload(file, subdir=f"patient_{patient_id}")
-    await file.close()
     att = Attachment(
         patient_id=patient_id, record_id=record_id,
-        filename=file.filename or "file", content_type=file.content_type,
-        size_bytes=size, storage_path=storage_path, uploaded_by_id=user.id,
+        filename=Path(file.filename or "file").name[:255],
+        content_type=mime_type, size_bytes=size,
+        storage_path=storage_path, uploaded_by_id=user.id,
     )
-    db.add(att); db.commit(); db.refresh(att)
+    try:
+        db.add(att)
+        db.commit()
+        db.refresh(att)
+    except Exception:
+        db.rollback()
+        try:
+            Path(storage_path).unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+
     log_phi(
         db, user_id=user.id, patient_id=patient_id, action="edit",
         resource="attachment_upload", resource_id=att.id,
-        tenant_id=patient.tenant_id,
+        tenant_id=patient.tenant_id, request=request,
     )
     return att
 
 
-@router.get("/{att_id}/download",
-           dependencies=[Depends(require_permission("medical_records", "read",
-                           "doctor", "admin", "receptionist", "patient"))])
+@router.get("/{att_id}/download")
 def download(att_id: int, request: Request, db: Session = Depends(get_db),
              user: User = Depends(get_current_active_user)):
     block_superadmin_phi(user)
     att = db.get(Attachment, att_id)
     if not att:
-        raise HTTPException(404, "Not found")
-    patient = db.get(Patient, att.patient_id)
-    if user.role == "patient":
-        own = patient and patient.user_id == user.id
-        if not own:
-            raise HTTPException(403, "Forbidden")
-    elif patient is None or patient.tenant_id not in tenant_scope_ids(user, db):
-        raise HTTPException(403, "Access denied: wrong clinic")
+        raise HTTPException(404, "Attachment not found")
+    patient = _attachment_patient(db, att)
+    _authorize_patient(
+        user, patient, db, "read",
+        record_id=att.record_id if user.role == "doctor" else None,
+    )
+    try:
+        path = open_for_download(att.storage_path)
+    except (FileNotFoundError, PermissionError, ValueError):
+        raise HTTPException(404, "Attachment file not found")
     log_phi(
         db, user_id=user.id, patient_id=att.patient_id, action="download",
         resource="attachment", resource_id=att.id,
         tenant_id=patient.tenant_id, request=request,
     )
-    p = open_for_download(att.storage_path)
-    return FileResponse(p, filename=att.filename, media_type=att.content_type or "application/octet-stream")
+    return FileResponse(
+        path, filename=Path(att.filename).name,
+        media_type=att.content_type or "application/octet-stream",
+        content_disposition_type="attachment",
+    )
 
 
-@router.get("/patient/{patient_id}", response_model=list[AttachmentOut],
-           dependencies=[Depends(require_permission("medical_records", "read",
-                           "doctor", "admin", "receptionist", "patient"))])
+@router.get("/patient/{patient_id}", response_model=list[AttachmentOut])
 def list_patient_files(patient_id: int, request: Request, db: Session = Depends(get_db),
                        user: User = Depends(get_current_active_user)):
     block_superadmin_phi(user)
     patient = db.get(Patient, patient_id)
-    if user.role == "patient":
-        own = patient and patient.user_id == user.id
-        if not own:
-            raise HTTPException(403, "Forbidden")
-    elif patient is None or patient.tenant_id not in tenant_scope_ids(user, db):
-        raise HTTPException(403, "Access denied: wrong clinic")
-    rows = db.query(Attachment).filter(Attachment.patient_id == patient_id)\
-        .order_by(Attachment.created_at.desc()).all()
+    if not patient:
+        raise HTTPException(404, "Patient not found")
+
+    if user.role == "doctor":
+        doctor = _doctor_for_user(user, db)
+        _authorize_patient(user, patient, db, "read", record_id=-1)
+        rows = (
+            db.query(Attachment)
+            .join(MedicalRecord, Attachment.record_id == MedicalRecord.id)
+            .filter(
+                Attachment.patient_id == patient_id,
+                MedicalRecord.doctor_id == doctor.id,
+                MedicalRecord.patient_id == patient_id,
+            )
+            .order_by(Attachment.created_at.desc()).all()
+        )
+    else:
+        _authorize_patient(user, patient, db, "read")
+        rows = db.query(Attachment).filter(
+            Attachment.patient_id == patient_id
+        ).order_by(Attachment.created_at.desc()).all()
+
     log_phi(
         db, user_id=user.id, patient_id=patient_id, action="view",
         resource="attachment_list", tenant_id=patient.tenant_id,
