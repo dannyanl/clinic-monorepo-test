@@ -22,6 +22,11 @@ from app.schemas.ehr import CERTIFICATE_TYPES, CertificateCreate, CertificateOut
 router = APIRouter()
 
 
+def _escape_html(value: object) -> str:
+    """Escape untrusted values before inserting them into certificate HTML."""
+    return html.escape(str(value), quote=True)
+
+
 def _doctor_for(user: User, db: Session) -> Doctor:
     if user.role != Role.DOCTOR:
         raise HTTPException(403, "Only doctors can issue certificates")
