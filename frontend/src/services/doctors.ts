@@ -27,13 +27,13 @@ export const getDoctor = (id: number): Promise<Doctor> =>
 
 export const createDoctor = (data: {
   email: string; full_name: string; phone?: string; password: string;
-  specialty_id: number; license_number: string; bio?: string; consultation_fee?: number;
+  specialty_id: number; license_number: string; bio?: string; consultation_fee?: number; accepts_telemedicine?: boolean;
 }): Promise<Doctor> =>
   api.post<Doctor>("/doctors/", data).then((r) => r.data);
 
 export const updateDoctor = (id: number, data: Partial<{
   full_name: string; phone: string; bio: string;
-  consultation_fee: number; specialty_id: number; is_active: boolean;
+  consultation_fee: number; accepts_telemedicine: boolean; specialty_id: number; is_active: boolean;
 }>): Promise<Doctor> =>
   api.patch<Doctor>(`/doctors/${id}`, data).then((r) => r.data);
 
