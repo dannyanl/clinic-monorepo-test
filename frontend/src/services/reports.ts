@@ -17,17 +17,43 @@ export async function getDoctorDashboard(): Promise<{
   return data;
 }
 
-export async function getOccupancy(date_from: string, date_to: string) {
+export interface OccupancyReport {
+  doctor_id: number;
+  doctor_name: string;
+  total_slots: number;
+  booked_slots: number;
+  /** Ratio in the range 0..1. */
+  occupancy_rate: number;
+}
+
+export interface CancellationReport {
+  period_start: string;
+  period_end: string;
+  total: number;
+  cancelled: number;
+  no_show: number;
+  /** Ratio in the range 0..1; includes cancellations and no-shows. */
+  cancellation_rate: number;
+}
+
+export interface RevenueReport {
+  period_start: string;
+  period_end: string;
+  total_revenue: number;
+  by_doctor: Record<string, number>;
+}
+
+export async function getOccupancy(date_from: string, date_to: string): Promise<OccupancyReport[]> {
   const { data } = await api.get("/reports/occupancy", { params: { date_from, date_to } });
   return data;
 }
 
-export async function getCancellations(date_from: string, date_to: string) {
+export async function getCancellations(date_from: string, date_to: string): Promise<CancellationReport> {
   const { data } = await api.get("/reports/cancellations", { params: { date_from, date_to } });
   return data;
 }
 
-export async function getRevenue(date_from: string, date_to: string) {
+export async function getRevenue(date_from: string, date_to: string): Promise<RevenueReport> {
   const { data } = await api.get("/reports/revenue", { params: { date_from, date_to } });
   return data;
 }
