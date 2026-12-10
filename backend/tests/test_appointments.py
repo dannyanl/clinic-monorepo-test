@@ -426,3 +426,36 @@ class TestAppointmentCheckInAndDeletion:
             headers=_auth_header(admin_token),
         )
         assert any(item["id"] == appointment_id for item in detail.json())
+
+
+class TestAppointmentDetail:
+    def test_get_appointment_detail_returns_authorized_record(self, client, admin_token):
+        doctor_id, patient_id = _seed(client, admin_token)
+        now = datetime.now(UTC)
+        days_ahead = (0 - now.weekday()) % 7
+        if days_ahead == 0 and now.hour >= 10:
+            days_ahead = 7
+        starts = (now + timedelta(days=days_ahead)).replace(
+            hour=10, minute=0, second=0, microsecond=0,
+        )
+        created = client.post("/api/v1/appointments", headers=_auth_header(admin_token), json={
+            "doctor_id": doctor_id,
+            "patient_id": patient_id,
+            "starts_at": starts.isoformat(),
+        })
+        assert created.status_code == 201, created.text
+
+        detail = client.get(
+            f"/api/v1/appointments/{created.json()['id']}",
+            headers=_auth_header(admin_token),
+        )
+        assert detail.status_code == 200, detail.text
+        assert detail.json()["id"] == created.json()["id"]
+        assert detail.json()["patient_id"] == patient_id
+
+    def test_get_appointment_detail_hides_unknown_ids(self, client, admin_token):
+        response = client.get(
+            "/api/v1/appointments/99999999",
+            headers=_auth_header(admin_token),
+        )
+        assert response.status_code == 404
