@@ -24,6 +24,9 @@ def _can_access_appointment(user: User, appt: Appointment, db: Session) -> bool:
                 Patient.id == appt.patient_id, Patient.user_id == user.id,
             ).first() is not None
         )
+    if user.role == "doctor":
+        doctor = db.query(Doctor).filter(Doctor.user_id == user.id).first()
+        return doctor is not None and appt.doctor_id == doctor.id
     return appt.tenant_id in tenant_scope_ids(user, db)
 
 
@@ -124,7 +127,7 @@ def list_payments(
 def get_payment(appt_id: int, db: Session = Depends(get_db),
                 user: User = Depends(get_current_active_user)):
     appt = db.get(Appointment, appt_id)
-    if not appt:
+    if not appt or appt.deleted_at is not None:
         raise HTTPException(404, "Not found")
     if not _can_access_appointment(user, appt, db):
         raise HTTPException(403, "Access denied: wrong clinic")
@@ -146,6 +149,8 @@ def manual_mark_paid(payment_id: int, request: Request,
     appt = db.get(Appointment, p.appointment_id)
     if appt is None or not _can_access_appointment(user, appt, db):
         raise HTTPException(403, "Access denied: wrong clinic")
+    if appt.deleted_at is not None or appt.status == AppointmentStatus.CANCELLED.value:
+        raise HTTPException(409, "Cannot settle a cancelled appointment")
     if p.provider != PaymentProvider.MANUAL.value:
         raise HTTPException(409, "Only manual payments can be marked paid by staff")
     if p.status != PaymentStatus.PENDING.value:
