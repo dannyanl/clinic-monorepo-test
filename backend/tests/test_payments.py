@@ -41,6 +41,17 @@ def _appointment(client, token: str, fee: str = "125.00") -> int:
     assert patient.status_code == 201, patient.text
 
     starts = datetime.now(UTC) + timedelta(days=3)
+    schedule = client.post(
+        f"/api/v1/doctors/{doctor.json()['id']}/schedules",
+        headers=_auth(token),
+        json={
+            "weekday": starts.weekday(),
+            "start_time": "00:00",
+            "end_time": "23:59",
+            "slot_minutes": 30,
+        },
+    )
+    assert schedule.status_code == 201, schedule.text
     appointment = client.post("/api/v1/appointments", headers=_auth(token), json={
         "doctor_id": doctor.json()["id"],
         "patient_id": patient.json()["id"],
