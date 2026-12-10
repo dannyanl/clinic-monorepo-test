@@ -1,0 +1,81 @@
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
+
+from app.api.v1.dependencies.auth import get_current_active_user, require_permission
+from app.core.permissions import Role
+from app.core.tenant_guard import tenant_scope_ids
+from app.database.database import get_db
+from app.models import ClinicRole, User
+from app.schemas import UserOut, UserUpdate
+
+router = APIRouter()
+
+_ADMIN_ROLES = (Role.ADMIN, Role.SUPERADMIN)
+
+
+@router.get("/", response_model=list[UserOut],
+            dependencies=[Depends(require_permission("users", "read",
+                            Role.ADMIN, Role.SUPERADMIN))])
+def list_users(me: User = Depends(get_current_active_user),
+               db: Session = Depends(get_db)):
+    if me.role == Role.SUPERADMIN:
+        return db.query(User).order_by(User.created_at.desc()).all()
+    ids = tenant_scope_ids(me, db)
+    return (db.query(User).filter(User.tenant_id.in_(ids))
+            .order_by(User.created_at.desc()).all())
+
+
+@router.get("/{user_id}", response_model=UserOut,
+           dependencies=[Depends(require_permission("users", "read",
+                           Role.ADMIN, Role.SUPERADMIN, Role.DOCTOR, Role.RECEPTIONIST,
+                           Role.PATIENT))])
+def get_user(
+    user_id: int,
+    db: Session = Depends(get_db),
+    me: User = Depends(get_current_active_user),
+):
+    if me.role not in _ADMIN_ROLES and me.id != user_id:
+        raise HTTPException(403, "Forbidden")
+    user = db.get(User, user_id)
+    if not user:
+        raise HTTPException(404, "Not found")
+    if me.role == Role.ADMIN and user.tenant_id not in tenant_scope_ids(me, db):
+        raise HTTPException(403, "Forbidden")
+    return user
+
+
+@router.patch("/{user_id}", response_model=UserOut,
+            dependencies=[Depends(require_permission("users", "write",
+                            Role.ADMIN, Role.SUPERADMIN, Role.DOCTOR, Role.RECEPTIONIST,
+                            Role.PATIENT))])
+def update_user(
+    user_id: int,
+    payload: UserUpdate,
+    db: Session = Depends(get_db),
+    me: User = Depends(get_current_active_user),
+):
+    user = db.get(User, user_id)
+    if not user:
+        raise HTTPException(404, "Not found")
+    if me.role not in _ADMIN_ROLES and me.id != user_id:
+        raise HTTPException(403, "Forbidden")
+    if me.role == Role.ADMIN and user.tenant_id not in tenant_scope_ids(me, db):
+        raise HTTPException(403, "Forbidden")
+    data = payload.model_dump(exclude_unset=True)
+    if me.role not in _ADMIN_ROLES:
+        data.pop("role", None)
+        data.pop("is_active", None)
+        data.pop("clinic_role_id", None)
+    # Only superadmin can assign the superadmin role to another user.
+    if data.get("role") == Role.SUPERADMIN and me.role != Role.SUPERADMIN:
+        raise HTTPException(403, "Only superadmin can promote to superadmin")
+    # Clinic roles must belong to the same tenant scope before assignment.
+    if "clinic_role_id" in data and data["clinic_role_id"] is not None:
+        role = db.get(ClinicRole, data["clinic_role_id"])
+        if not role or role.tenant_id not in tenant_scope_ids(me, db):
+            raise HTTPException(400, "Clinic role not found in your clinic")
+    for k, v in data.items():
+        setattr(user, k, v)
+    db.commit()
+    db.refresh(user)
+    return user

@@ -1,0 +1,135 @@
+"""Tests for the unified role model: custom roles, base-role overrides and
+granular-overrides-allowlist authorisation semantics."""
+
+
+def _login(client, email, password):
+    r = client.post(
+        "/api/v1/auth/login",
+        json={"email": email, "password": password},
+    )
+    assert r.status_code == 200, r.text
+    return r.json()["access_token"]
+
+
+def _auth_headers(token):
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _create_staff(client, admin_token, **overrides):
+    payload = {
+        "email": overrides["email"],
+        "full_name": overrides.get("full_name", "Personal Prueba"),
+        "password": "Contrasena!123",
+    }
+    if overrides.get("role"):
+        payload["role"] = overrides["role"]
+    if overrides.get("clinic_role_id"):
+        payload["clinic_role_id"] = overrides["clinic_role_id"]
+    r = client.post("/api/v1/staff", json=payload, headers=_auth_headers(admin_token))
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def _create_role(client, admin_token, name, permissions, role_key=None):
+    payload = {"name": name, "permissions": permissions}
+    if role_key:
+        payload["role_key"] = role_key
+    r = client.post("/api/v1/clinic-roles", json=payload, headers=_auth_headers(admin_token))
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+ROLE_WITH_REPORTS = [
+    {"resource": "reports", "can_read": True, "can_write": True, "can_delete": True, "can_export": True},
+]
+ROLE_NO_REPORTS = [
+    {"resource": "inventory", "can_read": True, "can_write": True, "can_delete": False, "can_export": False},
+]
+
+
+class TestCustomRoles:
+    def test_staff_with_custom_role_only_defaults_base_role(self, client, admin_token):
+        role = _create_role(client, admin_token, "Auditor", ROLE_WITH_REPORTS)
+        member = _create_staff(client, admin_token, email="auditor@test.app", clinic_role_id=role["id"])
+        assert member["role"] == "receptionist"
+        assert member["clinic_role_id"] == role["id"]
+
+    def test_me_reports_assigned_role_name(self, client, admin_token):
+        role = _create_role(client, admin_token, "Auditor", ROLE_WITH_REPORTS)
+        _create_staff(client, admin_token, email="auditor-me@test.app", clinic_role_id=role["id"])
+        token = _login(client, "auditor-me@test.app", "Contrasena!123")
+        me = client.get("/api/v1/auth/me", headers=_auth_headers(token))
+        assert me.status_code == 200
+        assert me.json()["clinic_role_id"] == role["id"]
+        assert me.json()["clinic_role_name"] == "Auditor"
+
+    def test_custom_role_governs_access_by_granular_perms(self, client, admin_token):
+        role = _create_role(client, admin_token, "Con reportes", ROLE_WITH_REPORTS)
+        _create_staff(client, admin_token, email="reports-ok@test.app", clinic_role_id=role["id"])
+        token = _login(client, "reports-ok@test.app", "Contrasena!123")
+        me = client.get("/api/v1/auth/me", headers=_auth_headers(token))
+        assert me.status_code == 200, me.text
+        assert any(p["resource"] == "reports" and p["can_read"] for p in me.json()["permissions"])
+        r = client.get("/api/v1/reports/dashboard", headers=_auth_headers(token))
+        assert r.status_code == 200, r.text
+
+    def test_custom_role_without_resource_blocked(self, client, admin_token):
+        role = _create_role(client, admin_token, "Sin reportes", ROLE_NO_REPORTS)
+        _create_staff(client, admin_token, email="reports-no@test.app", clinic_role_id=role["id"])
+        token = _login(client, "reports-no@test.app", "Contrasena!123")
+        r = client.get("/api/v1/reports/dashboard", headers=_auth_headers(token))
+        assert r.status_code == 403, r.text
+
+    def test_admin_role_cannot_be_customised(self, client, admin_token):
+        r = client.post("/api/v1/clinic-roles", json={
+            "name": "Admin", "role_key": "admin", "permissions": ROLE_WITH_REPORTS,
+        }, headers=_auth_headers(admin_token))
+        assert r.status_code == 400
+
+
+class TestBaseRoleOverrides:
+    def test_nurse_override_grants_access_beyond_base_allowlist(self, client, admin_token):
+        override = _create_role(client, admin_token, "Enfermero/a", ROLE_WITH_REPORTS, role_key="nurse")
+        assert override["role_key"] == "nurse"
+        member = _create_staff(client, admin_token, email="nurse-override@test.app", role="nurse")
+        assert member["clinic_role_id"] is None
+        token = _login(client, "nurse-override@test.app", "Contrasena!123")
+        me = client.get("/api/v1/auth/me", headers=_auth_headers(token))
+        assert me.status_code == 200
+        assert any(p["resource"] == "reports" and p["can_read"] for p in me.json()["permissions"])
+        r = client.get("/api/v1/reports/dashboard", headers=_auth_headers(token))
+        assert r.status_code == 200, r.text
+
+    def test_overridden_system_role_present_in_list_and_upserts(self, client, admin_token):
+        _create_role(client, admin_token, "Enfermero/a", ROLE_WITH_REPORTS, role_key="nurse")
+        roles = client.get("/api/v1/clinic-roles", headers=_auth_headers(admin_token))
+        assert roles.status_code == 200
+        nurses = [r for r in roles.json() if r.get("role_key") == "nurse"]
+        assert len(nurses) == 1
+
+        # Re-saving upserts (idempotent) instead of creating a duplicate.
+        r = client.post("/api/v1/clinic-roles", json={
+            "name": "Enfermero/a", "role_key": "nurse", "permissions": ROLE_WITH_REPORTS,
+        }, headers=_auth_headers(admin_token))
+        assert r.status_code == 201
+        roles2 = client.get("/api/v1/clinic-roles", headers=_auth_headers(admin_token))
+        assert len([x for x in roles2.json() if x.get("role_key") == "nurse"]) == 1
+
+    def test_system_override_keeps_locked_name(self, client, admin_token):
+        override = _create_role(client, admin_token, "Enfermero/a", ROLE_WITH_REPORTS, role_key="nurse")
+        r = client.patch(f"/api/v1/clinic-roles/{override['id']}", json={
+            "name": "Otro nombre", "permissions": ROLE_WITH_REPORTS,
+        }, headers=_auth_headers(admin_token))
+        assert r.status_code == 200, r.text
+        assert r.json()["name"] == "Enfermero/a"
+
+    def test_no_override_keeps_legacy_base_allowlist(self, client, admin_token):
+        # pharmacist has no override created anywhere in the suite, unlike nurse.
+        _create_staff(client, admin_token, email="pharmacist-default@test.app", role="pharmacist")
+        token = _login(client, "pharmacist-default@test.app", "Contrasena!123")
+        me = client.get("/api/v1/auth/me", headers=_auth_headers(token))
+        assert me.status_code == 200
+        assert me.json()["permissions"] == []
+        # Pharmacist base role is not in the dashboard allowlist -> 403 without override.
+        r = client.get("/api/v1/reports/dashboard", headers=_auth_headers(token))
+        assert r.status_code == 403, r.text

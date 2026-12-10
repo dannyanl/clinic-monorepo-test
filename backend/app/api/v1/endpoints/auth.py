@@ -1,0 +1,456 @@
+from datetime import timedelta
+from urllib.parse import quote
+
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
+from pydantic import BaseModel, EmailStr, Field
+from sqlalchemy.orm import Session
+
+from app.api.v1.dependencies.auth import get_current_active_user
+from app.config.settings import settings
+from app.core.audit import log_activity
+from app.core.permissions import Role
+from app.core.rate_limit import limiter
+from app.core.security import (
+    _aware,
+    create_access_token,
+    create_refresh_token,
+    decode_token,
+    hash_password,
+    new_jti,
+    new_random_token,
+    now_utc,
+    verify_password,
+)
+from app.database.database import get_db
+from app.models import (
+    ClinicRole,
+    EmailVerificationToken,
+    PasswordResetToken,
+    Patient,
+    RefreshToken,
+    Tenant,
+    User,
+)
+from app.schemas import (
+    EmailVerifyConfirm,
+    LoginRequest,
+    PasswordResetConfirm,
+    PasswordResetRequest,
+    RefreshRequest,
+    RegisterRequest,
+    Token,
+    UserMeOut,
+)
+from app.services import totp_service
+from app.services.notification_service import (
+    send_email_verification,
+    send_password_reset,
+)
+
+router = APIRouter()
+
+LOCKOUT_THRESHOLD = 5
+LOCKOUT_MINUTES = 15
+
+
+class LoginWith2FA(LoginRequest):
+    totp_code: str | None = None
+
+
+class PatientRegisterRequest(BaseModel):
+    """Registration for patients — they choose which clinic to join."""
+    email: EmailStr
+    full_name: str = Field(..., min_length=2)
+    phone: str | None = None
+    password: str = Field(..., min_length=8)
+    tenant_id: int | None = None   # chosen clinic; can be left blank and assigned later
+
+
+class AdminRegisterRequest(BaseModel):
+    """Registration for clinic owners / admins who will create their own clinic."""
+    email: EmailStr
+    full_name: str = Field(..., min_length=2)
+    phone: str | None = None
+    password: str = Field(..., min_length=8)
+    clinic_name: str = Field(..., min_length=2)
+    clinic_address: str | None = None
+    clinic_city: str | None = None
+    clinic_country: str | None = None
+    clinic_phone: str | None = None
+    clinic_lat: float | None = None
+    clinic_lng: float | None = None
+
+
+class StaffRegisterRequest(BaseModel):
+    """Admin registers a staff member and assigns role."""
+    email: EmailStr
+    full_name: str = Field(..., min_length=2)
+    phone: str | None = None
+    password: str = Field(..., min_length=8)
+    role: str = Field(..., pattern="^(doctor|receptionist|nurse|pharmacist|admin)$")
+    clinic_role_id: int | None = None   # tenant custom role
+
+
+def _issue_tokens(db: Session, user: User, request: Request,
+                  token_version: int | None = None) -> Token:
+    tv = token_version if token_version is not None else getattr(user, "token_version", 0)
+    jti = new_jti()
+    refresh, expires_at = create_refresh_token(user.id, jti, token_version=tv)
+    db.add(RefreshToken(
+        user_id=user.id, jti=jti, expires_at=expires_at,
+        user_agent=(request.headers.get("user-agent") if request else None),
+        ip=(request.client.host if request and request.client else None),
+    ))
+    db.commit()
+    return Token(
+        access_token=create_access_token(
+            user.id, user.role, getattr(user, "tenant_id", None),
+            token_version=tv,
+        ),
+        refresh_token=refresh,
+    )
+
+
+@router.post("/register/patient", response_model=Token, status_code=status.HTTP_201_CREATED)
+@limiter.limit("20/hour")
+def register_patient(request: Request, payload: PatientRegisterRequest,
+                     background: BackgroundTasks, db: Session = Depends(get_db)):
+    """Patient self-registration — can choose a clinic at signup."""
+    if db.query(User).filter(User.email == payload.email).first():
+        raise HTTPException(status.HTTP_409_CONFLICT, "Email already registered")
+
+    # Validate tenant if provided
+    tenant_id = None
+    if payload.tenant_id:
+        t = db.query(Tenant).filter(Tenant.id == payload.tenant_id, Tenant.status == "active").first()
+        if not t:
+            raise HTTPException(400, "Selected clinic not found or inactive")
+        tenant_id = t.id
+
+    user = User(
+        email=payload.email, full_name=payload.full_name, phone=payload.phone,
+        hashed_password=hash_password(payload.password), role="patient",
+        tenant_id=tenant_id,
+    )
+    db.add(user)
+    db.flush()
+    db.add(Patient(user_id=user.id, tenant_id=tenant_id))
+
+    token = new_random_token()
+    db.add(EmailVerificationToken(
+        user_id=user.id, token=token,
+        expires_at=now_utc() + timedelta(days=2),
+    ))
+    db.commit()
+    db.refresh(user)
+
+    verify_url = f"{settings.PUBLIC_FRONTEND_URL}/verify-email?token={quote(token)}"
+    background.add_task(send_email_verification, user.email, user.full_name, verify_url, user.id)
+
+    log_activity(db, user_id=user.id, action="user.register_patient",
+                 entity="user", entity_id=user.id,
+                 metadata={"tenant_id": tenant_id}, request=request)
+    return _issue_tokens(db, user, request)
+
+
+@router.post("/register/admin", response_model=Token, status_code=status.HTTP_201_CREATED)
+@limiter.limit("10/hour")
+def register_admin(request: Request, payload: AdminRegisterRequest,
+                   background: BackgroundTasks, db: Session = Depends(get_db)):
+    """Clinic owner registration — creates user + tenant in one step.
+    In production, gate this behind a payment check. Here we allow it freely for demo.
+    """
+    if db.query(User).filter(User.email == payload.email).first():
+        raise HTTPException(status.HTTP_409_CONFLICT, "Email already registered")
+
+    # Generate a slug from clinic name
+    import re
+    slug_base = re.sub(r"[^a-z0-9]+", "-", payload.clinic_name.lower()).strip("-")
+    slug = slug_base
+    counter = 1
+    while db.query(Tenant).filter(Tenant.slug == slug).first():
+        slug = f"{slug_base}-{counter}"
+        counter += 1
+
+    tenant = Tenant(
+        slug=slug,
+        name=payload.clinic_name,
+        plan="starter",
+        status="active",
+        contact_email=payload.email,
+        address_line=payload.clinic_address,
+        city=payload.clinic_city,
+        country=payload.clinic_country,
+        latitude=payload.clinic_lat,
+        longitude=payload.clinic_lng,
+    )
+    if payload.clinic_phone:
+        tenant.phone = payload.clinic_phone
+    db.add(tenant)
+    db.flush()
+
+    user = User(
+        email=payload.email, full_name=payload.full_name, phone=payload.phone,
+        hashed_password=hash_password(payload.password), role="admin",
+        tenant_id=tenant.id, is_active=True,
+    )
+    db.add(user)
+    db.flush()
+
+    token = new_random_token()
+    db.add(EmailVerificationToken(
+        user_id=user.id, token=token,
+        expires_at=now_utc() + timedelta(days=2),
+    ))
+    db.commit()
+    db.refresh(user)
+
+    verify_url = f"{settings.PUBLIC_FRONTEND_URL}/verify-email?token={quote(token)}"
+    background.add_task(send_email_verification, user.email, user.full_name, verify_url, user.id)
+
+    log_activity(db, user_id=user.id, action="user.register_admin",
+                 entity="tenant", entity_id=tenant.id,
+                 metadata={"clinic_name": payload.clinic_name, "slug": slug}, request=request)
+    return _issue_tokens(db, user, request)
+
+
+@router.post("/register/staff", response_model=Token, status_code=status.HTTP_201_CREATED)
+def register_staff(request: Request, payload: StaffRegisterRequest,
+                   background: BackgroundTasks, db: Session = Depends(get_db),
+                   current_admin: User = Depends(get_current_active_user)):
+    """Admin registers a staff member for their clinic."""
+    from app.core.permissions import Role
+    if current_admin.role not in (Role.ADMIN, Role.SUPERADMIN):
+        raise HTTPException(403, "Only admins can register staff")
+
+    if db.query(User).filter(User.email == payload.email).first():
+        raise HTTPException(status.HTTP_409_CONFLICT, "Email already registered")
+
+    user = User(
+        email=payload.email, full_name=payload.full_name, phone=payload.phone,
+        hashed_password=hash_password(payload.password), role=payload.role,
+        tenant_id=current_admin.tenant_id,
+        clinic_role_id=payload.clinic_role_id,
+        is_active=True, email_verified=True,
+    )
+    db.add(user)
+    db.flush()
+
+    # Create doctor profile if role is doctor
+    if payload.role == "doctor":
+        from app.models import Doctor
+        db.add(Doctor(user_id=user.id, tenant_id=current_admin.tenant_id))
+
+    token = new_random_token()
+    db.add(EmailVerificationToken(
+        user_id=user.id, token=token,
+        expires_at=now_utc() + timedelta(days=7),
+    ))
+    db.commit()
+    db.refresh(user)
+
+    verify_url = f"{settings.PUBLIC_FRONTEND_URL}/verify-email?token={quote(token)}"
+    background.add_task(send_email_verification, user.email, user.full_name, verify_url, user.id)
+
+    log_activity(db, user_id=current_admin.id, action="user.register_staff",
+                 entity="user", entity_id=user.id,
+                 metadata={"role": payload.role, "registered_by": current_admin.id}, request=request)
+    return _issue_tokens(db, user, request)
+
+
+# Keep backward-compatible /register endpoint (defaults to patient)
+@router.post("/register", response_model=Token, status_code=status.HTTP_201_CREATED)
+@limiter.limit("20/hour")
+def register(request: Request, payload: RegisterRequest, background: BackgroundTasks,
+             db: Session = Depends(get_db)):
+    if db.query(User).filter(User.email == payload.email).first():
+        raise HTTPException(status.HTTP_409_CONFLICT, "Email already registered")
+    user = User(
+        email=payload.email, full_name=payload.full_name, phone=payload.phone,
+        hashed_password=hash_password(payload.password), role="patient",
+    )
+    db.add(user); db.flush()
+    db.add(Patient(user_id=user.id))
+
+    token = new_random_token()
+    db.add(EmailVerificationToken(
+        user_id=user.id, token=token,
+        expires_at=now_utc() + timedelta(days=2),
+    ))
+    db.commit(); db.refresh(user)
+
+    verify_url = f"{settings.PUBLIC_FRONTEND_URL}/verify-email?token={quote(token)}"
+    background.add_task(send_email_verification, user.email, user.full_name, verify_url, user.id)
+
+    log_activity(db, user_id=user.id, action="user.register",
+                 entity="user", entity_id=user.id, request=request)
+    return _issue_tokens(db, user, request)
+
+
+@router.post("/login", response_model=Token)
+@limiter.limit(settings.RATE_LIMIT_LOGIN)
+def login(request: Request, payload: LoginWith2FA, db: Session = Depends(get_db)):
+    user = db.query(User).filter(User.email == payload.email).first()
+    invalid = HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid credentials")
+
+    if not user or user.deleted_at is not None:
+        raise invalid
+    if user.is_blocked:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "User is blocked")
+    if user.locked_until and user.locked_until > now_utc():
+        raise HTTPException(status.HTTP_423_LOCKED, "Account temporarily locked")
+    if not verify_password(payload.password, user.hashed_password):
+        user.failed_login_attempts = (user.failed_login_attempts or 0) + 1
+        if user.failed_login_attempts >= LOCKOUT_THRESHOLD:
+            user.locked_until = now_utc() + timedelta(minutes=LOCKOUT_MINUTES)
+            user.failed_login_attempts = 0
+        db.commit()
+        raise invalid
+    if not user.is_active:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Inactive user")
+
+    if user.two_factor_enabled:
+        if not payload.totp_code:
+            raise HTTPException(401, "TOTP code required")
+        if not totp_service.verify_code(db, user, payload.totp_code):
+            raise HTTPException(401, "Invalid TOTP code")
+
+    user.failed_login_attempts = 0
+    user.locked_until = None
+    user.token_version = (user.token_version or 0) + 1
+    db.query(RefreshToken).filter(
+        RefreshToken.user_id == user.id, RefreshToken.revoked.is_(False)
+    ).update({"revoked": True})
+    db.commit()
+    db.refresh(user)
+    log_activity(db, user_id=user.id, action="user.login",
+                 entity="user", entity_id=user.id, request=request)
+    return _issue_tokens(db, user, request, token_version=user.token_version)
+
+
+@router.post("/refresh", response_model=Token)
+@limiter.limit("60/hour")
+def refresh(request: Request, payload: RefreshRequest, db: Session = Depends(get_db)):
+    invalid = HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid refresh token")
+    try:
+        data = decode_token(payload.refresh_token)
+        if data.get("type") != "refresh":
+            raise invalid
+        jti = data.get("jti")
+    except Exception:
+        raise invalid
+    rt = db.query(RefreshToken).filter(RefreshToken.jti == jti).first()
+    if not rt or rt.revoked or _aware(rt.expires_at) < now_utc():
+        raise invalid
+    user = db.get(User, rt.user_id)
+    if not user or not user.is_active:
+        raise invalid
+    iat_tv = data.get("tv", 0)
+    if iat_tv != getattr(user, "token_version", 0):
+        raise invalid
+    rt.revoked = True
+    new_jti_val = new_jti()
+    rt.replaced_by = new_jti_val
+    new_refresh, expires_at = create_refresh_token(
+        user.id, new_jti_val, token_version=user.token_version
+    )
+    db.add(RefreshToken(
+        user_id=user.id, jti=new_jti_val, expires_at=expires_at,
+        user_agent=(request.headers.get("user-agent") if request else None),
+        ip=(request.client.host if request and request.client else None),
+    ))
+    db.commit()
+    return Token(
+        access_token=create_access_token(
+            user.id, user.role, getattr(user, "tenant_id", None),
+            token_version=user.token_version,
+        ),
+        refresh_token=new_refresh,
+    )
+
+
+@router.post("/logout", status_code=204)
+def logout(payload: RefreshRequest, db: Session = Depends(get_db)):
+    try:
+        data = decode_token(payload.refresh_token)
+        jti = data.get("jti")
+    except Exception:
+        return
+    rt = db.query(RefreshToken).filter(RefreshToken.jti == jti).first()
+    if rt:
+        rt.revoked = True; db.commit()
+
+
+@router.post("/password/forgot", status_code=202)
+@limiter.limit("5/hour")
+def password_forgot(request: Request, payload: PasswordResetRequest,
+                    background: BackgroundTasks, db: Session = Depends(get_db)):
+    user = db.query(User).filter(User.email == payload.email).first()
+    if user:
+        token = new_random_token()
+        db.add(PasswordResetToken(
+            user_id=user.id, token=token, expires_at=now_utc() + timedelta(hours=1),
+        ))
+        db.commit()
+        url = f"{settings.PUBLIC_FRONTEND_URL}/reset-password?token={quote(token)}"
+        background.add_task(send_password_reset, user.email, user.full_name, url, user.id)
+    return {"detail": "If the email exists, a reset link was sent"}
+
+
+@router.post("/password/reset", status_code=200)
+def password_reset(payload: PasswordResetConfirm, request: Request, db: Session = Depends(get_db)):
+    tok = db.query(PasswordResetToken).filter(PasswordResetToken.token == payload.token).first()
+    if not tok or tok.used or _aware(tok.expires_at) < now_utc():
+        raise HTTPException(400, "Invalid or expired token")
+    user = db.get(User, tok.user_id)
+    if not user:
+        raise HTTPException(400, "Invalid token")
+    user.hashed_password = hash_password(payload.new_password)
+    user.failed_login_attempts = 0
+    user.locked_until = None
+    tok.used = True
+    db.query(RefreshToken).filter(RefreshToken.user_id == user.id, RefreshToken.revoked.is_(False))\
+        .update({"revoked": True})
+    db.commit()
+    log_activity(db, user_id=user.id, action="user.password_reset",
+                 entity="user", entity_id=user.id, request=request)
+    return {"detail": "Password updated"}
+
+
+@router.post("/email/verify", status_code=200)
+def email_verify(payload: EmailVerifyConfirm, db: Session = Depends(get_db)):
+    tok = db.query(EmailVerificationToken).filter(EmailVerificationToken.token == payload.token).first()
+    if not tok or tok.used or _aware(tok.expires_at) < now_utc():
+        raise HTTPException(400, "Invalid or expired token")
+    user = db.get(User, tok.user_id)
+    if not user:
+        raise HTTPException(400, "Invalid token")
+    user.email_verified = True
+    tok.used = True; db.commit()
+    return {"detail": "Email verified"}
+
+
+@router.get("/me", response_model=UserMeOut)
+def me(user: User = Depends(get_current_active_user),
+       db: Session = Depends(get_db)):
+    perms = []
+    if user.role != Role.SUPERADMIN:
+        from app.api.v1.dependencies.auth import get_role_permission_map
+        for resource, flags in get_role_permission_map(user, db).items():
+            perms.append({"resource": resource, **flags})
+    clinic_role_name = None
+    if user.clinic_role_id:
+        cr = db.get(ClinicRole, user.clinic_role_id)
+        clinic_role_name = cr.name if cr and cr.is_active else None
+    return UserMeOut(
+        id=user.id,
+        email=user.email,
+        full_name=user.full_name,
+        phone=user.phone,
+        role=user.role,
+        is_active=user.is_active,
+        created_at=user.created_at,
+        clinic_role_id=user.clinic_role_id,
+        permissions=perms,
+        clinic_role_name=clinic_role_name,
+    )

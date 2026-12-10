@@ -1,0 +1,303 @@
+"""
+Medical Certificates endpoint.
+Doctors issue certificates after consultations (work fitness, sick leave, sport, etc.).
+All records are tenant-scoped; superadmin is blocked from PHI.
+"""
+import uuid
+from datetime import datetime, timedelta, timezone
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import HTMLResponse
+from sqlalchemy import select
+from sqlalchemy.orm import Session, joinedload
+
+from app.api.v1.dependencies.auth import get_current_active_user, require_permission
+from app.core.permissions import Role
+from app.core.tenant_guard import block_superadmin_phi, tenant_scope_ids
+from app.database.database import get_db
+from app.models import Doctor, MedicalCertificate, Patient, Tenant, User
+from app.schemas.ehr import CERTIFICATE_TYPES, CertificateCreate, CertificateOut, CertificateUpdate
+
+router = APIRouter()
+
+
+def _doctor_for(user: User, db: Session) -> Doctor:
+    if user.role != Role.DOCTOR:
+        raise HTTPException(403, "Only doctors can issue certificates")
+    doc = db.query(Doctor).filter(Doctor.user_id == user.id).first()
+    if not doc:
+        raise HTTPException(403, "Doctor profile not found")
+    return doc
+
+
+def _load_cert(cert_id: int, db: Session, user: User) -> MedicalCertificate:
+    cert = db.get(MedicalCertificate, cert_id, options=[
+        joinedload(MedicalCertificate.patient).joinedload(Patient.user),
+        joinedload(MedicalCertificate.doctor).joinedload(Doctor.user),
+    ])
+    if not cert:
+        raise HTTPException(404, "Certificate not found")
+    if user.tenant_id and cert.tenant_id and user.tenant_id != cert.tenant_id:
+        raise HTTPException(403, "Access denied: wrong clinic")
+    return cert
+
+
+def _to_out(cert: MedicalCertificate, tenant_name: str | None = None) -> CertificateOut:
+    return CertificateOut(
+        id=cert.id,
+        patient_id=cert.patient_id,
+        doctor_id=cert.doctor_id,
+        appointment_id=cert.appointment_id,
+        certificate_type=cert.certificate_type,
+        purpose=cert.purpose,
+        content=cert.content,
+        valid_days=cert.valid_days,
+        serial_number=cert.serial_number,
+        is_revoked=cert.is_revoked,
+        issued_at=cert.issued_at,
+        expires_at=cert.expires_at,
+        doctor_name=cert.doctor.user.full_name if cert.doctor and cert.doctor.user else None,
+        patient_name=cert.patient.user.full_name if cert.patient and cert.patient.user else None,
+        tenant_name=tenant_name,
+    )
+
+
+@router.get("", response_model=list[CertificateOut],
+            dependencies=[Depends(require_permission("medical_records", "read",
+                            Role.DOCTOR, Role.ADMIN, Role.RECEPTIONIST))])
+def list_certificates(
+    db: Session = Depends(get_db),
+    me: User = Depends(get_current_active_user),
+    patient_id: int | None = Query(None),
+):
+    block_superadmin_phi(me)
+    q = db.query(MedicalCertificate).options(
+        joinedload(MedicalCertificate.patient).joinedload(Patient.user),
+        joinedload(MedicalCertificate.doctor).joinedload(Doctor.user),
+    )
+    if me.tenant_id:
+        q = q.filter(MedicalCertificate.tenant_id.in_(tenant_scope_ids(me, db)))
+    if patient_id:
+        # Extra: verify the patient belongs to this clinic
+        p = db.get(Patient, patient_id)
+        if p and me.tenant_id and p.tenant_id and p.tenant_id != me.tenant_id:
+            raise HTTPException(403, "Patient belongs to a different clinic")
+        q = q.filter(MedicalCertificate.patient_id == patient_id)
+    if me.role == Role.DOCTOR:
+        doc = db.query(Doctor).filter(Doctor.user_id == me.id).first()
+        if doc:
+            q = q.filter(MedicalCertificate.doctor_id == doc.id)
+    return [_to_out(c) for c in q.order_by(MedicalCertificate.issued_at.desc()).all()]
+
+
+@router.post("", response_model=CertificateOut, status_code=201,
+             dependencies=[Depends(require_permission("medical_records", "write", Role.DOCTOR))])
+def create_certificate(
+    payload: CertificateCreate,
+    db: Session = Depends(get_db),
+    me: User = Depends(get_current_active_user),
+):
+    block_superadmin_phi(me)
+    doc = _doctor_for(me, db)
+
+    # Verify patient is in same clinic
+    p = db.get(Patient, payload.patient_id)
+    if not p:
+        raise HTTPException(404, "Patient not found")
+    if me.tenant_id and p.tenant_id and p.tenant_id != me.tenant_id:
+        raise HTTPException(403, "Patient belongs to a different clinic")
+
+    now = datetime.now(timezone.utc)
+    expires = now + timedelta(days=payload.valid_days) if payload.valid_days else None
+    serial = "CERT-" + uuid.uuid4().hex[:8].upper()
+
+    cert = MedicalCertificate(
+        tenant_id=me.tenant_id,
+        patient_id=payload.patient_id,
+        doctor_id=doc.id,
+        appointment_id=payload.appointment_id,
+        certificate_type=payload.certificate_type,
+        purpose=payload.purpose,
+        content=payload.content,
+        valid_days=payload.valid_days,
+        serial_number=serial,
+        issued_at=now,
+        expires_at=expires,
+    )
+    db.add(cert)
+    db.commit()
+    db.refresh(cert)
+
+    cert = db.execute(
+        select(MedicalCertificate).options(
+            joinedload(MedicalCertificate.patient).joinedload(Patient.user),
+            joinedload(MedicalCertificate.doctor).joinedload(Doctor.user),
+        ).where(MedicalCertificate.id == cert.id)
+    ).scalar_one()
+
+    tenant = db.get(Tenant, me.tenant_id) if me.tenant_id else None
+    return _to_out(cert, tenant_name=tenant.name if tenant else None)
+
+
+@router.get("/{cert_id}", response_model=CertificateOut)
+def get_certificate(
+    cert_id: int,
+    db: Session = Depends(get_db),
+    me: User = Depends(get_current_active_user),
+):
+    block_superadmin_phi(me)
+    cert = _load_cert(cert_id, db, me)
+    if me.role == Role.PATIENT:
+        p = db.query(Patient).filter(Patient.user_id == me.id).first()
+        if not p or p.id != cert.patient_id:
+            raise HTTPException(403, "Forbidden")
+    tenant = db.get(Tenant, cert.tenant_id) if cert.tenant_id else None
+    return _to_out(cert, tenant_name=tenant.name if tenant else None)
+
+
+@router.patch("/{cert_id}", response_model=CertificateOut,
+              dependencies=[Depends(require_permission("medical_records", "write",
+                              Role.DOCTOR, Role.ADMIN))])
+def update_certificate(
+    cert_id: int,
+    payload: CertificateUpdate,
+    db: Session = Depends(get_db),
+    me: User = Depends(get_current_active_user),
+):
+    block_superadmin_phi(me)
+    cert = _load_cert(cert_id, db, me)
+    # Only the issuing doctor or admin can update
+    if me.role == Role.DOCTOR:
+        doc = db.query(Doctor).filter(Doctor.user_id == me.id).first()
+        if not doc or doc.id != cert.doctor_id:
+            raise HTTPException(403, "You can only modify your own certificates")
+
+    data = payload.model_dump(exclude_unset=True)
+    if "is_revoked" in data and data["is_revoked"]:
+        cert.is_revoked = True
+    for k in ("content", "purpose", "valid_days"):
+        if k in data:
+            setattr(cert, k, data[k])
+    db.commit()
+    db.refresh(cert)
+    cert = _load_cert(cert_id, db, me)
+    tenant = db.get(Tenant, cert.tenant_id) if cert.tenant_id else None
+    return _to_out(cert, tenant_name=tenant.name if tenant else None)
+
+
+@router.post("/{cert_id}/revoke", response_model=CertificateOut,
+             dependencies=[Depends(require_permission("medical_records", "write",
+                             Role.DOCTOR, Role.ADMIN))])
+def revoke_certificate(
+    cert_id: int,
+    db: Session = Depends(get_db),
+    me: User = Depends(get_current_active_user),
+):
+    block_superadmin_phi(me)
+    cert = _load_cert(cert_id, db, me)
+    cert.is_revoked = True
+    db.commit()
+    cert = _load_cert(cert_id, db, me)
+    return _to_out(cert)
+
+
+@router.get("/{cert_id}/html", response_class=HTMLResponse)
+def certificate_html(
+    cert_id: int,
+    db: Session = Depends(get_db),
+    me: User = Depends(get_current_active_user),
+):
+    """Return a printable HTML version of the certificate."""
+    block_superadmin_phi(me)
+    cert = _load_cert(cert_id, db, me)
+    if me.role == Role.PATIENT:
+        p = db.query(Patient).filter(Patient.user_id == me.id).first()
+        if not p or p.id != cert.patient_id:
+            raise HTTPException(403, "Forbidden")
+
+    tenant = db.get(Tenant, cert.tenant_id) if cert.tenant_id else None
+    cert_type_label = CERTIFICATE_TYPES.get(cert.certificate_type, cert.certificate_type)
+    issued_str = cert.issued_at.strftime("%d de %B de %Y") if cert.issued_at else "—"
+    expires_str = cert.expires_at.strftime("%d de %B de %Y") if cert.expires_at else "—"
+    revoked_banner = """
+    <div style="background:#fee2e2;border:2px solid #ef4444;padding:12px;margin:16px 0;border-radius:8px;
+                text-align:center;color:#991b1b;font-size:18px;font-weight:bold;">
+      ⚠ CERTIFICADO REVOCADO — Sin validez oficial
+    </div>""" if cert.is_revoked else ""
+
+    html = f"""<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Certificado Médico — {cert.serial_number}</title>
+  <style>
+    @media print {{ .no-print {{ display:none; }} }}
+    body {{ font-family: 'Times New Roman', serif; margin: 0; padding: 40px; color: #1a1a1a; background: #fff; }}
+    .header {{ display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 3px double #1e3a5f; padding-bottom: 16px; margin-bottom: 24px; }}
+    .clinic-name {{ font-size: 22px; font-weight: bold; color: #1e3a5f; }}
+    .clinic-sub {{ font-size: 13px; color: #555; margin-top: 4px; }}
+    .cert-title {{ font-size: 26px; font-weight: bold; text-align: center; letter-spacing: 2px; color: #1e3a5f; margin: 24px 0; text-transform: uppercase; }}
+    .cert-type {{ text-align:center; font-size:14px; color:#555; margin-top:-16px; margin-bottom:24px; font-style:italic; }}
+    .body-text {{ font-size: 15px; line-height: 1.9; text-align: justify; white-space: pre-wrap; }}
+    .fields {{ background: #f8f9fa; border-left: 4px solid #1e3a5f; padding: 12px 16px; margin: 20px 0; border-radius: 0 8px 8px 0; }}
+    .field-row {{ display: flex; gap: 12px; margin: 6px 0; font-size: 14px; }}
+    .field-label {{ font-weight: bold; min-width: 140px; color: #374151; }}
+    .field-val {{ color: #1a1a1a; }}
+    .signature-area {{ margin-top: 60px; display: flex; justify-content: flex-end; }}
+    .signature-box {{ text-align: center; width: 260px; }}
+    .signature-line {{ border-top: 1px solid #1a1a1a; padding-top: 8px; margin-top: 60px; font-size: 13px; }}
+    .serial {{ font-size: 11px; color: #888; text-align: center; margin-top: 40px; border-top: 1px solid #ddd; padding-top: 12px; }}
+    .btn {{ display:inline-block;margin:0 8px 16px;padding:8px 20px;background:#1e3a5f;color:#fff;border:none;border-radius:6px;cursor:pointer;font-size:14px; }}
+  </style>
+</head>
+<body>
+  <div class="no-print" style="margin-bottom:16px;">
+    <button class="btn" onclick="window.print()">🖨 Imprimir / Guardar PDF</button>
+    <button class="btn" style="background:#6b7280;" onclick="window.close()">✕ Cerrar</button>
+  </div>
+
+  {revoked_banner}
+
+  <div class="header">
+    <div>
+      <div class="clinic-name">{tenant.name if tenant else 'Clinix Health'}</div>
+      <div class="clinic-sub">Sistema de Gestión Clínica</div>
+    </div>
+    <div style="text-align:right;font-size:13px;color:#555;">
+      <div><strong>Serie:</strong> {cert.serial_number}</div>
+      <div><strong>Emitido:</strong> {issued_str}</div>
+      {'<div><strong>Vence:</strong> ' + expires_str + '</div>' if cert.expires_at else ''}
+    </div>
+  </div>
+
+  <div class="cert-title">Certificado Médico</div>
+  <div class="cert-type">{cert_type_label}</div>
+
+  <div class="fields">
+    <div class="field-row"><span class="field-label">Paciente:</span>
+      <span class="field-val">{cert.patient.user.full_name if cert.patient and cert.patient.user else '—'}</span></div>
+    <div class="field-row"><span class="field-label">Médico:</span>
+      <span class="field-val">Dr/a. {cert.doctor.user.full_name if cert.doctor and cert.doctor.user else '—'}</span></div>
+    {'<div class="field-row"><span class="field-label">Propósito:</span><span class="field-val">' + cert.purpose + '</span></div>' if cert.purpose else ''}
+    {'<div class="field-row"><span class="field-label">Válido por:</span><span class="field-val">' + str(cert.valid_days) + ' días</span></div>' if cert.valid_days else ''}
+  </div>
+
+  <div class="body-text">{cert.content}</div>
+
+  <div class="signature-area">
+    <div class="signature-box">
+      <div class="signature-line">
+        Dr/a. {cert.doctor.user.full_name if cert.doctor and cert.doctor.user else '—'}<br>
+        <span style="font-size:12px;color:#666;">Firma y sello del profesional</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="serial">
+    Documento emitido digitalmente | Serie: {cert.serial_number} |
+    Verificación: {tenant.slug + '/' if tenant else ''}{cert.serial_number}
+    {'| ⚠ REVOCADO' if cert.is_revoked else ''}
+  </div>
+</body>
+</html>"""
+    return HTMLResponse(content=html)

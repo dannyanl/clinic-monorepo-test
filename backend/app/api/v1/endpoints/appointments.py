@@ -1,0 +1,450 @@
+from datetime import datetime, time, timedelta, timezone
+from uuid import uuid4
+
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
+from sqlalchemy import and_
+from sqlalchemy.orm import Session, joinedload
+
+from app.api.v1.dependencies.auth import get_current_active_user, require_permission
+from app.config.settings import settings
+from app.core.audit import log_activity
+from app.core.permissions import Role
+from app.core.tenant_guard import block_superadmin_phi, tenant_scope_ids
+from app.database.database import get_db
+from app.models import (
+    Absence,
+    Appointment,
+    AppointmentSeries,
+    AppointmentStatus,
+    AppointmentType,
+    Doctor,
+    Patient,
+    User,
+)
+from app.schemas import (
+    AppointmentCreate,
+    AppointmentOut,
+    AppointmentSeriesCreate,
+    AppointmentSlot,
+    AppointmentUpdate,
+)
+from app.services.notification_service import (
+    send_appointment_cancellation,
+    send_appointment_confirmation,
+)
+
+router = APIRouter()
+
+# ---- Duration matrix per appointment type (minutes) ----
+TYPE_DURATION: dict[str, int] = {
+    AppointmentType.CONSULTATION: 30,
+    AppointmentType.FOLLOW_UP: 20,
+    AppointmentType.TELEMEDICINE: 30,
+    AppointmentType.PROCEDURE: 60,
+    AppointmentType.SURGERY: 120,
+    AppointmentType.EMERGENCY: 45,
+    AppointmentType.LAB: 15,
+    AppointmentType.OTHER: 30,
+}
+
+
+def _serialize(a: Appointment) -> AppointmentOut:
+    return AppointmentOut(
+        id=a.id, doctor_id=a.doctor_id, patient_id=a.patient_id,
+        location_id=a.location_id,
+        starts_at=a.starts_at, ends_at=a.ends_at, status=a.status,
+        reason=a.reason, notes=a.notes,
+        appointment_type=getattr(a, "appointment_type", AppointmentType.CONSULTATION),
+        duration_minutes=getattr(a, "duration_minutes", 30),
+        is_telemedicine=a.is_telemedicine, telemedicine_url=a.telemedicine_url,
+        doctor_name=a.doctor.user.full_name if a.doctor and a.doctor.user else None,
+        patient_name=a.patient.user.full_name if a.patient and a.patient.user else None,
+    )
+
+
+def _patient_for_user(user: User, db: Session, override_id: int | None) -> Patient:
+    if user.role == "patient":
+        p = db.query(Patient).filter(Patient.user_id == user.id).first()
+        if not p:
+            raise HTTPException(404, "Patient profile missing")
+        return p
+    if not override_id:
+        raise HTTPException(400, "patient_id required")
+    p = db.get(Patient, override_id)
+    if not p:
+        raise HTTPException(404, "Patient not found")
+    # Staff must be in same clinic as patient
+    if user.tenant_id and p.tenant_id and user.tenant_id != p.tenant_id:
+        raise HTTPException(403, "Patient belongs to a different clinic")
+    return p
+
+
+def _resolve_duration(doctor: Doctor, weekday: int, appt_type: str) -> int:
+    """
+    Resolve appointment duration in minutes.
+    Priority: type-specific schedule > doctor day schedule > TYPE_DURATION fallback.
+    """
+    # Try to find schedule with matching appointment_type
+    typed = next(
+        (s for s in doctor.schedules
+         if s.weekday == weekday and getattr(s, "appointment_type", None) == appt_type),
+        None,
+    )
+    if typed:
+        return typed.slot_minutes
+    # Fallback to generic day schedule
+    generic = next((s for s in doctor.schedules if s.weekday == weekday), None)
+    if generic:
+        return generic.slot_minutes
+    # Final fallback: use type default
+    return TYPE_DURATION.get(appt_type, 30)
+
+
+def _has_overlap(db: Session, doctor_id: int, starts_at: datetime, ends_at: datetime,
+                 exclude_id: int | None = None) -> bool:
+    q = db.query(Appointment).filter(
+        Appointment.doctor_id == doctor_id,
+        Appointment.status != AppointmentStatus.CANCELLED.value,
+        Appointment.deleted_at.is_(None),
+        and_(Appointment.starts_at < ends_at, Appointment.ends_at > starts_at),
+    )
+    if exclude_id:
+        q = q.filter(Appointment.id != exclude_id)
+    return db.query(q.exists()).scalar()
+
+
+def _make_telemedicine_url(tenant_slug: str | None = None) -> str:
+    """Generate a Jitsi-compatible private room URL."""
+    room_id = uuid4().hex[:16]
+    slug_prefix = (tenant_slug or "clinix").replace("-", "").replace("_", "")[:12]
+    room = f"{slug_prefix}-{room_id}"
+    base = getattr(settings, "TELEMEDICINE_BASE_URL", "https://meet.jit.si")
+    return f"{base}/{room}"
+
+
+@router.get("/slots", response_model=list[AppointmentSlot],
+           dependencies=[Depends(require_permission("appointments", "read",
+                           Role.ADMIN, Role.DOCTOR, Role.RECEPTIONIST, Role.PATIENT))])
+def slots(
+    doctor_id: int, day: str,
+    appointment_type: str = Query(AppointmentType.CONSULTATION),
+    db: Session = Depends(get_db),
+    me: User = Depends(get_current_active_user),
+):
+    doctor = db.get(Doctor, doctor_id, options=[joinedload(Doctor.schedules)])
+    if not doctor:
+        raise HTTPException(404, "Doctor not found")
+    # Tenant isolation: only allow viewing slots for doctors in same clinic
+    if me.role != "superadmin" and me.tenant_id and doctor.tenant_id and me.tenant_id != doctor.tenant_id:
+        raise HTTPException(403, "Access denied: wrong clinic")
+
+    target_date = datetime.fromisoformat(day).date()
+    weekday = target_date.weekday()
+
+    if db.query(Absence).filter(
+        Absence.doctor_id == doctor_id,
+        Absence.start_date <= target_date, Absence.end_date >= target_date,
+    ).first():
+        return []
+
+    schedule = next((s for s in doctor.schedules if s.weekday == weekday), None)
+    if not schedule:
+        return []
+
+    # Use type-specific duration if available
+    duration_min = _resolve_duration(doctor, weekday, appointment_type)
+
+    out: list[AppointmentSlot] = []
+    cur = datetime.combine(target_date, schedule.start_time, tzinfo=timezone.utc)
+    end_time = datetime.combine(target_date, schedule.end_time, tzinfo=timezone.utc)
+    delta = timedelta(minutes=duration_min)
+
+    # Break time between appointments
+    break_min = getattr(schedule, "break_minutes", 0)
+    break_delta = timedelta(minutes=break_min)
+
+    booked = db.query(Appointment).filter(
+        Appointment.doctor_id == doctor_id,
+        Appointment.starts_at >= cur,
+        Appointment.starts_at < end_time,
+        Appointment.status != AppointmentStatus.CANCELLED.value,
+        Appointment.deleted_at.is_(None),
+    ).all()
+    # Build a set of (start, end) intervals that are booked
+    booked_intervals = [
+        (b.starts_at.replace(tzinfo=timezone.utc), b.ends_at.replace(tzinfo=timezone.utc))
+        for b in booked
+    ]
+
+    while cur + delta <= end_time:
+        slot_end = cur + delta
+        # A slot is available if it doesn't overlap any booked interval
+        available = not any(
+            s < slot_end and e > cur for s, e in booked_intervals
+        )
+        out.append(AppointmentSlot(
+            starts_at=cur, ends_at=slot_end,
+            available=available,
+        ))
+        cur += delta + break_delta
+    return out
+
+
+@router.post("", response_model=AppointmentOut, status_code=201,
+            dependencies=[Depends(require_permission("appointments", "write",
+                            Role.ADMIN, Role.DOCTOR, Role.RECEPTIONIST, Role.PATIENT))])
+def create_appointment(payload: AppointmentCreate, request: Request,
+                       background: BackgroundTasks,
+                       user: User = Depends(get_current_active_user),
+                       db: Session = Depends(get_db)):
+    block_superadmin_phi(user)
+    doctor = db.get(Doctor, payload.doctor_id,
+                    options=[joinedload(Doctor.user), joinedload(Doctor.schedules)])
+    if not doctor:
+        raise HTTPException(404, "Doctor not found")
+    # Doctor must be in same clinic
+    if user.tenant_id and doctor.tenant_id and user.tenant_id != doctor.tenant_id:
+        raise HTTPException(403, "Doctor belongs to a different clinic")
+
+    patient = _patient_for_user(user, db, payload.patient_id)
+    starts = payload.starts_at if payload.starts_at.tzinfo else payload.starts_at.replace(tzinfo=timezone.utc)
+
+    appt_type = getattr(payload, "appointment_type", AppointmentType.CONSULTATION)
+    is_tele = payload.is_telemedicine or appt_type == AppointmentType.TELEMEDICINE
+
+    duration_min = _resolve_duration(doctor, starts.weekday(), appt_type)
+    ends = starts + timedelta(minutes=duration_min)
+
+    if _has_overlap(db, doctor.id, starts, ends):
+        raise HTTPException(409, "Slot already taken")
+
+    tele_url = None
+    if is_tele:
+        # Resolve tenant slug for the room name
+        from app.models import Tenant
+        tenant = db.get(Tenant, user.tenant_id) if user.tenant_id else None
+        tele_url = _make_telemedicine_url(tenant.slug if tenant else None)
+
+    appt = Appointment(
+        doctor_id=doctor.id, patient_id=patient.id,
+        location_id=payload.location_id,
+        starts_at=starts, ends_at=ends,
+        status=AppointmentStatus.PENDING.value,
+        appointment_type=appt_type,
+        duration_minutes=duration_min,
+        reason=payload.reason,
+        is_telemedicine=is_tele,
+        telemedicine_url=tele_url,
+        tenant_id=user.tenant_id,
+    )
+    db.add(appt); db.commit()
+    db.refresh(appt)
+    a = db.get(Appointment, appt.id, options=[
+        joinedload(Appointment.doctor).joinedload(Doctor.user),
+        joinedload(Appointment.patient).joinedload(Patient.user),
+    ])
+
+    background.add_task(
+        send_appointment_confirmation,
+        a.patient.user.email, a.patient.user.full_name,
+        a.doctor.user.full_name, starts.strftime("%d/%m/%Y %H:%M"),
+        tele_url, a.patient.user_id,
+    )
+    log_activity(db, user_id=user.id, action="appointment.create",
+                 entity="appointment", entity_id=a.id, request=request)
+    return _serialize(a)
+
+
+@router.post("/series", response_model=list[AppointmentOut], status_code=201,
+             dependencies=[Depends(require_permission("appointments", "write",
+                             Role.DOCTOR, Role.ADMIN, Role.RECEPTIONIST))])
+def create_series(payload: AppointmentSeriesCreate, request: Request,
+                  user: User = Depends(get_current_active_user),
+                  db: Session = Depends(get_db)):
+    block_superadmin_phi(user)
+    doctor = db.get(Doctor, payload.doctor_id, options=[joinedload(Doctor.schedules)])
+    if not doctor:
+        raise HTTPException(404, "Doctor not found")
+    if user.tenant_id and doctor.tenant_id and user.tenant_id != doctor.tenant_id:
+        raise HTTPException(403, "Doctor belongs to a different clinic")
+    patient = _patient_for_user(user, db, payload.patient_id)
+    series = AppointmentSeries(
+        doctor_id=doctor.id, patient_id=patient.id,
+        weekday=payload.weekday, start_time=payload.start_time,
+        occurrences=payload.occurrences, starting_on=payload.starting_on,
+        reason=payload.reason,
+    )
+    db.add(series); db.flush()
+
+    hh, mm = [int(x) for x in payload.start_time.split(":")]
+    appt_type = getattr(payload, "appointment_type", AppointmentType.CONSULTATION)
+    minutes = _resolve_duration(doctor, payload.weekday, appt_type)
+    created: list[Appointment] = []
+    cur_date = payload.starting_on
+    days_ahead = (payload.weekday - cur_date.weekday()) % 7
+    cur_date = cur_date + timedelta(days=days_ahead)
+    for _ in range(payload.occurrences):
+        starts = datetime.combine(cur_date, time(hh, mm), tzinfo=timezone.utc)
+        ends = starts + timedelta(minutes=minutes)
+        if not _has_overlap(db, doctor.id, starts, ends):
+            a = Appointment(
+                doctor_id=doctor.id, patient_id=patient.id,
+                series_id=series.id, starts_at=starts, ends_at=ends,
+                reason=payload.reason, status=AppointmentStatus.PENDING.value,
+                appointment_type=appt_type, duration_minutes=minutes,
+                tenant_id=user.tenant_id,
+            )
+            db.add(a); created.append(a)
+        cur_date += timedelta(days=7)
+    db.commit()
+    for a in created:
+        db.refresh(a)
+    log_activity(db, user_id=user.id, action="appointment.series_create",
+                 entity="series", entity_id=series.id, request=request,
+                 metadata={"created": len(created)})
+    rows = db.query(Appointment).options(
+        joinedload(Appointment.doctor).joinedload(Doctor.user),
+        joinedload(Appointment.patient).joinedload(Patient.user),
+    ).filter(Appointment.series_id == series.id).all()
+    return [_serialize(x) for x in rows]
+
+
+@router.get("", response_model=list[AppointmentOut],
+           dependencies=[Depends(require_permission("appointments", "read",
+                           Role.ADMIN, Role.DOCTOR, Role.RECEPTIONIST, Role.PATIENT))])
+def list_appointments(
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_active_user),
+    status: str | None = None,
+    from_date: str | None = None,
+    to_date: str | None = None,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(50, ge=1, le=200),
+):
+    block_superadmin_phi(user)
+    q = db.query(Appointment).filter(Appointment.deleted_at.is_(None)).options(
+        joinedload(Appointment.doctor).joinedload(Doctor.user),
+        joinedload(Appointment.patient).joinedload(Patient.user),
+    )
+    if user.role == "patient":
+        p = db.query(Patient).filter(Patient.user_id == user.id).first()
+        if not p:
+            return []
+        q = q.filter(Appointment.patient_id == p.id)
+    elif user.role == "doctor":
+        d = db.query(Doctor).filter(Doctor.user_id == user.id).first()
+        if not d:
+            return []
+        q = q.filter(Appointment.doctor_id == d.id)
+    else:
+        # admin / receptionist / etc — strict tenant filter
+        if user.tenant_id:
+            q = q.filter(Appointment.tenant_id.in_(tenant_scope_ids(user, db)))
+
+    if status:
+        q = q.filter(Appointment.status == status)
+    if from_date:
+        q = q.filter(Appointment.starts_at >= datetime.fromisoformat(from_date))
+    if to_date:
+        q = q.filter(Appointment.starts_at <= datetime.fromisoformat(to_date))
+
+    rows = q.order_by(Appointment.starts_at.desc())\
+        .offset((page - 1) * page_size).limit(page_size).all()
+    return [_serialize(a) for a in rows]
+
+
+@router.patch("/{appt_id}", response_model=AppointmentOut,
+            dependencies=[Depends(require_permission("appointments", "write",
+                            Role.ADMIN, Role.DOCTOR, Role.RECEPTIONIST, Role.PATIENT))])
+def update_appointment(appt_id: int, payload: AppointmentUpdate,
+                       background: BackgroundTasks, request: Request,
+                       user: User = Depends(get_current_active_user),
+                       db: Session = Depends(get_db)):
+    block_superadmin_phi(user)
+    a = db.get(Appointment, appt_id, options=[
+        joinedload(Appointment.doctor).joinedload(Doctor.user),
+        joinedload(Appointment.patient).joinedload(Patient.user),
+    ])
+    if not a:
+        raise HTTPException(404, "Not found")
+    # Tenant isolation
+    if user.tenant_id and a.tenant_id and user.tenant_id != a.tenant_id:
+        raise HTTPException(403, "Access denied: wrong clinic")
+    if user.role == "patient":
+        p = db.query(Patient).filter(Patient.user_id == user.id).first()
+        if not p or p.id != a.patient_id:
+            raise HTTPException(403, "Forbidden")
+
+    data = payload.model_dump(exclude_unset=True)
+    if "starts_at" in data and data["starts_at"]:
+        starts = data["starts_at"]
+        if not starts.tzinfo:
+            starts = starts.replace(tzinfo=timezone.utc)
+        appt_type = getattr(a, "appointment_type", AppointmentType.CONSULTATION)
+        minutes = _resolve_duration(a.doctor, starts.weekday(), appt_type)
+        ends = starts + timedelta(minutes=minutes)
+        if _has_overlap(db, a.doctor_id, starts, ends, exclude_id=a.id):
+            raise HTTPException(409, "Slot already taken")
+        a.starts_at, a.ends_at = starts, ends
+
+    for k in ("status", "reason", "notes"):
+        if k in data:
+            setattr(a, k, data[k])
+
+    db.commit(); db.refresh(a)
+
+    if data.get("status") == AppointmentStatus.CANCELLED.value:
+        background.add_task(
+            send_appointment_cancellation,
+            a.patient.user.email, a.patient.user.full_name,
+            a.starts_at.strftime("%d/%m/%Y %H:%M"), a.patient.user_id,
+        )
+    log_activity(db, user_id=user.id, action="appointment.update",
+                 entity="appointment", entity_id=a.id, request=request, metadata=data)
+    return _serialize(a)
+
+
+@router.post("/{appt_id}/check-in", response_model=AppointmentOut,
+             dependencies=[Depends(require_permission("appointments", "write",
+                             Role.ADMIN, Role.RECEPTIONIST, Role.DOCTOR))])
+def check_in(appt_id: int, request: Request,
+             user: User = Depends(get_current_active_user),
+             db: Session = Depends(get_db)):
+    block_superadmin_phi(user)
+    a = db.get(Appointment, appt_id, options=[
+        joinedload(Appointment.doctor).joinedload(Doctor.user),
+        joinedload(Appointment.patient).joinedload(Patient.user),
+    ])
+    if not a:
+        raise HTTPException(404, "Not found")
+    if user.tenant_id and a.tenant_id and user.tenant_id != a.tenant_id:
+        raise HTTPException(403, "Access denied: wrong clinic")
+    a.status = AppointmentStatus.CHECKED_IN.value
+    db.commit(); db.refresh(a)
+    log_activity(db, user_id=user.id, action="appointment.check_in",
+                 entity="appointment", entity_id=a.id, request=request)
+    return _serialize(a)
+
+
+@router.delete("/{appt_id}", status_code=204,
+            dependencies=[Depends(require_permission("appointments", "delete",
+                            Role.ADMIN, Role.DOCTOR, Role.RECEPTIONIST, Role.PATIENT))])
+def delete_appointment(appt_id: int, request: Request,
+                       user: User = Depends(get_current_active_user),
+                       db: Session = Depends(get_db)):
+    block_superadmin_phi(user)
+    a = db.get(Appointment, appt_id)
+    if not a:
+        raise HTTPException(404, "Not found")
+    if user.tenant_id and a.tenant_id and user.tenant_id != a.tenant_id:
+        raise HTTPException(403, "Access denied: wrong clinic")
+    if user.role == "patient":
+        p = db.query(Patient).filter(Patient.user_id == user.id).first()
+        if not p or p.id != a.patient_id:
+            raise HTTPException(403, "Forbidden")
+    from datetime import datetime, timezone
+    a.deleted_at = datetime.now(timezone.utc)
+    a.status = AppointmentStatus.CANCELLED.value
+    db.commit()
+    log_activity(db, user_id=user.id, action="appointment.delete",
+                 entity="appointment", entity_id=appt_id, request=request)
