@@ -28,7 +28,14 @@ def verify_totp_code(db: Session, user: User, code: str) -> bool:
     return bool(row and pyotp.TOTP(row.secret).verify(code, valid_window=1))
 
 
-def setup(db: Session, user: User, current_code: str | None = None) -> tuple[TwoFactorSecret, str]:
+def issue_plain_backup_codes() -> list[str]:
+    """Generate recovery codes; callers must show them only once."""
+    return [secrets.token_hex(4) for _ in range(8)]
+
+
+def setup(
+    db: Session, user: User, current_code: str | None = None
+) -> tuple[TwoFactorSecret, str, list[str]]:
     row = db.query(TwoFactorSecret).filter(TwoFactorSecret.user_id == user.id).first()
     if row and row.enabled:
         if not current_code or not verify_totp_code(db, user, current_code):
@@ -37,8 +44,8 @@ def setup(db: Session, user: User, current_code: str | None = None) -> tuple[Two
         user.two_factor_enabled = False
 
     secret = pyotp.random_base32()
-    backup = [secrets.token_hex(4) for _ in range(8)]
-    hashed = [bcrypt.hash(c) for c in backup]
+    backup_codes = issue_plain_backup_codes()
+    hashed = [bcrypt.hash(code) for code in backup_codes]
     if row:
         row.secret = secret
         row.enabled = False
@@ -55,7 +62,7 @@ def setup(db: Session, user: User, current_code: str | None = None) -> tuple[Two
     uri = pyotp.TOTP(secret).provisioning_uri(
         name=user.email, issuer_name=settings.TWO_FA_ISSUER
     )
-    return row, uri
+    return row, uri, backup_codes
 
 
 def confirm(db: Session, user: User, code: str) -> bool:
@@ -96,7 +103,3 @@ def disable(db: Session, user: User) -> None:
     db.query(TwoFactorSecret).filter(TwoFactorSecret.user_id == user.id).delete()
     user.two_factor_enabled = False
     db.commit()
-
-
-def issue_plain_backup_codes() -> list[str]:
-    return [secrets.token_hex(4) for _ in range(8)]
