@@ -81,8 +81,8 @@ def list_items(
     medication_type: Optional[str] = Query(None),
 ):
     q = db.query(InventoryItem)
-    if user.tenant_id:
-        q = q.filter(InventoryItem.tenant_id.in_(tenant_scope_ids(user, db)))
+    # Empty scope must never fall back to a global inventory listing.
+    q = q.filter(InventoryItem.tenant_id.in_(tenant_scope_ids(user, db)))
     if medication_type and medication_type in MEDICATION_TYPES:
         q = q.filter(InventoryItem.medication_type == medication_type)
     rows = q.order_by(InventoryItem.name).all()
