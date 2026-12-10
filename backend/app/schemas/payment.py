@@ -5,8 +5,9 @@ from pydantic import BaseModel, ConfigDict
 
 class PaymentCreate(BaseModel):
     appointment_id: int
-    amount: Decimal
-    currency: str = "ARS"
+    # Deprecated client fields retained for compatibility; the API ignores them.
+    amount: Decimal | None = None
+    currency: str | None = None
     provider: str = "manual"
     success_url: str | None = None
     cancel_url: str | None = None
