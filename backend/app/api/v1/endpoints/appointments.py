@@ -317,7 +317,10 @@ def list_appointments(
     page_size: int = Query(50, ge=1, le=200),
 ):
     block_superadmin_phi(user)
-    q = db.query(Appointment).filter(Appointment.deleted_at.is_(None)).options(
+    q = db.query(Appointment).filter(
+        Appointment.deleted_at.is_(None),
+        Appointment.tenant_id.in_(tenant_scope_ids(user, db)),
+    ).options(
         joinedload(Appointment.doctor).joinedload(Doctor.user),
         joinedload(Appointment.patient).joinedload(Patient.user),
     )
@@ -331,10 +334,6 @@ def list_appointments(
         if not d:
             return []
         q = q.filter(Appointment.doctor_id == d.id)
-    else:
-        # Staff queries are always scoped; an empty scope must return no rows.
-        q = q.filter(Appointment.tenant_id.in_(tenant_scope_ids(user, db)))
-
     if status:
         q = q.filter(Appointment.status == status)
     if from_date:
