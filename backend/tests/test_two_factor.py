@@ -4,6 +4,7 @@ import pyotp
 import pytest
 from passlib.hash import bcrypt
 
+from app.core.security import hash_password
 from app.models import TwoFactorSecret, User
 from app.services import totp_service
 from app.database.database import SessionLocal
@@ -12,7 +13,7 @@ from app.database.database import SessionLocal
 def _staff_user(db, email):
     user = User(
         email=email,
-        hashed_password="not-used",
+        hashed_password=hash_password("Strong123!"),
         full_name="2FA Test User",
         role="admin",
         is_active=True,
@@ -21,6 +22,15 @@ def _staff_user(db, email):
     db.commit()
     db.refresh(user)
     return user
+
+
+def _login(client, email):
+    response = client.post("/api/v1/auth/login", json={
+        "email": email,
+        "password": "Strong123!",
+    })
+    assert response.status_code == 200, response.text
+    return {"Authorization": f"Bearer {response.json()['access_token']}"}
 
 
 def test_setup_does_not_rotate_enabled_secret_without_current_totp(client):
@@ -61,7 +71,7 @@ def test_setup_rejects_invalid_current_totp_without_changing_secret(client):
         db.close()
 
 
-def test_setup_rotates_only_after_valid_current_totp_and_requires_reconfirmation(client):
+def test_rotation_keeps_mfa_enforced_until_new_authenticator_is_confirmed(client):
     db = SessionLocal()
     try:
         user = _staff_user(db, "2fa-valid-rotate@clinic.app")
@@ -69,11 +79,16 @@ def test_setup_rotates_only_after_valid_current_totp_and_requires_reconfirmation
         assert totp_service.confirm(db, user, pyotp.TOTP(row.secret).now())
         original_secret = row.secret
 
-        row, _, _backup_codes = totp_service.setup(db, user, pyotp.TOTP(original_secret).now())
+        row, _, _backup_codes = totp_service.setup(
+            db, user, pyotp.TOTP(original_secret).now()
+        )
 
         assert row.secret != original_secret
-        assert row.enabled is False
-        assert user.two_factor_enabled is False
+        assert row.enabled is True
+        assert row.confirmed_at is None
+        assert user.two_factor_enabled is True
+        assert totp_service.is_enabled(db, user) is True
+        assert totp_service.verify_code(db, user, pyotp.TOTP(row.secret).now()) is True
     finally:
         db.close()
 
@@ -126,3 +141,90 @@ def test_verify_code_fails_closed_when_enabled_factor_is_missing(client):
         assert totp_service.verify_code(db, user, "123456") is False
     finally:
         db.close()
+
+
+def test_patient_cannot_use_two_factor_endpoints(client):
+    email = "2fa-patient-endpoints@clinic.app"
+    db = SessionLocal()
+    try:
+        patient = User(
+            email=email,
+            hashed_password=hash_password("Strong123!"),
+            full_name="Patient MFA",
+            role="patient",
+            is_active=True,
+        )
+        db.add(patient)
+        db.commit()
+    finally:
+        db.close()
+
+    headers = _login(client, email)
+    assert client.post("/api/v1/auth/2fa/setup", headers=headers, json={}).status_code == 403
+    assert client.get("/api/v1/auth/2fa/qr", headers=headers).status_code == 403
+    assert client.post("/api/v1/auth/2fa/confirm", headers=headers, json={"code": "123456"}).status_code == 403
+    assert client.post("/api/v1/auth/2fa/disable", headers=headers, json={"code": "123456"}).status_code == 403
+
+
+def test_two_factor_endpoint_rejects_malformed_codes(client):
+    email = "2fa-code-validation@clinic.app"
+    db = SessionLocal()
+    try:
+        user = _staff_user(db, email)
+        row, _, _ = totp_service.setup(db, user)
+    finally:
+        db.close()
+
+    headers = _login(client, email)
+    response = client.post(
+        "/api/v1/auth/2fa/confirm",
+        headers=headers,
+        json={"code": "not-a-code"},
+    )
+    assert response.status_code == 422
+
+    response = client.post(
+        "/api/v1/auth/2fa/setup",
+        headers=headers,
+        json={"code": "not-a-code"},
+    )
+    assert response.status_code == 422
+
+
+def test_login_accepts_totp_and_consumes_recovery_code_once(client):
+    email = "2fa-login-flow@clinic.app"
+    db = SessionLocal()
+    try:
+        user = _staff_user(db, email)
+        row, _, backup_codes = totp_service.setup(db, user)
+        assert totp_service.confirm(db, user, pyotp.TOTP(row.secret).now())
+        secret = row.secret
+    finally:
+        db.close()
+
+    no_code = client.post("/api/v1/auth/login", json={
+        "email": email, "password": "Strong123!",
+    })
+    assert no_code.status_code == 401
+    assert no_code.json()["detail"] == "TOTP code required"
+
+    valid_totp = client.post("/api/v1/auth/login", json={
+        "email": email,
+        "password": "Strong123!",
+        "totp_code": pyotp.TOTP(secret).now(),
+    })
+    assert valid_totp.status_code == 200, valid_totp.text
+
+    recovery_login = client.post("/api/v1/auth/login", json={
+        "email": email,
+        "password": "Strong123!",
+        "totp_code": backup_codes[0],
+    })
+    assert recovery_login.status_code == 200, recovery_login.text
+
+    reused_recovery = client.post("/api/v1/auth/login", json={
+        "email": email,
+        "password": "Strong123!",
+        "totp_code": backup_codes[0],
+    })
+    assert reused_recovery.status_code == 401
