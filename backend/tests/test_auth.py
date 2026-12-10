@@ -1,4 +1,5 @@
 from datetime import timedelta
+from uuid import uuid4
 
 import pyotp
 
@@ -238,5 +239,57 @@ def test_password_reset_invalidates_sessions_and_all_outstanding_reset_links(cli
     new_login = client.post("/api/v1/auth/login", json={
         "email": email,
         "password": "NewStrong123!",
+    })
+    assert new_login.status_code == 200, new_login.text
+
+
+def test_authenticated_password_change_invalidates_existing_sessions(client):
+    email = f"password-change-{uuid4().hex}@clinic.app"
+    old_password = "OldStrong123!"
+    new_password = "NewStrong456!"
+    registered = client.post("/api/v1/auth/register", json={
+        "email": email,
+        "password": old_password,
+        "full_name": "Password Change User",
+    })
+    assert registered.status_code in (200, 201), registered.text
+
+    login = client.post("/api/v1/auth/login", json={
+        "email": email,
+        "password": old_password,
+    })
+    assert login.status_code == 200, login.text
+    access_token = login.json()["access_token"]
+    refresh_token = login.json()["refresh_token"]
+    headers = {"Authorization": f"Bearer {access_token}"}
+
+    wrong_current = client.post("/api/v1/auth/password/change", headers=headers, json={
+        "current_password": "WrongPassword123!",
+        "new_password": new_password,
+    })
+    assert wrong_current.status_code == 400
+
+    changed = client.post("/api/v1/auth/password/change", headers=headers, json={
+        "current_password": old_password,
+        "new_password": new_password,
+    })
+    assert changed.status_code == 200, changed.text
+
+    stale_access = client.get("/api/v1/auth/me", headers=headers)
+    assert stale_access.status_code == 401
+    stale_refresh = client.post("/api/v1/auth/refresh", json={
+        "refresh_token": refresh_token,
+    })
+    assert stale_refresh.status_code == 401
+
+    old_login = client.post("/api/v1/auth/login", json={
+        "email": email,
+        "password": old_password,
+    })
+    assert old_login.status_code in (400, 401, 403)
+
+    new_login = client.post("/api/v1/auth/login", json={
+        "email": email,
+        "password": new_password,
     })
     assert new_login.status_code == 200, new_login.text
