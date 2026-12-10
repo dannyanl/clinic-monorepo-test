@@ -83,9 +83,9 @@ export interface Doctor {
   id: number;
   user_id: number;
   full_name: string;
-  email: string;
+  email?: string | null;
   phone?: string | null;
-  license_number: string;
+  license_number?: string | null;
   bio?: string | null;
   consultation_fee: number;
   specialty: Specialty;
