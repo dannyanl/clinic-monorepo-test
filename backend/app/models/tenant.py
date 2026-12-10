@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Integer, String, func
+from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Integer, String, Text, func
 from sqlalchemy.orm import relationship
 
 from app.database.database import Base
@@ -16,6 +16,9 @@ class Tenant(Base):
     custom_domain = Column(String(255), unique=True)
     trial_ends_at = Column(DateTime(timezone=True))
     created_at = Column(DateTime, server_default=func.now(), nullable=False)
+    deletion_requested_at = Column(DateTime(timezone=True), nullable=True)
+    deletion_requested_by_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    deletion_reason = Column(Text, nullable=True)
 
     # Internationalization per tenant
     timezone = Column(String(64), nullable=False, server_default="UTC")
