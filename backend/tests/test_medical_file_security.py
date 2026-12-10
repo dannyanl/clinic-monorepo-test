@@ -1,0 +1,75 @@
+from pathlib import Path
+
+import pytest
+from fastapi import UploadFile
+from starlette.datastructures import Headers
+
+from app.api.v1.endpoints.files import _valid_file_signature
+from app.config.settings import settings
+from app.services.storage_service import open_for_download, save_upload
+
+
+@pytest.mark.parametrize(
+    ("mime", "header"),
+    [
+        ("application/pdf", b"%PDF-1.7"),
+        ("image/jpeg", b"\\xff\\xd8\\xff"),
+        ("image/png", b"\\x89PNG\\r\\n\\x1a\\n"),
+        ("image/webp", b"RIFF0000WEBP"),
+        ("application/msword", b"\\xd0\\xcf\\x11\\xe0\\xa1\\xb1\\x1a\\xe1"),
+        ("application/vnd.openxmlformats-officedocument.wordprocessingml.document", b"PK\\x03\\x04"),
+        ("text/plain", b"plain text"),
+    ],
+)
+def test_accepts_matching_file_signatures(mime, header):
+    assert _valid_file_signature(mime, header)
+
+
+@pytest.mark.parametrize(
+    ("mime", "header"),
+    [
+        ("application/pdf", b"not a pdf"),
+        ("image/jpeg", b"plain text"),
+        ("image/png", b"\\x89PNG"),
+        ("image/webp", b"RIFF0000NOPE"),
+        ("application/msword", b"PK\\x03\\x04"),
+        ("application/vnd.openxmlformats-officedocument.wordprocessingml.document", b"not zip"),
+        ("text/plain", b"binary\\x00data"),
+    ],
+)
+def test_rejects_mismatched_file_signatures(mime, header):
+    assert not _valid_file_signature(mime, header)
+
+
+def test_open_for_download_rejects_paths_outside_upload_root(tmp_path, monkeypatch):
+    upload_root = tmp_path / "uploads"
+    upload_root.mkdir()
+    outside = tmp_path / "private.pdf"
+    outside.write_bytes(b"secret")
+    monkeypatch.setattr(settings, "UPLOAD_DIR", str(upload_root))
+
+    with pytest.raises(PermissionError):
+        open_for_download(str(outside))
+
+
+def test_open_for_download_returns_existing_file_inside_upload_root(tmp_path, monkeypatch):
+    upload_root = tmp_path / "uploads"
+    upload_root.mkdir()
+    stored = upload_root / "patient_1" / "file.pdf"
+    stored.parent.mkdir()
+    stored.write_bytes(b"%PDF-1.7")
+    monkeypatch.setattr(settings, "UPLOAD_DIR", str(upload_root))
+
+    assert open_for_download(str(stored)) == stored.resolve()
+
+
+def test_save_upload_rejects_path_traversal_subdirectory(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "UPLOAD_DIR", str(tmp_path / "uploads"))
+    upload = UploadFile(
+        file=__import__("io").BytesIO(b"content"),
+        filename="file.pdf",
+        headers=Headers({"content-type": "application/pdf"}),
+    )
+
+    with pytest.raises(ValueError):
+        save_upload(upload, subdir="../outside")
