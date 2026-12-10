@@ -6,7 +6,7 @@ from app.core.audit import log_activity
 from app.core.phi_audit import log_phi
 from app.core.tenant_guard import assert_own_tenant, block_superadmin_phi
 from app.database.database import get_db
-from app.models import Doctor, MedicalRecord, Patient, Prescription, User
+from app.models import Appointment, AppointmentStatus, Doctor, MedicalRecord, Patient, Prescription, User
 from app.schemas import MedicalRecordCreate, MedicalRecordOut, MedicalRecordUpdate
 
 router = APIRouter()
@@ -50,7 +50,9 @@ def _assert_patient_access(patient_id: int, user: User, db: Session) -> Patient:
     return p
 
 
-@router.get("/patient/{patient_id}", response_model=list[MedicalRecordOut])
+@router.get("/patient/{patient_id}", response_model=list[MedicalRecordOut],
+           dependencies=[Depends(require_permission("medical_records", "read",
+                           "doctor", "admin", "receptionist", "patient"))])
 def list_for_patient(patient_id: int, db: Session = Depends(get_db),
                      user: User = Depends(get_current_active_user)):
     block_superadmin_phi(user)
@@ -61,12 +63,10 @@ def list_for_patient(patient_id: int, db: Session = Depends(get_db),
         .order_by(MedicalRecord.created_at.desc())
         .all()
     )
-    try:
-        log_phi(db, user_id=user.id, patient_id=patient_id, action="view",
-                resource="medical_record_list",
-                tenant_id=patient.tenant_id)
-    except Exception:
-        pass
+    log_phi(
+        db, user_id=user.id, patient_id=patient_id, action="view",
+        resource="medical_record_list", tenant_id=patient.tenant_id,
+    )
     return rows
 
 
@@ -79,6 +79,21 @@ def create_record(payload: MedicalRecordCreate, request: Request,
     block_superadmin_phi(user)
     patient = _assert_patient_access(payload.patient_id, user, db)
     doctor = _doctor_for_user(user, db, getattr(payload, "doctor_id", None))
+    if patient.tenant_id != doctor.tenant_id:
+        raise HTTPException(409, "Patient and authoring doctor must belong to the same clinic")
+    if payload.appointment_id is not None:
+        appointment = db.query(Appointment).filter(
+            Appointment.id == payload.appointment_id,
+            Appointment.tenant_id == patient.tenant_id,
+        ).first()
+        if not appointment:
+            raise HTTPException(404, "Appointment not found")
+        if appointment.patient_id != patient.id or appointment.doctor_id != doctor.id:
+            raise HTTPException(409, "Appointment does not match the medical record patient and doctor")
+        if appointment.status in {
+            AppointmentStatus.CANCELLED.value, AppointmentStatus.NO_SHOW.value,
+        }:
+            raise HTTPException(409, "Cannot create a medical record for a cancelled or missed appointment")
     rec = MedicalRecord(
         patient_id=payload.patient_id, doctor_id=doctor.id,
         appointment_id=payload.appointment_id,
@@ -89,12 +104,11 @@ def create_record(payload: MedicalRecordCreate, request: Request,
     for pr in payload.prescriptions:
         db.add(Prescription(record_id=rec.id, **pr.model_dump()))
     db.commit(); db.refresh(rec)
-    try:
-        log_phi(db, user_id=user.id, patient_id=rec.patient_id, action="edit",
-                resource="medical_record", resource_id=rec.id, request=request,
-                tenant_id=patient.tenant_id)
-    except Exception:
-        pass
+    log_phi(
+        db, user_id=user.id, patient_id=rec.patient_id, action="edit",
+        resource="medical_record", resource_id=rec.id, request=request,
+        tenant_id=patient.tenant_id,
+    )
     log_activity(db, user_id=user.id, action="ehr.create", entity="medical_record",
                  entity_id=rec.id, request=request)
     return rec
@@ -110,8 +124,12 @@ def update_record(record_id: int, payload: MedicalRecordUpdate, request: Request
     rec = db.get(MedicalRecord, record_id)
     if not rec:
         raise HTTPException(404, "Not found")
-    # Validate the patient is in same clinic
+    # Validate the patient and authoring doctor before allowing edits.
     patient = _assert_patient_access(rec.patient_id, user, db)
+    if user.role == "doctor":
+        doctor = db.query(Doctor).filter(Doctor.user_id == user.id).first()
+        if not doctor or doctor.id != rec.doctor_id:
+            raise HTTPException(403, "Doctors may only edit their own medical records")
     data = payload.model_dump(exclude_unset=True)
     prescriptions = data.pop("prescriptions", None)
     for k, v in data.items():
@@ -121,18 +139,19 @@ def update_record(record_id: int, payload: MedicalRecordUpdate, request: Request
         for pr in prescriptions:
             db.add(Prescription(record_id=rec.id, **pr))
     db.commit(); db.refresh(rec)
-    try:
-        log_phi(db, user_id=user.id, patient_id=rec.patient_id, action="edit",
-                resource="medical_record", resource_id=rec.id, request=request,
-                tenant_id=patient.tenant_id)
-    except Exception:
-        pass
+    log_phi(
+        db, user_id=user.id, patient_id=rec.patient_id, action="edit",
+        resource="medical_record", resource_id=rec.id, request=request,
+        tenant_id=patient.tenant_id,
+    )
     log_activity(db, user_id=user.id, action="ehr.update", entity="medical_record",
                  entity_id=rec.id, request=request)
     return rec
 
 
-@router.get("/{record_id}", response_model=MedicalRecordOut)
+@router.get("/{record_id}", response_model=MedicalRecordOut,
+           dependencies=[Depends(require_permission("medical_records", "read",
+                           "doctor", "admin", "receptionist", "patient"))])
 def get_record(record_id: int, db: Session = Depends(get_db),
                user: User = Depends(get_current_active_user)):
     block_superadmin_phi(user)
@@ -140,10 +159,9 @@ def get_record(record_id: int, db: Session = Depends(get_db),
     if not rec:
         raise HTTPException(404, "Not found")
     patient = _assert_patient_access(rec.patient_id, user, db)
-    try:
-        log_phi(db, user_id=user.id, patient_id=rec.patient_id, action="view",
-                resource="medical_record", resource_id=rec.id,
-                tenant_id=patient.tenant_id)
-    except Exception:
-        pass
+    log_phi(
+        db, user_id=user.id, patient_id=rec.patient_id, action="view",
+        resource="medical_record", resource_id=rec.id,
+        tenant_id=patient.tenant_id,
+    )
     return rec
