@@ -3,7 +3,6 @@ from pydantic import BaseModel, ConfigDict, EmailStr
 from sqlalchemy.orm import Session
 
 from app.api.v1.dependencies.auth import get_tenant, require_superadmin
-from app.core.permissions import Role
 from app.database.database import get_db
 from app.models import Tenant
 
