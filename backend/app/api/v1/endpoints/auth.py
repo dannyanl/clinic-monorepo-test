@@ -313,7 +313,9 @@ def login(request: Request, payload: LoginWith2FA, db: Session = Depends(get_db)
     if not user.is_active:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Inactive user")
 
-    if user.two_factor_enabled:
+    # Enforce MFA from both sources: a stale False user flag must not bypass
+    # an enabled authenticator row, and a stale True flag must fail closed.
+    if user.two_factor_enabled or totp_service.is_enabled(db, user):
         if not payload.totp_code:
             raise HTTPException(401, "TOTP code required")
         if not totp_service.verify_code(db, user, payload.totp_code):
