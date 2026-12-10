@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+import json
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, EmailStr
@@ -10,6 +11,7 @@ from app.core.permissions import Role
 from app.core.security import hash_password
 from app.database.database import get_db
 from app.models import (
+    ActivityLog,
     Appointment,
     Doctor,
     Patient,
@@ -252,6 +254,7 @@ def delete_tenant(
     reason: str | None = Query(default=None, max_length=500),
     db: Session = Depends(get_db),
     actor: User = Depends(get_current_active_user),
+    request: Request = None,
 ):
     """Request clinic deletion without physically deleting clinical or audit data."""
     t = db.query(Tenant).filter(Tenant.id == tid).with_for_update().first()
@@ -263,12 +266,26 @@ def delete_tenant(
     t.deletion_requested_at = datetime.now(timezone.utc)
     t.deletion_requested_by_id = actor.id
     t.deletion_reason = reason.strip() if reason and reason.strip() else None
+    db.add(ActivityLog(
+        user_id=actor.id,
+        action="tenant.deletion_requested",
+        entity="tenant",
+        entity_id=t.id,
+        metadata_json=json.dumps({"reason": t.deletion_reason}),
+        ip=request.client.host if request and request.client else None,
+        user_agent=request.headers.get("user-agent") if request else None,
+    ))
     db.commit()
 
 
 @router.post("/tenants/{tid}/restore", response_model=SuperAdminTenantOut,
              dependencies=[Depends(require_superadmin)])
-def restore_tenant(tid: int, db: Session = Depends(get_db)):
+def restore_tenant(
+    tid: int,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_active_user),
+    request: Request = None,
+):
     """Restore a clinic previously marked as pending deletion."""
     t = db.query(Tenant).filter(Tenant.id == tid).with_for_update().first()
     if not t:
@@ -279,6 +296,14 @@ def restore_tenant(tid: int, db: Session = Depends(get_db)):
     t.deletion_requested_at = None
     t.deletion_requested_by_id = None
     t.deletion_reason = None
+    db.add(ActivityLog(
+        user_id=actor.id,
+        action="tenant.restored",
+        entity="tenant",
+        entity_id=t.id,
+        ip=request.client.host if request and request.client else None,
+        user_agent=request.headers.get("user-agent") if request else None,
+    ))
     db.commit()
     db.refresh(t)
     return _to_out(t)
