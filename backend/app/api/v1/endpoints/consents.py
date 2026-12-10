@@ -1,8 +1,10 @@
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.api.v1.dependencies.auth import get_current_active_user, require_permission
+from app.core.phi_audit import log_phi
+from app.core.tenant_guard import block_superadmin_phi
 from app.database.database import get_db
 from app.models import ConsentSignature, ConsentTemplate, Patient, User
 
@@ -10,15 +12,15 @@ router = APIRouter()
 
 
 class TemplateIn(BaseModel):
-    code: str
-    title: str
-    body: str
-    version: int = 1
+    code: str = Field(min_length=1, max_length=64)
+    title: str = Field(min_length=1, max_length=200)
+    body: str = Field(min_length=1, max_length=20000)
+    version: int = Field(default=1, ge=1)
 
 
 class SignIn(BaseModel):
     template_id: int
-    signature_text: str
+    signature_text: str = Field(min_length=1, max_length=1000)
 
 
 @router.get("/templates")
@@ -32,7 +34,7 @@ def list_templates(db: Session = Depends(get_db)):
 @router.get("/templates/{tid}")
 def get_template(tid: int, db: Session = Depends(get_db)):
     t = db.get(ConsentTemplate, tid)
-    if not t:
+    if not t or t.active != "active":
         raise HTTPException(404, "Not found")
     return {"id": t.id, "code": t.code, "title": t.title, "body": t.body, "version": t.version}
 
@@ -52,12 +54,13 @@ def create_template(payload: TemplateIn, db: Session = Depends(get_db)):
 def sign(payload: SignIn, request: Request,
          user: User = Depends(get_current_active_user),
          db: Session = Depends(get_db)):
+    block_superadmin_phi(user)
     p = db.query(Patient).filter(Patient.user_id == user.id).first()
     if not p:
         raise HTTPException(403, "Patient required")
     t = db.get(ConsentTemplate, payload.template_id)
-    if not t:
-        raise HTTPException(404, "Template not found")
+    if not t or t.active != "active":
+        raise HTTPException(404, "Active consent template not found")
     sig = ConsentSignature(
         template_id=t.id, patient_id=p.id,
         signature_text=payload.signature_text, snapshot=t.body,
@@ -65,6 +68,11 @@ def sign(payload: SignIn, request: Request,
         user_agent=request.headers.get("user-agent"),
     )
     db.add(sig); db.commit(); db.refresh(sig)
+    log_phi(
+        db, user_id=user.id, patient_id=p.id, action="edit",
+        resource="consent_signature", resource_id=sig.id,
+        tenant_id=p.tenant_id, request=request,
+    )
     return {"id": sig.id, "signed_at": sig.signed_at}
 
 
@@ -72,8 +80,13 @@ def sign(payload: SignIn, request: Request,
            dependencies=[Depends(require_permission("patients", "read", "patient"))])
 def my_consents(user: User = Depends(get_current_active_user),
                 db: Session = Depends(get_db)):
+    block_superadmin_phi(user)
     p = db.query(Patient).filter(Patient.user_id == user.id).first()
     if not p:
         return []
     sigs = db.query(ConsentSignature).filter(ConsentSignature.patient_id == p.id).all()
+    log_phi(
+        db, user_id=user.id, patient_id=p.id, action="view",
+        resource="consent_signatures", tenant_id=p.tenant_id,
+    )
     return [{"id": s.id, "template_id": s.template_id, "signed_at": s.signed_at} for s in sigs]
