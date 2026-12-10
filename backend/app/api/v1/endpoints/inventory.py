@@ -2,14 +2,15 @@
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.api.v1.dependencies.auth import get_current_active_user, require_permission
 from app.core.audit import log_activity
 from app.core.tenant_guard import tenant_scope_ids
 from app.database.database import get_db
-from app.models import InventoryItem, InventoryMovement, Prescription, User
+from app.models import Doctor, InventoryItem, InventoryMovement, MedicalRecord, Patient, Prescription, User
 
 router = APIRouter(dependencies=[Depends(require_permission("inventory", "read",
                                                            "admin", "receptionist", "doctor", "pharmacist"))])
@@ -23,9 +24,9 @@ class ItemIn(BaseModel):
     name: str
     unit: str = "unit"
     location_id: Optional[int] = None
-    stock: int = 0
-    min_stock: int = 0
-    cost: float = 0
+    stock: int = Field(default=0, ge=0)
+    min_stock: int = Field(default=0, ge=0)
+    cost: float = Field(default=0, ge=0)
     medication_type: str = "supply"   # 'otc' | 'prescription' | 'supply'
 
 
@@ -33,13 +34,13 @@ class ItemUpdate(BaseModel):
     name: Optional[str] = None
     unit: Optional[str] = None
     location_id: Optional[int] = None
-    min_stock: Optional[int] = None
-    cost: Optional[float] = None
+    min_stock: Optional[int] = Field(default=None, ge=0)
+    cost: Optional[float] = Field(default=None, ge=0)
     medication_type: Optional[str] = None
 
 
 class MovementIn(BaseModel):
-    delta: int
+    delta: int = Field(ne=0)
     reason: Optional[str] = None
     movement_type: str = "manual"
     prescription_id: Optional[int] = None   # link to a doctor's prescription
@@ -147,20 +148,49 @@ def update_item(item_id: int, payload: ItemUpdate, request: Request,
 def movement(item_id: int, payload: MovementIn, request: Request,
              db: Session = Depends(get_db),
              user: User = Depends(get_current_active_user)):
+    scopes = tenant_scope_ids(user, db)
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(
+            text("SELECT pg_advisory_xact_lock(hashtext('clinix:inventory-stock'), :item_id)"),
+            {"item_id": int(item_id)},
+        )
     item = db.query(InventoryItem).filter(
         InventoryItem.id == item_id,
-        InventoryItem.tenant_id.in_(tenant_scope_ids(user, db)),
+        InventoryItem.tenant_id.in_(scopes),
     ).first()
     if not item:
         raise HTTPException(404, "Item not found")
     if payload.movement_type not in MOVEMENT_TYPES:
         raise HTTPException(400, f"movement_type must be one of: {MOVEMENT_TYPES}")
 
-    # Validate: prescription-dispensed movements must link a valid prescription
-    if payload.movement_type == "prescription_dispensed" and payload.prescription_id:
-        rx = db.get(Prescription, payload.prescription_id)
+    # A prescription dispensing must reference a prescription from this clinic.
+    if payload.movement_type == "prescription_dispensed":
+        if payload.prescription_id is None:
+            raise HTTPException(400, "A prescription is required for dispensing")
+        if payload.delta >= 0:
+            raise HTTPException(400, "Dispensing movements must reduce stock")
+        if item.medication_type != "prescription":
+            raise HTTPException(400, "Only prescription inventory items can be dispensed against a prescription")
+        rx = db.query(Prescription).join(
+            MedicalRecord, Prescription.record_id == MedicalRecord.id,
+        ).join(
+            Patient, MedicalRecord.patient_id == Patient.id,
+        ).join(
+            Doctor, MedicalRecord.doctor_id == Doctor.id,
+        ).filter(
+            Prescription.id == payload.prescription_id,
+            Patient.tenant_id.in_(scopes),
+            Doctor.tenant_id.in_(scopes),
+        ).first()
         if not rx:
-            raise HTTPException(400, "Prescription not found")
+            raise HTTPException(404, "Prescription not found in this clinic")
+    elif payload.prescription_id is not None:
+        raise HTTPException(400, "Prescription IDs are only valid for prescription dispensing")
+
+    if payload.movement_type in {"purchase", "return"} and payload.delta <= 0:
+        raise HTTPException(400, "Purchase and return movements must increase stock")
+    if payload.movement_type == "expiry" and payload.delta >= 0:
+        raise HTTPException(400, "Expiry movements must reduce stock")
 
     # Prevent negative stock
     new_stock = item.stock + payload.delta
@@ -199,7 +229,10 @@ def list_movements(item_id: int, db: Session = Depends(get_db),
         raise HTTPException(404, "Item not found")
     mvs = (
         db.query(InventoryMovement)
-        .filter(InventoryMovement.item_id == item_id)
+        .filter(
+            InventoryMovement.item_id == item_id,
+            InventoryMovement.tenant_id.in_(tenant_scope_ids(user, db)),
+        )
         .order_by(InventoryMovement.created_at.desc())
         .all()
     )
