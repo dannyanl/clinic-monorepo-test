@@ -1,4 +1,8 @@
+import pyotp
+
 from app.core.security import hash_password, verify_password
+from app.database.database import SessionLocal
+from app.models import TwoFactorSecret, User
 
 
 def test_admin_login(client, admin_token):
@@ -115,3 +119,44 @@ def test_public_admin_registration_is_disabled_by_default(client):
 
     assert response.status_code == 403
     assert response.json()["detail"] == "Public clinic registration is currently disabled"
+
+
+
+def test_login_requires_totp_when_factor_is_enabled_but_user_flag_is_stale(client):
+    db = SessionLocal()
+    email = "2fa-stale-flag@clinic.app"
+    password = "Strong123!"
+    try:
+        user = User(
+            email=email,
+            full_name="Stale MFA Flag",
+            hashed_password=hash_password(password),
+            role="admin",
+            is_active=True,
+            two_factor_enabled=False,
+        )
+        db.add(user)
+        db.flush()
+        secret = pyotp.random_base32()
+        db.add(TwoFactorSecret(
+            user_id=user.id,
+            secret=secret,
+            enabled=True,
+            backup_codes="[]",
+        ))
+        db.commit()
+
+        response = client.post(
+            "/api/v1/auth/login",
+            json={"email": email, "password": password},
+        )
+
+        assert response.status_code == 401
+        assert response.json()["detail"] == "TOTP code required"
+    finally:
+        db.query(TwoFactorSecret).filter(
+            TwoFactorSecret.user_id == db.query(User).filter(User.email == email).first().id
+        ).delete() if db.query(User).filter(User.email == email).first() else None
+        db.query(User).filter(User.email == email).delete()
+        db.commit()
+        db.close()
