@@ -1,3 +1,5 @@
+import hashlib
+import hmac
 import json
 from decimal import Decimal, InvalidOperation
 
@@ -114,17 +116,55 @@ async def stripe_webhook(
     return {"received": True}
 
 
+def _verify_mercadopago_signature(request: Request, data_id: str | None) -> None:
+    """Validate MercadoPago's x-signature HMAC before trusting the notification."""
+    secret = settings.MERCADOPAGO_WEBHOOK_SECRET
+    signature_header = request.headers.get("x-signature")
+    request_id = request.headers.get("x-request-id")
+    if not secret:
+        raise HTTPException(503, "MercadoPago webhook signature is not configured")
+    if not signature_header or not request_id or not data_id:
+        raise HTTPException(401, "Missing MercadoPago signature data")
+
+    signature_parts: dict[str, str] = {}
+    for part in signature_header.split(","):
+        key, separator, value = part.strip().partition("=")
+        if not separator or not key or not value or key in signature_parts:
+            raise HTTPException(401, "Invalid MercadoPago signature header")
+        signature_parts[key] = value
+
+    timestamp = signature_parts.get("ts")
+    received_hash = signature_parts.get("v1")
+    if not timestamp or not timestamp.isdigit() or not received_hash:
+        raise HTTPException(401, "Invalid MercadoPago signature header")
+    if len(received_hash) != 64:
+        raise HTTPException(401, "Invalid MercadoPago signature header")
+
+    manifest = f"id:{data_id.lower()};request-id:{request_id};ts:{timestamp};"
+    expected_hash = hmac.new(
+        secret.encode("utf-8"),
+        manifest.encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+    if not hmac.compare_digest(expected_hash, received_hash.lower()):
+        raise HTTPException(401, "Invalid MercadoPago webhook signature")
+
+
 @router.post("/mercadopago", status_code=200)
 async def mercadopago_webhook(request: Request, db: Session = Depends(get_db)):
     if not settings.MERCADOPAGO_ACCESS_TOKEN:
         raise HTTPException(503, "MercadoPago not configured")
+    payment_id_mp = request.query_params.get("data.id")
+    _verify_mercadopago_signature(request, payment_id_mp)
     body = await request.body()
     try:
         data = json.loads(body or b"{}")
     except (json.JSONDecodeError, UnicodeDecodeError):
         raise HTTPException(400, "Invalid JSON payload")
 
-    payment_id_mp = (data.get("data") or {}).get("id") or request.query_params.get("data.id")
+    payload_payment_id = (data.get("data") or {}).get("id")
+    if payload_payment_id is not None and str(payload_payment_id).lower() != str(payment_id_mp).lower():
+        raise HTTPException(401, "MercadoPago payment ID does not match signed notification")
     topic = data.get("type") or request.query_params.get("type")
     if topic == "payment" and payment_id_mp:
         try:
