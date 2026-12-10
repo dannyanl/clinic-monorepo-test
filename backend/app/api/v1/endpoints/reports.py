@@ -86,6 +86,7 @@ def doctor_dashboard(
 ):
     """Per-doctor metrics shown on the doctor's own dashboard."""
     block_superadmin_phi(me)
+    ids = tenant_scope_ids(me, db)
     today = datetime.now(UTC).date()
     start_today = datetime.combine(today, datetime.min.time(), tzinfo=UTC)
     end_today = start_today + timedelta(days=1)
@@ -114,7 +115,7 @@ def doctor_dashboard(
 
     pending = db.query(func.count(Appointment.id)).filter(
         Appointment.doctor_id == doctor.id,
-        Appointment.tenant_id == me.tenant_id,
+        Appointment.tenant_id.in_(ids),
         Appointment.status == AppointmentStatus.PENDING.value,
     ).scalar() or 0
 
