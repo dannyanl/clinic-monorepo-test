@@ -1,5 +1,6 @@
 from datetime import date, datetime
-from pydantic import BaseModel, ConfigDict
+from typing import Literal
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class AppointmentCreate(BaseModel):
@@ -49,12 +50,12 @@ class AppointmentSlot(BaseModel):
 class AppointmentSeriesCreate(BaseModel):
     doctor_id: int
     patient_id: int | None = None
-    weekday: int
-    start_time: str  # "HH:MM"
-    occurrences: int
-    starting_on: date
+    starts_at: datetime
+    occurrences: int = Field(ge=2, le=52)
+    recurrence: Literal["weekly", "biweekly", "monthly"] = "weekly"
     appointment_type: str = "consultation"
     reason: str | None = None
+    is_telemedicine: bool = False
 
 
 class WaitingListCreate(BaseModel):
