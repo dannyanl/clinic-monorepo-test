@@ -270,6 +270,9 @@ def create_appointment(payload: AppointmentCreate, request: Request,
         appt_type = AppointmentType(appt_type)
     except ValueError as exc:
         raise HTTPException(400, "Invalid appointment type") from exc
+    is_tele = payload.is_telemedicine or appt_type == AppointmentType.TELEMEDICINE
+    if is_tele and not doctor.accepts_telemedicine:
+        raise HTTPException(409, "Doctor does not accept telemedicine appointments")
     duration_min = _resolve_duration(doctor, starts.weekday(), appt_type)
     ends = starts + timedelta(minutes=duration_min)
     _validate_booking_window(db, doctor, starts, ends, payload.location_id)
@@ -336,6 +339,9 @@ def create_series(payload: AppointmentSeriesCreate, request: Request,
         appt_type = AppointmentType(payload.appointment_type)
     except ValueError as exc:
         raise HTTPException(400, "Invalid appointment type") from exc
+    is_telemedicine = payload.is_telemedicine or appt_type == AppointmentType.TELEMEDICINE
+    if is_telemedicine and not doctor.accepts_telemedicine:
+        raise HTTPException(409, "Doctor does not accept telemedicine appointments")
 
     interval_days = {"weekly": 7, "biweekly": 14, "monthly": 30}[payload.recurrence]
     occurrences: list[tuple[datetime, datetime, int]] = []
@@ -366,7 +372,6 @@ def create_series(payload: AppointmentSeriesCreate, request: Request,
     created: list[Appointment] = []
     for occurrence_start, occurrence_end, minutes in occurrences:
         tele_url = None
-        is_telemedicine = payload.is_telemedicine or appt_type == AppointmentType.TELEMEDICINE
         if is_telemedicine:
             from app.models import Tenant
             tenant = db.get(Tenant, user.tenant_id) if user.tenant_id else None
@@ -541,9 +546,9 @@ def update_appointment(appt_id: int, payload: AppointmentUpdate,
             raise HTTPException(403, "Receptionists cannot complete or close appointments")
         data["status"] = new_status.value
 
-    if any(key in data and data[key] is None for key in ("starts_at", "appointment_type")):
-        raise HTTPException(400, "Appointment time and type cannot be null")
-    if "starts_at" in data or "appointment_type" in data:
+    if any(key in data and data[key] is None for key in ("starts_at", "appointment_type", "is_telemedicine")):
+        raise HTTPException(400, "Appointment time, type and telemedicine flag cannot be null")
+    if "starts_at" in data or "appointment_type" in data or "is_telemedicine" in data:
         locked_doctor = _lock_doctor_for_booking(db, a.doctor_id, load_details=True)
         if locked_doctor is None:
             raise HTTPException(409, "Appointment doctor is unavailable")
@@ -563,9 +568,26 @@ def update_appointment(appt_id: int, payload: AppointmentUpdate,
         _validate_booking_window(db, locked_doctor, starts, ends, a.location_id)
         if _has_overlap(db, a.doctor_id, starts, ends, exclude_id=a.id):
             raise HTTPException(409, "Slot already taken")
+        if appt_type == AppointmentType.TELEMEDICINE:
+            is_telemedicine = True
+        elif "is_telemedicine" in data:
+            is_telemedicine = bool(data["is_telemedicine"])
+        elif "appointment_type" in data:
+            is_telemedicine = False
+        else:
+            is_telemedicine = a.is_telemedicine
+        if is_telemedicine and not locked_doctor.accepts_telemedicine:
+            raise HTTPException(409, "Doctor does not accept telemedicine appointments")
         a.starts_at, a.ends_at = starts, ends
         a.appointment_type = appt_type.value
         a.duration_minutes = minutes
+        a.is_telemedicine = is_telemedicine
+        if is_telemedicine and not a.telemedicine_url:
+            from app.models import Tenant
+            tenant = db.get(Tenant, a.tenant_id) if a.tenant_id else None
+            a.telemedicine_url = _make_telemedicine_url(tenant.slug if tenant else None)
+        elif not is_telemedicine:
+            a.telemedicine_url = None
 
     previous_status = a.status
     for key in ("reason", "notes"):
