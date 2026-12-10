@@ -208,3 +208,62 @@ class TestDoctorDirectoryPrivacy:
         assert profile.json()["email"] is None
         assert profile.json()["phone"] is None
         assert profile.json()["license_number"] is None
+
+
+class TestDoctorAbsences:
+    def test_absence_rejects_reversed_date_range(self, client, admin_token):
+        doctor = _create_doctor(client, admin_token)
+        doctor_id = doctor.json()["id"]
+        response = client.post(
+            f"/api/v1/doctors/{doctor_id}/absences",
+            headers=_auth_header(admin_token),
+            json={"start_date": "2026-12-20", "end_date": "2026-12-19", "reason": "Invalid"},
+        )
+        assert response.status_code == 400
+
+    def test_absence_rejected_when_active_appointments_exist(self, client, admin_token):
+        from datetime import UTC, datetime, timedelta
+
+        doctor = _create_doctor(client, admin_token)
+        doctor_id = doctor.json()["id"]
+        patient = client.post("/api/v1/patients/", headers=_auth_header(admin_token), json={
+            "email": f"absence-patient-{uuid.uuid4().hex}@test.com",
+            "full_name": "Absence Patient",
+            "password": "SecurePass123!",
+        })
+        assert patient.status_code == 201, patient.text
+        now = datetime.now(UTC)
+        days_ahead = (0 - now.weekday()) % 7
+        if days_ahead == 0 and now.hour >= 10:
+            days_ahead = 7
+        starts = (now + timedelta(days=days_ahead)).replace(
+            hour=10, minute=0, second=0, microsecond=0,
+        )
+        schedule = client.post(
+            f"/api/v1/doctors/{doctor_id}/schedules",
+            headers=_auth_header(admin_token),
+            json={
+                "weekday": starts.weekday(),
+                "start_time": "09:00",
+                "end_time": "17:00",
+                "slot_minutes": 30,
+            },
+        )
+        assert schedule.status_code == 201, schedule.text
+        appointment = client.post("/api/v1/appointments", headers=_auth_header(admin_token), json={
+            "doctor_id": doctor_id,
+            "patient_id": patient.json()["id"],
+            "starts_at": starts.isoformat(),
+        })
+        assert appointment.status_code == 201, appointment.text
+
+        absence = client.post(
+            f"/api/v1/doctors/{doctor_id}/absences",
+            headers=_auth_header(admin_token),
+            json={
+                "start_date": starts.date().isoformat(),
+                "end_date": starts.date().isoformat(),
+                "reason": "Vacaciones",
+            },
+        )
+        assert absence.status_code == 409
