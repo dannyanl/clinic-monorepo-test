@@ -4,7 +4,8 @@ import { twoFactor } from "../../services/twoFactor";
 
 export default function TwoFactorSetup() {
   const [step, setStep] = useState<"start" | "scan" | "done" | "disable-confirm" | "disabled">("start");
-  const [data, setData] = useState<{ secret: string; otpauth_url: string; qr_data_url?: string } | null>(null);
+  const [data, setData] = useState<{ secret: string; otpauth_url: string; qr_data_url?: string; backup_codes: string[] } | null>(null);
+  const [backupSaved, setBackupSaved] = useState(false);
   const [code, setCode] = useState("");
   const [disableCode, setDisableCode] = useState("");
   const [err, setErr] = useState("");
@@ -26,10 +27,22 @@ export default function TwoFactorSetup() {
         r = await twoFactor.setup(currentCode.replace(/\\D/g, "").slice(0, 6));
       }
       setData(r);
+      setBackupSaved(false);
       setStep("scan");
     } catch (e: any) {
       setErr(e?.response?.data?.detail || "No se pudo iniciar la configuración");
     } finally { setBusy(false); }
+  }
+
+  async function copyBackupCodes() {
+    if (!data?.backup_codes?.length) return;
+    try {
+      await navigator.clipboard.writeText(data.backup_codes.join("\\n"));
+      setBackupSaved(true);
+      setErr("");
+    } catch {
+      setErr("No se pudo copiar automáticamente. Seleccioná y copiá los códigos manualmente.");
+    }
   }
 
   async function confirm() {
@@ -109,7 +122,7 @@ export default function TwoFactorSetup() {
               value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="000000" />
           </div>
           {err && <div className="text-sm text-rose-600 bg-rose-50 rounded-lg px-3 py-2">{err}</div>}
-          <button className="btn-primary w-full" onClick={confirm} disabled={code.length !== 6 || busy}>
+          <button className="btn-primary w-full" onClick={confirm} disabled={code.length !== 6 || busy || !backupSaved}>
             {busy ? "Verificando…" : "Confirmar y activar"}
           </button>
         </div>
