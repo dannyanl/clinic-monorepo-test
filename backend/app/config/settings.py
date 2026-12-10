@@ -64,6 +64,7 @@ class Settings(BaseSettings):
     FIRST_ADMIN_PASSWORD: str = "Admin1234!"
 
     TWO_FA_ISSUER: str = "Clinix Health Suite"
+    TOTP_ENCRYPTION_KEY: str | None = None
     SUPERADMIN_PASSWORD: str = "SuperAdmin1234!"
 
     SIGNED_LINK_SECRET: str = "change-me-signed"
