@@ -5,7 +5,9 @@ import pytest
 from fastapi import HTTPException
 
 from app.api.v1.endpoints.appointments import _patient_for_user
+from app.api.v1.endpoints.doctors import list_doctors
 from app.api.v1.endpoints.ehr import _assert_patient_access
+from app.api.v1.endpoints.patients import list_patients
 from app.database.database import SessionLocal
 from app.models import Patient, Tenant, TenantNetwork, User
 
@@ -95,3 +97,17 @@ def test_ehr_and_appointments_allow_admin_in_same_active_network():
         assert _patient_for_user(admin, db, patient.id).id == patient.id
     finally:
         db.close()
+
+def test_unassigned_staff_gets_no_patient_or_doctor_directory_records():
+    db = SessionLocal()
+    try:
+        tenant = _tenant(db)
+        patient = _patient(db, tenant.id)
+        unassigned_staff = _user(db, None, "receptionist")
+        db.commit()
+
+        assert list_patients(db, unassigned_staff) == []
+        assert list_doctors(db, unassigned_staff) == []
+    finally:
+        db.close()
+
