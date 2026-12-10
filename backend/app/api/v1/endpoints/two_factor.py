@@ -2,12 +2,13 @@ import base64
 import io
 
 import qrcode
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.api.v1.dependencies.auth import get_current_active_user
+from app.core.rate_limit import limiter
 from app.database.database import get_db
 from app.models import User
 from app.services import totp_service
@@ -16,11 +17,16 @@ router = APIRouter()
 
 
 class CodePayload(BaseModel):
-    code: str
+    code: str = Field(..., pattern=r"^\d{6}$")
+
+
+class DisablePayload(BaseModel):
+    # Disabling accepts either a 6-digit TOTP or an 8-character recovery code.
+    code: str = Field(..., pattern=r"^(?:\d{6}|[0-9a-fA-F]{8})$")
 
 
 class SetupPayload(BaseModel):
-    code: str | None = None
+    code: str | None = Field(default=None, pattern=r"^\d{6}$")
 
 
 def _qr_response(uri: str):
@@ -32,7 +38,9 @@ def _qr_response(uri: str):
 
 
 @router.post("/setup")
+@limiter.limit("5/minute")
 def setup(
+    request: Request,
     payload: SetupPayload | None = None,
     user: User = Depends(get_current_active_user),
     db: Session = Depends(get_db),
@@ -57,7 +65,12 @@ def setup(
 
 
 @router.get("/qr")
-def qr(user: User = Depends(get_current_active_user), db: Session = Depends(get_db)):
+@limiter.limit("10/minute")
+def qr(
+    request: Request,
+    user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+):
     if user.role == "patient":
         raise HTTPException(403, "2FA is for staff only")
     row, uri = totp_service.get_setup(db, user)
@@ -67,8 +80,13 @@ def qr(user: User = Depends(get_current_active_user), db: Session = Depends(get_
 
 
 @router.post("/confirm")
-def confirm(payload: CodePayload, user: User = Depends(get_current_active_user),
-            db: Session = Depends(get_db)):
+@limiter.limit("5/minute")
+def confirm(
+    request: Request,
+    payload: CodePayload,
+    user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+):
     if user.role == "patient":
         raise HTTPException(403, "2FA is for staff only")
     if not totp_service.confirm(db, user, payload.code):
@@ -77,8 +95,13 @@ def confirm(payload: CodePayload, user: User = Depends(get_current_active_user),
 
 
 @router.post("/disable")
-def disable(payload: CodePayload, user: User = Depends(get_current_active_user),
-            db: Session = Depends(get_db)):
+@limiter.limit("5/minute")
+def disable(
+    request: Request,
+    payload: DisablePayload,
+    user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+):
     if user.role == "patient":
         raise HTTPException(403, "2FA is for staff only")
     if not totp_service.verify_code(db, user, payload.code):
