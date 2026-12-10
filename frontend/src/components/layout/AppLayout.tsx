@@ -61,7 +61,6 @@ export default function AppLayout() {
 
   const SUPERADMIN_NAV: NavItemDef[] = [
     { to: "/superadmin",      labelKey: "nav.superadmin",     icon: Globe,            roles: ["superadmin"], resource: "admin" },
-    { to: "/roles",           labelKey: "nav.roles",          icon: HelpCircle,       roles: ["superadmin"], resource: "admin" },
   ] as const as NavItemDef[];
 
   const ACCOUNT_NAV = [
@@ -249,7 +248,9 @@ export default function AppLayout() {
             </button>
             <span className="font-display font-extrabold">Clinix</span>
             <div className="flex gap-1">
-              <Link to="/search" className="btn-ghost btn-sm"><Search className="w-4 h-4" /></Link>
+              {canAccess(user ?? null, "patients", "read") && (
+                <Link to="/search" className="btn-ghost btn-sm"><Search className="w-4 h-4" /></Link>
+              )}
               <button className="btn-ghost btn-sm" onClick={signOut}><LogOut className="w-4 h-4" /></button>
             </div>
           </div>
