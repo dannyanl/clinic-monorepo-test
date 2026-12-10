@@ -1,3 +1,5 @@
+from urllib.parse import urljoin, urlsplit
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -40,6 +42,40 @@ def _provider_is_configured(provider: PaymentProvider) -> bool:
     return True
 
 
+def _allowed_return_origins() -> set[tuple[str, str, int | None]]:
+    configured = [settings.PUBLIC_FRONTEND_URL, *(settings.BACKEND_CORS_ORIGINS or [])]
+    origins: set[tuple[str, str, int | None]] = set()
+    for value in configured:
+        try:
+            parsed = urlsplit(value.strip())
+            if parsed.scheme in {"http", "https"} and parsed.hostname:
+                origins.add((parsed.scheme.lower(), parsed.hostname.lower(), parsed.port))
+        except (AttributeError, ValueError):
+            continue
+    return origins
+
+
+def _validated_return_url(value: str | None, fallback_path: str) -> str:
+    base = settings.PUBLIC_FRONTEND_URL.rstrip("/") + "/"
+    candidate = value or fallback_path
+    if not isinstance(candidate, str) or not candidate or len(candidate) > 2048:
+        raise HTTPException(400, "Invalid payment return URL")
+    if any(ord(char) < 32 for char in candidate) or "\\\\" in candidate:
+        raise HTTPException(400, "Invalid payment return URL")
+    # Relative paths are resolved only against the configured frontend origin.
+    if candidate.startswith("//"):
+        raise HTTPException(400, "Payment return URL must use an allowed origin")
+    parsed = urlsplit(urljoin(base, candidate))
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        raise HTTPException(400, "Invalid payment return URL")
+    if parsed.username or parsed.password or parsed.fragment:
+        raise HTTPException(400, "Invalid payment return URL")
+    origin = (parsed.scheme.lower(), parsed.hostname.lower(), parsed.port)
+    if origin not in _allowed_return_origins():
+        raise HTTPException(400, "Payment return URL origin is not allowed")
+    return parsed.geturl()
+
+
 @router.post("", response_model=PaymentOut, status_code=201,
             dependencies=[Depends(require_permission("payments", "write",
                             Role.ADMIN, Role.RECEPTIONIST, Role.PATIENT))])
@@ -80,11 +116,13 @@ def start_payment(payload: PaymentCreate, request: Request,
     if len(currency) != 3 or not currency.isalpha() or not currency.isascii():
         raise HTTPException(409, "Doctor consultation currency is invalid")
 
+    success_url = _validated_return_url(payload.success_url, "payments/success")
+    cancel_url = _validated_return_url(payload.cancel_url, "payments/cancel")
     try:
         p = create_payment(
             db, appointment_id=appt.id, amount=amount, currency=currency,
-            provider=provider, success_url=payload.success_url or "",
-            cancel_url=payload.cancel_url or "",
+            provider=provider, success_url=success_url,
+            cancel_url=cancel_url,
         )
     except RuntimeError as exc:
         db.rollback()
