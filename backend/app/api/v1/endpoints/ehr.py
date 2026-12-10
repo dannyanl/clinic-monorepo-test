@@ -54,7 +54,7 @@ def _assert_patient_access(patient_id: int, user: User, db: Session) -> Patient:
 def list_for_patient(patient_id: int, db: Session = Depends(get_db),
                      user: User = Depends(get_current_active_user)):
     block_superadmin_phi(user)
-    _assert_patient_access(patient_id, user, db)
+    patient = _assert_patient_access(patient_id, user, db)
     rows = (
         db.query(MedicalRecord)
         .filter(MedicalRecord.patient_id == patient_id)
@@ -64,7 +64,7 @@ def list_for_patient(patient_id: int, db: Session = Depends(get_db),
     try:
         log_phi(db, user_id=user.id, patient_id=patient_id, action="view",
                 resource="medical_record_list",
-                tenant_id=getattr(user, "tenant_id", None))
+                tenant_id=patient.tenant_id)
     except Exception:
         pass
     return rows
@@ -77,7 +77,7 @@ def create_record(payload: MedicalRecordCreate, request: Request,
                   user: User = Depends(get_current_active_user),
                   db: Session = Depends(get_db)):
     block_superadmin_phi(user)
-    _assert_patient_access(payload.patient_id, user, db)
+    patient = _assert_patient_access(payload.patient_id, user, db)
     doctor = _doctor_for_user(user, db, getattr(payload, "doctor_id", None))
     rec = MedicalRecord(
         patient_id=payload.patient_id, doctor_id=doctor.id,
@@ -92,7 +92,7 @@ def create_record(payload: MedicalRecordCreate, request: Request,
     try:
         log_phi(db, user_id=user.id, patient_id=rec.patient_id, action="edit",
                 resource="medical_record", resource_id=rec.id, request=request,
-                tenant_id=getattr(user, "tenant_id", None))
+                tenant_id=patient.tenant_id)
     except Exception:
         pass
     log_activity(db, user_id=user.id, action="ehr.create", entity="medical_record",
@@ -111,7 +111,7 @@ def update_record(record_id: int, payload: MedicalRecordUpdate, request: Request
     if not rec:
         raise HTTPException(404, "Not found")
     # Validate the patient is in same clinic
-    _assert_patient_access(rec.patient_id, user, db)
+    patient = _assert_patient_access(rec.patient_id, user, db)
     data = payload.model_dump(exclude_unset=True)
     prescriptions = data.pop("prescriptions", None)
     for k, v in data.items():
@@ -124,7 +124,7 @@ def update_record(record_id: int, payload: MedicalRecordUpdate, request: Request
     try:
         log_phi(db, user_id=user.id, patient_id=rec.patient_id, action="edit",
                 resource="medical_record", resource_id=rec.id, request=request,
-                tenant_id=getattr(user, "tenant_id", None))
+                tenant_id=patient.tenant_id)
     except Exception:
         pass
     log_activity(db, user_id=user.id, action="ehr.update", entity="medical_record",
@@ -139,11 +139,11 @@ def get_record(record_id: int, db: Session = Depends(get_db),
     rec = db.get(MedicalRecord, record_id)
     if not rec:
         raise HTTPException(404, "Not found")
-    _assert_patient_access(rec.patient_id, user, db)
+    patient = _assert_patient_access(rec.patient_id, user, db)
     try:
         log_phi(db, user_id=user.id, patient_id=rec.patient_id, action="view",
                 resource="medical_record", resource_id=rec.id,
-                tenant_id=getattr(user, "tenant_id", None))
+                tenant_id=patient.tenant_id)
     except Exception:
         pass
     return rec
