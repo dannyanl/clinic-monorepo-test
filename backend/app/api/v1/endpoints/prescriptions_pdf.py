@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.api.v1.dependencies.auth import get_current_active_user
 from app.config.settings import settings
 from app.core.phi_audit import log_phi
-from app.core.tenant_guard import block_superadmin_phi
+from app.core.tenant_guard import assert_own_tenant, block_superadmin_phi
 from app.database.database import get_db
 from app.models import Doctor, MedicalRecord, Patient, User
 from app.services import signed_links
@@ -36,8 +36,9 @@ def record_pdf(record_id: int, db: Session = Depends(get_db),
     else:
         # Staff must be in the same clinic as the patient
         p = db.get(Patient, rec.patient_id)
-        if p and user.tenant_id and p.tenant_id and p.tenant_id != user.tenant_id:
-            raise HTTPException(403, "Patient belongs to a different clinic")
+        if not p:
+            raise HTTPException(404, "Patient not found")
+        assert_own_tenant(user, p.tenant_id, db)
 
     token = signed_links.make({"record_id": rec.id}, salt="rx.verify")
     verify_url = f"{settings.PUBLIC_FRONTEND_URL}/verify-prescription?token={token}"
