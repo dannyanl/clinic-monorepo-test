@@ -1,5 +1,8 @@
+import json
+
 import pyotp
 import pytest
+from passlib.hash import bcrypt
 
 from app.models import TwoFactorSecret, User
 from app.services import totp_service
@@ -24,7 +27,7 @@ def test_setup_does_not_rotate_enabled_secret_without_current_totp(client):
     db = SessionLocal()
     try:
         user = _staff_user(db, "2fa-rotate-protected@clinic.app")
-        row, _ = totp_service.setup(db, user)
+        row, _, _backup_codes = totp_service.setup(db, user)
         assert totp_service.confirm(db, user, pyotp.TOTP(row.secret).now())
         original_secret = row.secret
 
@@ -43,7 +46,7 @@ def test_setup_rejects_invalid_current_totp_without_changing_secret(client):
     db = SessionLocal()
     try:
         user = _staff_user(db, "2fa-invalid-rotate@clinic.app")
-        row, _ = totp_service.setup(db, user)
+        row, _, _backup_codes = totp_service.setup(db, user)
         assert totp_service.confirm(db, user, pyotp.TOTP(row.secret).now())
         original_secret = row.secret
 
@@ -61,11 +64,11 @@ def test_setup_rotates_only_after_valid_current_totp_and_requires_reconfirmation
     db = SessionLocal()
     try:
         user = _staff_user(db, "2fa-valid-rotate@clinic.app")
-        row, _ = totp_service.setup(db, user)
+        row, _, _backup_codes = totp_service.setup(db, user)
         assert totp_service.confirm(db, user, pyotp.TOTP(row.secret).now())
         original_secret = row.secret
 
-        row, _ = totp_service.setup(db, user, pyotp.TOTP(original_secret).now())
+        row, _, _backup_codes = totp_service.setup(db, user, pyotp.TOTP(original_secret).now())
 
         assert row.secret != original_secret
         assert row.enabled is False
@@ -78,7 +81,7 @@ def test_reading_qr_setup_does_not_rotate_secret(client):
     db = SessionLocal()
     try:
         user = _staff_user(db, "2fa-qr-readonly@clinic.app")
-        row, _ = totp_service.setup(db, user)
+        row, _, _backup_codes = totp_service.setup(db, user)
         original_secret = row.secret
 
         fetched, uri = totp_service.get_setup(db, user)
@@ -86,5 +89,28 @@ def test_reading_qr_setup_does_not_rotate_secret(client):
         assert fetched.id == row.id
         assert uri
         assert fetched.secret == original_secret
+    finally:
+        db.close()
+
+
+def test_setup_returns_plain_recovery_codes_but_persists_only_hashes(client):
+    db = SessionLocal()
+    try:
+        user = _staff_user(db, "2fa-backup-codes@clinic.app")
+        row, uri, backup_codes = totp_service.setup(db, user)
+
+        assert uri
+        assert len(backup_codes) == 8
+        assert len(set(backup_codes)) == 8
+        stored = json.loads(row.backup_codes)
+        assert len(stored) == 8
+        assert all(bcrypt.verify(code, hashed) for code, hashed in zip(backup_codes, stored))
+        assert all(code not in stored for code in backup_codes)
+
+        assert totp_service.confirm(db, user, pyotp.TOTP(row.secret).now())
+        assert totp_service.verify_code(db, user, backup_codes[0]) is True
+        db.refresh(row)
+        assert len(json.loads(row.backup_codes)) == 7
+        assert totp_service.verify_code(db, user, backup_codes[0]) is False
     finally:
         db.close()
