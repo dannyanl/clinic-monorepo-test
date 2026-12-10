@@ -1,4 +1,4 @@
-from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, Text, func
+from sqlalchemy import Column, DateTime, ForeignKey, Index, Integer, String, Text, func
 
 from app.database.database import Base
 
@@ -16,12 +16,19 @@ class ConsentTemplate(Base):
 
 class ConsentSignature(Base):
     __tablename__ = "consent_signatures"
+    __table_args__ = (
+        Index(
+            "ix_consent_signature_patient_template_version",
+            "patient_id", "template_id", "template_version",
+        ),
+    )
 
     id = Column(Integer, primary_key=True)
     template_id = Column(Integer, ForeignKey("consent_templates.id"), nullable=False)
+    template_version = Column(Integer, nullable=False, default=1, server_default="1")
     patient_id = Column(Integer, ForeignKey("patients.id", ondelete="CASCADE"), nullable=False)
     signed_at = Column(DateTime, server_default=func.now(), nullable=False)
     signature_text = Column(String(255), nullable=False)
     ip = Column(String(64))
     user_agent = Column(String(255))
-    snapshot = Column(Text, nullable=False)  # body snapshot at signing time
+    snapshot = Column(Text, nullable=False)
