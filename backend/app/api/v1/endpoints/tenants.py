@@ -107,6 +107,8 @@ def update_tenant(tid: int, payload: TenantUpdate, db: Session = Depends(get_db)
     if t.status == "deletion_pending":
         raise HTTPException(409, "Clinic is pending deletion; restore it before editing")
     data = payload.model_dump(exclude_unset=True)
+    if "status" in data and data["status"] not in {"active", "suspended"}:
+        raise HTTPException(400, "Status must be active or suspended; use the dedicated deletion workflow")
     if "default_lang" in data and data["default_lang"] not in SUPPORTED_LANGS:
         raise HTTPException(400, f"Unsupported language. Choose one of: {sorted(SUPPORTED_LANGS)}")
     if "default_currency" in data and data["default_currency"] not in SUPPORTED_CURRENCIES:
