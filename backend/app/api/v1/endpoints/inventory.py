@@ -15,6 +15,15 @@ from app.models import Doctor, InventoryItem, InventoryMovement, MedicalRecord, 
 router = APIRouter(dependencies=[Depends(require_permission("inventory", "read",
                                                            "admin", "receptionist", "doctor", "pharmacist"))])
 
+def _lock_inventory_stock(db: Session, item_id: int) -> None:
+    """Serialize stock checks and updates for one item within this transaction."""
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(
+            text("SELECT pg_advisory_xact_lock(hashtext('clinix:inventory-stock'), :item_id)"),
+            {"item_id": int(item_id)},
+        )
+
+
 MEDICATION_TYPES = {"otc", "prescription", "supply"}
 MOVEMENT_TYPES = {"manual", "prescription_dispensed", "purchase", "adjustment", "expiry", "return"}
 
@@ -154,11 +163,7 @@ def movement(item_id: int, payload: MovementIn, request: Request,
              db: Session = Depends(get_db),
              user: User = Depends(get_current_active_user)):
     scopes = tenant_scope_ids(user, db)
-    if db.get_bind().dialect.name == "postgresql":
-        db.execute(
-            text("SELECT pg_advisory_xact_lock(hashtext('clinix:inventory-stock'), :item_id)"),
-            {"item_id": int(item_id)},
-        )
+    _lock_inventory_stock(db, item_id)
     item = db.query(InventoryItem).filter(
         InventoryItem.id == item_id,
         InventoryItem.tenant_id.in_(scopes),
