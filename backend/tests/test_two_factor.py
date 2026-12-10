@@ -3,7 +3,7 @@ import pytest
 
 from app.models import TwoFactorSecret, User
 from app.services import totp_service
-from conftest import TestingSession
+from app.database.database import SessionLocal
 
 
 def _staff_user(db, email):
@@ -20,8 +20,8 @@ def _staff_user(db, email):
     return user
 
 
-def test_setup_does_not_rotate_enabled_secret_without_current_totp():
-    db = TestingSession()
+def test_setup_does_not_rotate_enabled_secret_without_current_totp(client):
+    db = SessionLocal()
     try:
         user = _staff_user(db, "2fa-rotate-protected@clinic.app")
         row, _ = totp_service.setup(db, user)
@@ -39,8 +39,8 @@ def test_setup_does_not_rotate_enabled_secret_without_current_totp():
         db.close()
 
 
-def test_setup_rejects_invalid_current_totp_without_changing_secret():
-    db = TestingSession()
+def test_setup_rejects_invalid_current_totp_without_changing_secret(client):
+    db = SessionLocal()
     try:
         user = _staff_user(db, "2fa-invalid-rotate@clinic.app")
         row, _ = totp_service.setup(db, user)
@@ -57,8 +57,8 @@ def test_setup_rejects_invalid_current_totp_without_changing_secret():
         db.close()
 
 
-def test_setup_rotates_only_after_valid_current_totp_and_requires_reconfirmation():
-    db = TestingSession()
+def test_setup_rotates_only_after_valid_current_totp_and_requires_reconfirmation(client):
+    db = SessionLocal()
     try:
         user = _staff_user(db, "2fa-valid-rotate@clinic.app")
         row, _ = totp_service.setup(db, user)
@@ -74,8 +74,8 @@ def test_setup_rotates_only_after_valid_current_totp_and_requires_reconfirmation
         db.close()
 
 
-def test_reading_qr_setup_does_not_rotate_secret():
-    db = TestingSession()
+def test_reading_qr_setup_does_not_rotate_secret(client):
+    db = SessionLocal()
     try:
         user = _staff_user(db, "2fa-qr-readonly@clinic.app")
         row, _ = totp_service.setup(db, user)
