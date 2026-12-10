@@ -443,6 +443,40 @@ def list_appointments(
     return [_serialize(a) for a in rows]
 
 
+@router.get("/{appt_id}", response_model=AppointmentOut,
+           dependencies=[Depends(require_permission("appointments", "read",
+                           Role.ADMIN, Role.DOCTOR, Role.RECEPTIONIST, Role.PATIENT))])
+def get_appointment(
+    appt_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_active_user),
+):
+    block_superadmin_phi(user)
+    query = db.query(Appointment).filter(
+        Appointment.id == appt_id,
+        Appointment.deleted_at.is_(None),
+        Appointment.tenant_id.in_(tenant_scope_ids(user, db)),
+    ).options(
+        joinedload(Appointment.doctor).joinedload(Doctor.user),
+        joinedload(Appointment.patient).joinedload(Patient.user),
+    )
+    if user.role == "patient":
+        patient = db.query(Patient).filter(Patient.user_id == user.id).first()
+        if not patient:
+            raise HTTPException(404, "Appointment not found")
+        query = query.filter(Appointment.patient_id == patient.id)
+    elif user.role == "doctor":
+        doctor = db.query(Doctor).filter(Doctor.user_id == user.id).first()
+        if not doctor:
+            raise HTTPException(404, "Appointment not found")
+        query = query.filter(Appointment.doctor_id == doctor.id)
+
+    appointment = query.first()
+    if not appointment:
+        raise HTTPException(404, "Appointment not found")
+    return _serialize(appointment)
+
+
 @router.patch("/{appt_id}", response_model=AppointmentOut,
             dependencies=[Depends(require_permission("appointments", "write",
                             Role.ADMIN, Role.DOCTOR, Role.RECEPTIONIST, Role.PATIENT))])
