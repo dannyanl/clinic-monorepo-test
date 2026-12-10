@@ -16,7 +16,7 @@ from app.api.v1.dependencies.auth import get_current_active_user, require_permis
 from app.core.permissions import Role
 from app.core.tenant_guard import assert_own_tenant, block_superadmin_phi, tenant_scope_ids
 from app.database.database import get_db
-from app.models import Doctor, MedicalCertificate, Patient, Tenant, User
+from app.models import Appointment, AppointmentStatus, Doctor, MedicalCertificate, Patient, Tenant, User
 from app.schemas.ehr import CERTIFICATE_TYPES, CertificateCreate, CertificateOut, CertificateUpdate
 
 router = APIRouter()
@@ -33,6 +33,7 @@ def _doctor_for(user: User, db: Session) -> Doctor:
     doc = db.query(Doctor).filter(Doctor.user_id == user.id).first()
     if not doc:
         raise HTTPException(403, "Doctor profile not found")
+    assert_own_tenant(user, doc.tenant_id, db)
     return doc
 
 
@@ -111,12 +112,30 @@ def create_certificate(
         raise HTTPException(404, "Patient not found")
     assert_own_tenant(me, p.tenant_id, db)
 
+    if payload.certificate_type not in CERTIFICATE_TYPES:
+        raise HTTPException(400, "Invalid certificate type")
+    if payload.valid_days is not None and not 1 <= payload.valid_days <= 3650:
+        raise HTTPException(400, "valid_days must be between 1 and 3650")
+    if payload.appointment_id is not None:
+        appointment = db.query(Appointment).filter(
+            Appointment.id == payload.appointment_id,
+            Appointment.tenant_id == doc.tenant_id,
+        ).first()
+        if not appointment:
+            raise HTTPException(404, "Appointment not found")
+        if appointment.patient_id != p.id or appointment.doctor_id != doc.id:
+            raise HTTPException(409, "Appointment does not match certificate patient and doctor")
+        if appointment.status in {
+            AppointmentStatus.CANCELLED.value, AppointmentStatus.NO_SHOW.value,
+        }:
+            raise HTTPException(409, "Cannot issue a certificate for a cancelled or missed appointment")
+
     now = datetime.now(timezone.utc)
     expires = now + timedelta(days=payload.valid_days) if payload.valid_days else None
     serial = "CERT-" + uuid.uuid4().hex[:8].upper()
 
     cert = MedicalCertificate(
-        tenant_id=me.tenant_id,
+        tenant_id=doc.tenant_id,
         patient_id=payload.patient_id,
         doctor_id=doc.id,
         appointment_id=payload.appointment_id,
@@ -199,6 +218,10 @@ def revoke_certificate(
 ):
     block_superadmin_phi(me)
     cert = _load_cert(cert_id, db, me)
+    if me.role == Role.DOCTOR:
+        doc = db.query(Doctor).filter(Doctor.user_id == me.id).first()
+        if not doc or doc.id != cert.doctor_id:
+            raise HTTPException(403, "Doctors may only revoke their own certificates")
     cert.is_revoked = True
     db.commit()
     cert = _load_cert(cert_id, db, me)
@@ -218,6 +241,10 @@ def certificate_html(
         p = db.query(Patient).filter(Patient.user_id == me.id).first()
         if not p or p.id != cert.patient_id:
             raise HTTPException(403, "Forbidden")
+    elif me.role == Role.DOCTOR:
+        doc = db.query(Doctor).filter(Doctor.user_id == me.id).first()
+        if not doc or doc.id != cert.doctor_id:
+            raise HTTPException(403, "Doctors may only print their own certificates")
 
     tenant = db.get(Tenant, cert.tenant_id) if cert.tenant_id else None
     cert_type_label = CERTIFICATE_TYPES.get(cert.certificate_type, cert.certificate_type)
