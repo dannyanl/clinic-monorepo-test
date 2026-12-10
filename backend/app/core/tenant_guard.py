@@ -48,12 +48,15 @@ def tenant_scope_ids(user, db) -> set[int]:
     """
     if not user or not getattr(user, "tenant_id", None):
         return set()
-    if db is None or user.role != "admin":
+    if db is None:
         return {user.tenant_id}
     from app.models import Tenant
-    ids = {user.tenant_id}
     my_tenant = db.get(Tenant, user.tenant_id)
-    if my_tenant and my_tenant.network_id:
+    # A suspended or deleted home clinic must not retain even same-clinic access.
+    if not my_tenant or my_tenant.status != "active":
+        return set()
+    ids = {user.tenant_id}
+    if user.role == "admin" and my_tenant.network_id:
         # Query scalar IDs, not SQLAlchemy Row objects; the scope is later
         # compared as integers and passed to SQL IN clauses.
         network_ids = (
