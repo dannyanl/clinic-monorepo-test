@@ -53,6 +53,8 @@ def setup(
         )
     except ValueError as exc:
         raise HTTPException(403, str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(503, "Authenticator encryption is not configured correctly") from exc
     buf = _qr_response(uri)
     return {
         "otpauth_url": uri,
@@ -72,7 +74,10 @@ def qr(
 ):
     if user.role == "patient":
         raise HTTPException(403, "2FA is for staff only")
-    row, uri = totp_service.get_setup(db, user)
+    try:
+        row, uri = totp_service.get_setup(db, user)
+    except RuntimeError as exc:
+        raise HTTPException(503, "Authenticator encryption is not configured correctly") from exc
     if not row or not uri:
         raise HTTPException(404, "2FA setup not found")
     return StreamingResponse(_qr_response(uri), media_type="image/png")
@@ -88,7 +93,11 @@ def confirm(
 ):
     if user.role == "patient":
         raise HTTPException(403, "2FA is for staff only")
-    if not totp_service.confirm(db, user, payload.code):
+    try:
+        valid = totp_service.confirm(db, user, payload.code)
+    except RuntimeError as exc:
+        raise HTTPException(503, "Authenticator encryption is not configured correctly") from exc
+    if not valid:
         raise HTTPException(400, "Invalid code")
     return {"detail": "2FA enabled"}
 
@@ -103,7 +112,11 @@ def disable(
 ):
     if user.role == "patient":
         raise HTTPException(403, "2FA is for staff only")
-    if not totp_service.verify_code(db, user, payload.code):
+    try:
+        valid = totp_service.verify_code(db, user, payload.code)
+    except RuntimeError as exc:
+        raise HTTPException(503, "Authenticator encryption is not configured correctly") from exc
+    if not valid:
         raise HTTPException(400, "Invalid code")
     totp_service.disable(db, user)
     return {"detail": "2FA disabled"}
