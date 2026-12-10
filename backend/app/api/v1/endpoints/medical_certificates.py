@@ -3,6 +3,7 @@ Medical Certificates endpoint.
 Doctors issue certificates after consultations (work fitness, sick leave, sport, etc.).
 All records are tenant-scoped; superadmin is blocked from PHI.
 """
+import html
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -229,7 +230,7 @@ def certificate_html(
 <html lang="es">
 <head>
   <meta charset="UTF-8">
-  <title>Certificado Médico — {cert.serial_number}</title>
+  <title>Certificado Médico — {html.escape(cert.serial_number, quote=True)}</title>
   <style>
     @media print {{ .no-print {{ display:none; }} }}
     body {{ font-family: 'Times New Roman', serif; margin: 0; padding: 40px; color: #1a1a1a; background: #fff; }}
@@ -260,34 +261,34 @@ def certificate_html(
 
   <div class="header">
     <div>
-      <div class="clinic-name">{tenant.name if tenant else 'Clinix Health'}</div>
+      <div class="clinic-name">{html.escape(tenant.name if tenant else 'Clinix Health', quote=True)}</div>
       <div class="clinic-sub">Sistema de Gestión Clínica</div>
     </div>
     <div style="text-align:right;font-size:13px;color:#555;">
-      <div><strong>Serie:</strong> {cert.serial_number}</div>
+      <div><strong>Serie:</strong> {html.escape(cert.serial_number, quote=True)}</div>
       <div><strong>Emitido:</strong> {issued_str}</div>
       {'<div><strong>Vence:</strong> ' + expires_str + '</div>' if cert.expires_at else ''}
     </div>
   </div>
 
   <div class="cert-title">Certificado Médico</div>
-  <div class="cert-type">{cert_type_label}</div>
+  <div class="cert-type">{html.escape(cert_type_label, quote=True)}</div>
 
   <div class="fields">
     <div class="field-row"><span class="field-label">Paciente:</span>
-      <span class="field-val">{cert.patient.user.full_name if cert.patient and cert.patient.user else '—'}</span></div>
+      <span class="field-val">{html.escape(cert.patient.user.full_name if cert.patient and cert.patient.user else '—', quote=True)}</span></div>
     <div class="field-row"><span class="field-label">Médico:</span>
-      <span class="field-val">Dr/a. {cert.doctor.user.full_name if cert.doctor and cert.doctor.user else '—'}</span></div>
-    {'<div class="field-row"><span class="field-label">Propósito:</span><span class="field-val">' + cert.purpose + '</span></div>' if cert.purpose else ''}
+      <span class="field-val">Dr/a. {html.escape(cert.doctor.user.full_name if cert.doctor and cert.doctor.user else '—', quote=True)}</span></div>
+    {'<div class="field-row"><span class="field-label">Propósito:</span><span class="field-val">' + html.escape(cert.purpose, quote=True) + '</span></div>' if cert.purpose else ''}
     {'<div class="field-row"><span class="field-label">Válido por:</span><span class="field-val">' + str(cert.valid_days) + ' días</span></div>' if cert.valid_days else ''}
   </div>
 
-  <div class="body-text">{cert.content}</div>
+  <div class="body-text">{html.escape(cert.content, quote=True)}</div>
 
   <div class="signature-area">
     <div class="signature-box">
       <div class="signature-line">
-        Dr/a. {cert.doctor.user.full_name if cert.doctor and cert.doctor.user else '—'}<br>
+        Dr/a. {html.escape(cert.doctor.user.full_name if cert.doctor and cert.doctor.user else '—', quote=True)}<br>
         <span style="font-size:12px;color:#666;">Firma y sello del profesional</span>
       </div>
     </div>
@@ -295,7 +296,7 @@ def certificate_html(
 
   <div class="serial">
     Documento emitido digitalmente | Serie: {cert.serial_number} |
-    Verificación: {tenant.slug + '/' if tenant else ''}{cert.serial_number}
+    Verificación: {html.escape(tenant.slug + '/' if tenant else '', quote=True)}{html.escape(cert.serial_number, quote=True)}
     {'| ⚠ REVOCADO' if cert.is_revoked else ''}
   </div>
 </body>
