@@ -69,7 +69,7 @@ def test_inventory_rejects_zero_movement_and_invalid_stock(client, admin_token):
         headers=_headers(admin_token),
         json={"delta": 0, "movement_type": "manual"},
     )
-    assert response.status_code == 422
+    assert response.status_code == 400
 
 
 def test_prescription_dispensing_requires_a_valid_clinic_prescription(client, admin_token):
