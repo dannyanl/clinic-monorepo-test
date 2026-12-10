@@ -1,4 +1,4 @@
-from sqlalchemy import Column, DateTime, ForeignKey, Integer, Numeric, String, func
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, Numeric, String, func
 
 from app.database.database import Base
 
@@ -21,6 +21,7 @@ class InventoryItem(Base):
 
     # Medication classification
     medication_type = Column(String(32), nullable=False, default="supply")
+    is_active = Column(Boolean, nullable=False, default=True, server_default="true")
     # 'otc' = over-the-counter, 'prescription' = requires doctor Rx, 'supply' = general supply
 
 
