@@ -3,7 +3,7 @@ from alembic import op
 import sqlalchemy as sa
 
 
-revision = "0017_payment_provider_transactions"
+revision = "0017_pay_txn_ref"
 down_revision = "0016_payment_webhook_events"
 branch_labels = None
 depends_on = None
