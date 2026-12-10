@@ -315,11 +315,17 @@ def login(request: Request, payload: LoginWith2FA, db: Session = Depends(get_db)
 
     # Enforce MFA from both sources: a stale False user flag must not bypass
     # an enabled authenticator row, and a stale True flag must fail closed.
-    if user.two_factor_enabled or totp_service.is_enabled(db, user):
-        if not payload.totp_code:
-            raise HTTPException(401, "TOTP code required")
-        if not totp_service.verify_code(db, user, payload.totp_code):
-            raise HTTPException(401, "Invalid TOTP code")
+    try:
+        if user.two_factor_enabled or totp_service.is_enabled(db, user):
+            if not payload.totp_code:
+                raise HTTPException(401, "TOTP code required")
+            if not totp_service.verify_code(db, user, payload.totp_code):
+                raise HTTPException(401, "Invalid TOTP code")
+    except RuntimeError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Authenticator encryption is unavailable; contact the system administrator",
+        ) from exc
 
     user.failed_login_attempts = 0
     user.locked_until = None
