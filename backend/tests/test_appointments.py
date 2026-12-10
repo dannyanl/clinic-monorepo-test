@@ -162,3 +162,84 @@ class TestAppointmentDelete:
         lr = client.get("/api/v1/appointments", headers=_auth_header(admin_token))
         ids = [a["id"] for a in lr.json()]
         assert aid not in ids
+
+
+class TestAppointmentAuthorization:
+    def test_invalid_status_is_rejected(self, client, admin_token):
+        doctor_id, patient_id = _seed(client, admin_token)
+        starts = datetime.now(UTC) + timedelta(days=8)
+        created = client.post("/api/v1/appointments", headers=_auth_header(admin_token), json={
+            "doctor_id": doctor_id,
+            "patient_id": patient_id,
+            "starts_at": starts.isoformat(),
+        })
+        assert created.status_code == 201, created.text
+
+        response = client.patch(
+            f"/api/v1/appointments/{created.json()['id']}",
+            headers=_auth_header(admin_token),
+            json={"status": "paid"},
+        )
+        assert response.status_code == 400
+
+    def test_patient_can_only_cancel_own_appointment(self, client, admin_token):
+        uid = uuid.uuid4().hex[:10]
+        specialties = client.get("/api/v1/specialties", headers=_auth_header(admin_token))
+        specialty_id = specialties.json()[0]["id"] if specialties.json() else None
+        if specialty_id is None:
+            specialty_id = client.post(
+                "/api/v1/specialties", headers=_auth_header(admin_token),
+                json={"name": f"PatientGuard-{uid}"},
+            ).json()["id"]
+        doctor = client.post("/api/v1/doctors/", headers=_auth_header(admin_token), json={
+            "email": f"patient-guard-doctor-{uid}@test.com",
+            "full_name": "Patient Guard Doctor",
+            "password": "SecurePass123!",
+            "specialty_id": specialty_id,
+            "license_number": f"PG-{uid}",
+        })
+        assert doctor.status_code == 201, doctor.text
+        email = f"patient-guard-{uid}@test.com"
+        patient = client.post("/api/v1/patients/", headers=_auth_header(admin_token), json={
+            "email": email,
+            "full_name": "Patient Guard",
+            "password": "SecurePass123!",
+        })
+        assert patient.status_code == 201, patient.text
+        starts = datetime.now(UTC) + timedelta(days=9)
+        created = client.post("/api/v1/appointments", headers=_auth_header(admin_token), json={
+            "doctor_id": doctor.json()["id"],
+            "patient_id": patient.json()["id"],
+            "starts_at": starts.isoformat(),
+        })
+        assert created.status_code == 201, created.text
+
+        login = client.post("/api/v1/auth/login", json={
+            "email": email,
+            "password": "SecurePass123!",
+        })
+        assert login.status_code == 200, login.text
+        patient_headers = _auth_header(login.json()["access_token"])
+        appointment_id = created.json()["id"]
+
+        forbidden = client.patch(
+            f"/api/v1/appointments/{appointment_id}",
+            headers=patient_headers,
+            json={"status": "completed"},
+        )
+        assert forbidden.status_code == 403
+
+        notes = client.patch(
+            f"/api/v1/appointments/{appointment_id}",
+            headers=patient_headers,
+            json={"notes": "Cambiar notas internas"},
+        )
+        assert notes.status_code == 403
+
+        cancelled = client.patch(
+            f"/api/v1/appointments/{appointment_id}",
+            headers=patient_headers,
+            json={"status": "cancelled"},
+        )
+        assert cancelled.status_code == 200, cancelled.text
+        assert cancelled.json()["status"] == "cancelled"
