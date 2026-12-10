@@ -42,6 +42,9 @@ jobs:
           SECRET_KEY: test-only-secret-key-for-ci
           FIRST_ADMIN_EMAIL: admin@clinic.app
           FIRST_ADMIN_PASSWORD: Admin1234!
+          # Tests share TestClient's IP; keep login throttling isolated from
+          # functional tests. Rate limiting is validated separately.
+          RATE_LIMIT_LOGIN: 1000/minute
         run: pytest -q
 
 
