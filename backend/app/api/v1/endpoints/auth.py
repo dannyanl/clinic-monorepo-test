@@ -411,22 +411,26 @@ def password_forgot(request: Request, payload: PasswordResetRequest,
 
 @router.post("/password/reset", status_code=200)
 def password_reset(payload: PasswordResetConfirm, request: Request, db: Session = Depends(get_db)):
-    # Lock the token and then the user row. The user lock serializes two
-    # concurrent reset attempts made with different outstanding reset links.
-    tok = db.query(PasswordResetToken).filter(
+    # Read the owner id first, then always lock the user before locking any
+    # reset-token row. This consistent lock order serializes resets without
+    # deadlocking when two different outstanding links are used concurrently.
+    token_owner = db.query(PasswordResetToken.user_id).filter(
         PasswordResetToken.token == payload.token
-    ).with_for_update().first()
-    if not tok or tok.used or _aware(tok.expires_at) < now_utc():
+    ).scalar()
+    if token_owner is None:
         raise HTTPException(400, "Invalid or expired token")
 
-    user = db.query(User).filter(User.id == tok.user_id).with_for_update().first()
+    user = db.query(User).filter(User.id == token_owner).with_for_update().first()
     if not user:
         raise HTTPException(400, "Invalid token")
 
-    # Re-read after acquiring the per-user lock: another reset may have
-    # consumed this link while this request was waiting.
-    db.refresh(tok)
-    if tok.used or _aware(tok.expires_at) < now_utc():
+    # Re-read and lock after acquiring the per-user lock: another reset may
+    # have consumed this link while this request was waiting.
+    tok = db.query(PasswordResetToken).filter(
+        PasswordResetToken.token == payload.token,
+        PasswordResetToken.user_id == user.id,
+    ).with_for_update().first()
+    if not tok or tok.used or _aware(tok.expires_at) < now_utc():
         raise HTTPException(400, "Invalid or expired token")
 
     user.hashed_password = hash_password(payload.new_password)
