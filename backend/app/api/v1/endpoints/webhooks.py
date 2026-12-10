@@ -5,12 +5,13 @@ from decimal import Decimal, InvalidOperation
 
 import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config.settings import settings
 from app.core.logging import log
 from app.database.database import get_db
-from app.models import Payment, PaymentProvider, PaymentStatus
+from app.models import Payment, PaymentProvider, PaymentStatus, WebhookEvent
 
 router = APIRouter()
 
@@ -79,6 +80,50 @@ async def _verify_paypal_signature(request: Request, event: dict) -> None:
         raise HTTPException(400, "Invalid PayPal webhook signature")
 
 
+def _claim_event(db: Session, provider: PaymentProvider, event_id: str, event_type: str) -> bool:
+    """Reserve an event in the same transaction as its payment state change."""
+    if not event_id or len(event_id) > 255:
+        raise HTTPException(400, "Invalid webhook event identifier")
+    db.add(WebhookEvent(
+        provider=provider.value,
+        event_id=event_id,
+        event_type=(event_type or "unknown")[:128],
+    ))
+    try:
+        db.flush()
+        return True
+    except IntegrityError:
+        db.rollback()
+        return False
+
+
+def _transition(payment: Payment, target: PaymentStatus) -> bool:
+    """Apply only safe forward payment transitions; never resurrect a failed/refunded payment."""
+    current = PaymentStatus(payment.status)
+    if current == target:
+        return False
+    allowed = {
+        PaymentStatus.PENDING: {PaymentStatus.PAID, PaymentStatus.FAILED},
+        PaymentStatus.PAID: {PaymentStatus.REFUNDED},
+        PaymentStatus.FAILED: set(),
+        PaymentStatus.REFUNDED: set(),
+    }
+    if target not in allowed[current]:
+        return False
+    payment.status = target.value
+    return True
+
+
+def _decimal(value, message: str) -> Decimal:
+    try:
+        result = Decimal(str(value))
+        if not result.is_finite():
+            raise InvalidOperation
+        return result
+    except (InvalidOperation, TypeError, ValueError) as exc:
+        raise HTTPException(400, message) from exc
+
+
 @router.post("/stripe", status_code=200)
 async def stripe_webhook(
     request: Request,
@@ -100,32 +145,38 @@ async def stripe_webhook(
         log.exception("stripe_signature_invalid", error=str(exc))
         raise HTTPException(400, "Invalid signature") from exc
 
-    if event["type"] in ("checkout.session.completed", "checkout.session.async_payment_succeeded"):
-        obj = event["data"]["object"]
-        meta = obj.get("metadata", {}) or {}
-        payment_id = meta.get("payment_id")
-        if payment_id:
-            try:
-                payment_id = int(payment_id)
-            except (TypeError, ValueError):
-                payment_id = None
-        if payment_id is not None:
-            p = db.query(Payment).filter(Payment.id == payment_id).with_for_update().first()
-            if p and p.provider == PaymentProvider.STRIPE.value:
-                # Reconcile the exact Checkout Session, paid state, amount and currency.
-                if str(obj.get("id") or "") != str(p.provider_ref or ""):
-                    raise HTTPException(400, "Stripe Checkout Session does not match payment")
+    event_id = str(event.get("id") or "")
+    event_type = str(event.get("type") or "unknown")
+    if not _claim_event(db, PaymentProvider.STRIPE, event_id, event_type):
+        return {"received": True, "duplicate": True}
+
+    obj = (event.get("data") or {}).get("object") or {}
+    meta = obj.get("metadata", {}) or {}
+    payment_id = meta.get("payment_id")
+    if payment_id:
+        try:
+            payment_id = int(payment_id)
+        except (TypeError, ValueError):
+            payment_id = None
+
+    if payment_id is not None:
+        payment = db.query(Payment).filter(
+            Payment.id == payment_id,
+            Payment.provider == PaymentProvider.STRIPE.value,
+        ).with_for_update().first()
+        if payment:
+            if str(obj.get("id") or "") != str(payment.provider_ref or ""):
+                raise HTTPException(400, "Stripe Checkout Session does not match payment")
+            if event_type in ("checkout.session.completed", "checkout.session.async_payment_succeeded"):
                 if obj.get("payment_status") == "paid":
-                    try:
-                        received_amount = Decimal(str(obj.get("amount_total"))) / Decimal("100")
-                    except (InvalidOperation, TypeError, ValueError) as exc:
-                        raise HTTPException(400, "Invalid Stripe payment amount") from exc
-                    received_currency = str(obj.get("currency") or "").upper()
-                    if received_amount != Decimal(str(p.amount)) or received_currency != p.currency.upper():
+                    amount = _decimal(obj.get("amount_total"), "Invalid Stripe payment amount") / Decimal("100")
+                    currency = str(obj.get("currency") or "").upper()
+                    if amount != Decimal(str(payment.amount)) or currency != payment.currency.upper():
                         raise HTTPException(400, "Stripe payment does not match expected amount")
-                    if p.status == PaymentStatus.PENDING.value:
-                        p.status = PaymentStatus.PAID.value
-                        db.commit()
+                    _transition(payment, PaymentStatus.PAID)
+            elif event_type in ("checkout.session.async_payment_failed", "checkout.session.expired"):
+                _transition(payment, PaymentStatus.FAILED)
+    db.commit()
     return {"received": True}
 
 
@@ -169,35 +220,54 @@ async def mercadopago_webhook(request: Request, db: Session = Depends(get_db)):
         raise HTTPException(503, "MercadoPago not configured")
     payment_id_mp = request.query_params.get("data.id")
     _verify_mercadopago_signature(request, payment_id_mp)
-    body = await request.body()
     try:
-        data = json.loads(body or b"{}")
-    except (json.JSONDecodeError, UnicodeDecodeError):
+        data = await request.json()
+    except Exception as exc:
+        raise HTTPException(400, "Invalid JSON payload") from exc
+    if not isinstance(data, dict):
         raise HTTPException(400, "Invalid JSON payload")
 
     payload_payment_id = (data.get("data") or {}).get("id")
     if payload_payment_id is not None and str(payload_payment_id).lower() != str(payment_id_mp).lower():
         raise HTTPException(401, "MercadoPago payment ID does not match signed notification")
-    topic = data.get("type") or request.query_params.get("type")
+    topic = str(data.get("type") or request.query_params.get("type") or "unknown")
+    action = str(data.get("action") or "update")
+    created = str(data.get("date_created") or "")
+    event_id = f"{topic}:{payment_id_mp}:{action}:{created}"
+    if not _claim_event(db, PaymentProvider.MERCADOPAGO, event_id, topic):
+        return {"received": True, "duplicate": True}
+
     if topic == "payment" and payment_id_mp:
         try:
             import mercadopago  # type: ignore
 
             sdk = mercadopago.SDK(settings.MERCADOPAGO_ACCESS_TOKEN)
-            info = sdk.payment().get(payment_id_mp).get("response", {})
+            response = sdk.payment().get(payment_id_mp)
+            if response.get("status") not in (None, 200):
+                raise RuntimeError("MercadoPago payment lookup failed")
+            info = response.get("response", {})
             external_ref = info.get("external_reference")
-            if external_ref and info.get("status") == "approved":
-                p = db.query(Payment).filter(Payment.id == int(external_ref)).with_for_update().first()
-                if p and p.provider == PaymentProvider.MERCADOPAGO.value:
-                    expected_amount = Decimal(str(p.amount))
-                    received_amount = Decimal(str(info.get("transaction_amount")))
-                    received_currency = info.get("currency_id")
-                    if expected_amount != received_amount or p.currency.upper() != str(received_currency).upper():
+            if external_ref:
+                try:
+                    payment_id = int(external_ref)
+                except (TypeError, ValueError):
+                    raise HTTPException(400, "Invalid MercadoPago external reference")
+                payment = db.query(Payment).filter(
+                    Payment.id == payment_id,
+                    Payment.provider == PaymentProvider.MERCADOPAGO.value,
+                ).with_for_update().first()
+                if payment:
+                    received_amount = _decimal(info.get("transaction_amount"), "Invalid MercadoPago amount")
+                    received_currency = str(info.get("currency_id") or "").upper()
+                    if received_amount != Decimal(str(payment.amount)) or received_currency != payment.currency.upper():
                         raise HTTPException(400, "MercadoPago payment does not match expected amount")
-                    if p.status == PaymentStatus.PENDING.value:
-                        p.status = PaymentStatus.PAID.value
-                        p.provider_ref = str(payment_id_mp)
-                        db.commit()
+                    if info.get("status") == "approved":
+                        payment.provider_ref = str(payment_id_mp)
+                        _transition(payment, PaymentStatus.PAID)
+                    elif info.get("status") in ("rejected", "cancelled"):
+                        _transition(payment, PaymentStatus.FAILED)
+                    elif info.get("status") in ("refunded", "charged_back"):
+                        _transition(payment, PaymentStatus.REFUNDED)
         except HTTPException:
             raise
         except (InvalidOperation, TypeError, ValueError) as exc:
@@ -206,12 +276,13 @@ async def mercadopago_webhook(request: Request, db: Session = Depends(get_db)):
         except Exception as exc:
             log.exception("mp_webhook_failed", error=str(exc))
             raise HTTPException(502, "Could not verify MercadoPago payment") from exc
+    db.commit()
     return {"received": True}
 
 
 @router.post("/paypal", status_code=200)
 async def paypal_webhook(request: Request, db: Session = Depends(get_db)):
-    """Verify PayPal's signed event and reconcile the captured payment."""
+    """Verify PayPal's signed event and reconcile the capture state."""
     try:
         data = await request.json()
     except Exception as exc:
@@ -220,40 +291,51 @@ async def paypal_webhook(request: Request, db: Session = Depends(get_db)):
         raise HTTPException(400, "Invalid JSON payload")
 
     await _verify_paypal_signature(request, data)
+    event_type = str(data.get("event_type") or "unknown")
+    event_id = str(data.get("id") or hashlib.sha256(
+        json.dumps(data, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest())
+    if not _claim_event(db, PaymentProvider.PAYPAL, event_id, event_type):
+        return {"received": True, "duplicate": True}
 
-    event_type = data.get("event_type", "")
-    if event_type == "PAYMENT.CAPTURE.COMPLETED":
-        resource = data.get("resource") or {}
-        related_ids = (resource.get("supplementary_data") or {}).get("related_ids") or {}
-        order_id = related_ids.get("order_id")
-        custom_id = resource.get("custom_id")
-
-        payment = None
-        if custom_id:
-            try:
-                candidate = db.query(Payment).filter(Payment.id == int(custom_id)).with_for_update().first()
-                if candidate and candidate.provider == PaymentProvider.PAYPAL.value:
-                    payment = candidate
-            except (TypeError, ValueError):
-                pass
-        if payment is None and order_id:
+    resource = data.get("resource") or {}
+    related_ids = (resource.get("supplementary_data") or {}).get("related_ids") or {}
+    order_id = related_ids.get("order_id")
+    custom_id = resource.get("custom_id")
+    payment = None
+    if custom_id:
+        try:
             payment = db.query(Payment).filter(
+                Payment.id == int(custom_id),
                 Payment.provider == PaymentProvider.PAYPAL.value,
-                Payment.provider_ref == str(order_id),
             ).with_for_update().first()
+        except (TypeError, ValueError):
+            payment = None
+    if payment is None and order_id:
+        payment = db.query(Payment).filter(
+            Payment.provider == PaymentProvider.PAYPAL.value,
+            Payment.provider_ref == str(order_id),
+        ).with_for_update().first()
 
-        if payment:
+    if payment:
+        if order_id and payment.provider_ref and str(order_id) != str(payment.provider_ref):
+            raise HTTPException(400, "PayPal order does not match payment")
+        if event_type == "PAYMENT.CAPTURE.COMPLETED":
             amount_data = resource.get("amount") or {}
-            try:
-                received_amount = Decimal(str(amount_data.get("value")))
-            except (InvalidOperation, TypeError, ValueError) as exc:
-                raise HTTPException(400, "Invalid PayPal capture amount") from exc
+            received_amount = _decimal(amount_data.get("value"), "Invalid PayPal capture amount")
             received_currency = str(amount_data.get("currency_code") or "").upper()
             if received_amount != Decimal(str(payment.amount)) or received_currency != payment.currency.upper():
-                raise HTTPException(400, "PayPal capture does not match the expected payment")
-            if payment.status == PaymentStatus.PENDING.value:
-                payment.status = PaymentStatus.PAID.value
-                db.commit()
-                log.info("paypal_payment_marked_paid", payment_id=payment.id)
+                raise HTTPException(400, "PayPal capture does not match expected payment")
+            _transition(payment, PaymentStatus.PAID)
+        elif event_type == "PAYMENT.CAPTURE.DENIED":
+            _transition(payment, PaymentStatus.FAILED)
+        elif event_type == "PAYMENT.CAPTURE.REFUNDED":
+            amount_data = resource.get("amount") or {}
+            refunded_amount = _decimal(amount_data.get("value"), "Invalid PayPal refund amount")
+            refunded_currency = str(amount_data.get("currency_code") or "").upper()
+            if refunded_amount != Decimal(str(payment.amount)) or refunded_currency != payment.currency.upper():
+                raise HTTPException(409, "Partial PayPal refunds require manual reconciliation")
+            _transition(payment, PaymentStatus.REFUNDED)
 
+    db.commit()
     return {"received": True}
