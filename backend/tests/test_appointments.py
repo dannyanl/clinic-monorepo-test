@@ -257,3 +257,47 @@ class TestAppointmentAuthorization:
         )
         assert cancelled.status_code == 200, cancelled.text
         assert cancelled.json()["status"] == "cancelled"
+
+
+class TestAppointmentAvailabilityEnforcement:
+    def _next_monday(self):
+        now = datetime.now(UTC)
+        days_ahead = (0 - now.weekday()) % 7
+        if days_ahead == 0 and now.hour >= 9:
+            days_ahead = 7
+        return (now + timedelta(days=days_ahead)).replace(
+            hour=10, minute=0, second=0, microsecond=0,
+        )
+
+    def test_direct_booking_outside_schedule_is_rejected(self, client, admin_token):
+        doctor_id, patient_id = _seed(client, admin_token)
+        target = self._next_monday().replace(hour=18)
+        response = client.post("/api/v1/appointments", headers=_auth_header(admin_token), json={
+            "doctor_id": doctor_id,
+            "patient_id": patient_id,
+            "starts_at": target.isoformat(),
+        })
+        assert response.status_code == 409
+        assert "outside the doctor's schedule" in response.json()["detail"]
+
+    def test_direct_booking_during_doctor_absence_is_rejected(self, client, admin_token):
+        doctor_id, patient_id = _seed(client, admin_token)
+        target = self._next_monday()
+        absence = client.post(
+            f"/api/v1/doctors/{doctor_id}/absences",
+            headers=_auth_header(admin_token),
+            json={
+                "start_date": target.date().isoformat(),
+                "end_date": target.date().isoformat(),
+                "reason": "Prueba de ausencia",
+            },
+        )
+        assert absence.status_code == 201, absence.text
+
+        response = client.post("/api/v1/appointments", headers=_auth_header(admin_token), json={
+            "doctor_id": doctor_id,
+            "patient_id": patient_id,
+            "starts_at": target.isoformat(),
+        })
+        assert response.status_code == 409
+        assert "unavailable on the requested date" in response.json()["detail"]
