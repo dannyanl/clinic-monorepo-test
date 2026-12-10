@@ -100,19 +100,32 @@ async def stripe_webhook(
         log.exception("stripe_signature_invalid", error=str(exc))
         raise HTTPException(400, "Invalid signature") from exc
 
-    if event["type"] in ("checkout.session.completed", "payment_intent.succeeded"):
+    if event["type"] == "checkout.session.completed":
         obj = event["data"]["object"]
         meta = obj.get("metadata", {}) or {}
         payment_id = meta.get("payment_id")
         if payment_id:
             try:
-                p = db.get(Payment, int(payment_id))
+                payment_id = int(payment_id)
             except (TypeError, ValueError):
-                p = None
+                payment_id = None
+        if payment_id is not None:
+            p = db.query(Payment).filter(Payment.id == payment_id).with_for_update().first()
             if p and p.provider == PaymentProvider.STRIPE.value:
-                p.status = PaymentStatus.PAID.value
-                p.provider_ref = obj.get("id")
-                db.commit()
+                # Reconcile the exact Checkout Session, paid state, amount and currency.
+                if str(obj.get("id") or "") != str(p.provider_ref or ""):
+                    raise HTTPException(400, "Stripe Checkout Session does not match payment")
+                if obj.get("payment_status") == "paid":
+                    try:
+                        received_amount = Decimal(str(obj.get("amount_total"))) / Decimal("100")
+                    except (InvalidOperation, TypeError, ValueError) as exc:
+                        raise HTTPException(400, "Invalid Stripe payment amount") from exc
+                    received_currency = str(obj.get("currency") or "").upper()
+                    if received_amount != Decimal(str(p.amount)) or received_currency != p.currency.upper():
+                        raise HTTPException(400, "Stripe payment does not match expected amount")
+                    if p.status == PaymentStatus.PENDING.value:
+                        p.status = PaymentStatus.PAID.value
+                        db.commit()
     return {"received": True}
 
 
@@ -174,12 +187,14 @@ async def mercadopago_webhook(request: Request, db: Session = Depends(get_db)):
             info = sdk.payment().get(payment_id_mp).get("response", {})
             external_ref = info.get("external_reference")
             if external_ref and info.get("status") == "approved":
-                p = db.get(Payment, int(external_ref))
+                p = db.query(Payment).filter(Payment.id == int(external_ref)).with_for_update().first()
                 if p and p.provider == PaymentProvider.MERCADOPAGO.value:
                     expected_amount = Decimal(str(p.amount))
                     received_amount = Decimal(str(info.get("transaction_amount")))
                     received_currency = info.get("currency_id")
-                    if expected_amount == received_amount and p.currency.upper() == str(received_currency).upper():
+                    if expected_amount != received_amount or p.currency.upper() != str(received_currency).upper():
+                        raise HTTPException(400, "MercadoPago payment does not match expected amount")
+                    if p.status == PaymentStatus.PENDING.value:
                         p.status = PaymentStatus.PAID.value
                         p.provider_ref = str(payment_id_mp)
                         db.commit()
@@ -214,7 +229,7 @@ async def paypal_webhook(request: Request, db: Session = Depends(get_db)):
         payment = None
         if custom_id:
             try:
-                candidate = db.get(Payment, int(custom_id))
+                candidate = db.query(Payment).filter(Payment.id == int(custom_id)).with_for_update().first()
                 if candidate and candidate.provider == PaymentProvider.PAYPAL.value:
                     payment = candidate
             except (TypeError, ValueError):
@@ -223,7 +238,7 @@ async def paypal_webhook(request: Request, db: Session = Depends(get_db)):
             payment = db.query(Payment).filter(
                 Payment.provider == PaymentProvider.PAYPAL.value,
                 Payment.provider_ref == str(order_id),
-            ).first()
+            ).with_for_update().first()
 
         if payment:
             amount_data = resource.get("amount") or {}
@@ -234,7 +249,7 @@ async def paypal_webhook(request: Request, db: Session = Depends(get_db)):
             received_currency = str(amount_data.get("currency_code") or "").upper()
             if received_amount != Decimal(str(payment.amount)) or received_currency != payment.currency.upper():
                 raise HTTPException(400, "PayPal capture does not match the expected payment")
-            if payment.status != PaymentStatus.PAID.value:
+            if payment.status == PaymentStatus.PENDING.value:
                 payment.status = PaymentStatus.PAID.value
                 db.commit()
                 log.info("paypal_payment_marked_paid", payment_id=payment.id)
