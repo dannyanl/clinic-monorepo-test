@@ -1,0 +1,112 @@
+"""Payment endpoint security regressions."""
+import uuid
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+
+from app.database.database import SessionLocal
+from app.models import Appointment, Payment
+
+
+def _auth(token: str) -> dict:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _appointment(client, token: str, fee: str = "125.00") -> int:
+    uid = uuid.uuid4().hex[:12]
+    specialties = client.get("/api/v1/specialties", headers=_auth(token))
+    specialty_id = specialties.json()[0]["id"] if specialties.status_code == 200 and specialties.json() else None
+    if specialty_id is None:
+        response = client.post(
+            "/api/v1/specialties", json={"name": f"Payment-{uid}"},
+            headers=_auth(token),
+        )
+        assert response.status_code == 201, response.text
+        specialty_id = response.json()["id"]
+
+    doctor = client.post("/api/v1/doctors/", headers=_auth(token), json={
+        "email": f"payment-doctor-{uid}@test.com",
+        "full_name": "Payment Test Doctor",
+        "password": "SecurePass123!",
+        "specialty_id": specialty_id,
+        "license_number": f"PAY-{uid}",
+        "consultation_fee": fee,
+    })
+    assert doctor.status_code == 201, doctor.text
+
+    patient = client.post("/api/v1/patients/", headers=_auth(token), json={
+        "email": f"payment-patient-{uid}@test.com",
+        "full_name": "Payment Test Patient",
+        "password": "SecurePass123!",
+    })
+    assert patient.status_code == 201, patient.text
+
+    starts = datetime.now(UTC) + timedelta(days=3)
+    appointment = client.post("/api/v1/appointments", headers=_auth(token), json={
+        "doctor_id": doctor.json()["id"],
+        "patient_id": patient.json()["id"],
+        "starts_at": starts.isoformat(),
+    })
+    assert appointment.status_code == 201, appointment.text
+    return appointment.json()["id"]
+
+
+def test_payment_amount_and_currency_are_derived_from_doctor(client, admin_token):
+    appointment_id = _appointment(client, admin_token, "125.00")
+
+    response = client.post("/api/v1/payments", headers=_auth(admin_token), json={
+        "appointment_id": appointment_id,
+        "amount": "0.01",
+        "currency": "EUR",
+        "provider": "manual",
+    })
+
+    assert response.status_code == 201, response.text
+    assert Decimal(response.json()["amount"]) == Decimal("125.00")
+    assert response.json()["currency"] == "USD"
+
+
+def test_payment_rejected_when_doctor_fee_is_not_configured(client, admin_token):
+    appointment_id = _appointment(client, admin_token, "0")
+
+    response = client.post("/api/v1/payments", headers=_auth(admin_token), json={
+        "appointment_id": appointment_id,
+        "amount": "999.99",
+        "currency": "USD",
+        "provider": "manual",
+    })
+
+    assert response.status_code == 409
+    assert "fee is not configured" in response.json()["detail"]
+
+
+def test_staff_cannot_manually_settle_online_provider_payment(client, admin_token):
+    appointment_id = _appointment(client, admin_token, "90.00")
+    db = SessionLocal()
+    try:
+        payment = Payment(
+            appointment_id=appointment_id,
+            amount=Decimal("90.00"),
+            currency="USD",
+            provider="stripe",
+            status="pending",
+        )
+        db.add(payment)
+        db.commit()
+        db.refresh(payment)
+        payment_id = payment.id
+    finally:
+        db.close()
+
+    response = client.post(
+        f"/api/v1/payments/{payment_id}/mark-paid",
+        headers=_auth(admin_token),
+    )
+    assert response.status_code == 409
+    assert "Only manual payments" in response.json()["detail"]
+
+    db = SessionLocal()
+    try:
+        stored = db.get(Payment, payment_id)
+        assert stored.status == "pending"
+    finally:
+        db.close()
