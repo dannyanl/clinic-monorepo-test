@@ -40,7 +40,9 @@ def setup(
     if user.role == "patient":
         raise HTTPException(403, "2FA is for staff only")
     try:
-        row, uri = totp_service.setup(db, user, payload.code if payload else None)
+        row, uri, backup_codes = totp_service.setup(
+            db, user, payload.code if payload else None
+        )
     except ValueError as exc:
         raise HTTPException(403, str(exc)) from exc
     buf = _qr_response(uri)
@@ -48,6 +50,9 @@ def setup(
         "otpauth_url": uri,
         "secret": row.secret,
         "qr_data_url": "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode(),
+        # Recovery codes are returned only by this setup/rotation response.
+        # They are never persisted in plaintext or exposed by GET /qr.
+        "backup_codes": backup_codes,
     }
 
 
