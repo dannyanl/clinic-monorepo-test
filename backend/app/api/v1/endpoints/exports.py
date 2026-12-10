@@ -1,10 +1,11 @@
-from datetime import datetime
+from datetime import date, datetime, time, timedelta, timezone
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
 from sqlalchemy.orm import Session, joinedload
 
 from app.api.v1.dependencies.auth import get_current_active_user, require_permission
+from app.core.phi_audit import log_phi_batch
 from app.core.tenant_guard import block_superadmin_phi, tenant_scope_ids
 from app.database.database import get_db
 from app.models import Appointment, Doctor, Patient, User
@@ -12,65 +13,96 @@ from app.services.export_service import to_csv, to_xlsx
 from app.services.pdf_service import report_pdf
 
 router = APIRouter(dependencies=[Depends(require_permission("reports", "export",
-                                                           "admin", "receptionist", "doctor"))])
+                                                           "admin", "receptionist"))])
 
 
-def _appt_rows(db: Session, user: User, from_date: str | None, to_date: str | None):
+def _appt_rows(
+    db: Session,
+    user: User,
+    from_date: date | None,
+    to_date: date | None,
+    request: Request,
+):
     block_superadmin_phi(user)
+    if from_date and to_date:
+        if from_date > to_date:
+            raise HTTPException(400, "from_date must be on or before to_date")
+        if (to_date - from_date).days > 366:
+            raise HTTPException(400, "Export date range cannot exceed 366 days")
     ids = tenant_scope_ids(user, db)
     q = db.query(Appointment).options(
         joinedload(Appointment.doctor).joinedload(Doctor.user),
         joinedload(Appointment.patient).joinedload(Patient.user),
-    ).filter(Appointment.tenant_id.in_(ids))
+    ).filter(
+        Appointment.tenant_id.in_(ids),
+        Appointment.deleted_at.is_(None),
+    )
     if from_date:
-        q = q.filter(Appointment.starts_at >= datetime.fromisoformat(from_date))
+        q = q.filter(
+            Appointment.starts_at >= datetime.combine(from_date, time.min, tzinfo=timezone.utc)
+        )
     if to_date:
-        q = q.filter(Appointment.starts_at <= datetime.fromisoformat(to_date))
-    rows = []
-    for a in q.order_by(Appointment.starts_at).all():
-        rows.append([
-            a.id,
-            a.doctor.user.full_name if a.doctor else "",
-            a.patient.user.full_name if a.patient else "",
-            a.starts_at.isoformat(),
-            a.ends_at.isoformat(),
-            a.status, a.reason or "",
-        ])
-    return rows
+        q = q.filter(
+            Appointment.starts_at < datetime.combine(
+                to_date + timedelta(days=1), time.min, tzinfo=timezone.utc,
+            )
+        )
+    appointments = q.order_by(Appointment.starts_at).all()
+    log_phi_batch(
+        db,
+        user_id=user.id,
+        action="export",
+        resource="appointment_export",
+        request=request,
+        accesses=[
+            {"patient_id": appointment.patient_id,
+             "tenant_id": appointment.tenant_id,
+             "resource_id": appointment.id}
+            for appointment in appointments
+        ],
+    )
+    return [[
+        a.id,
+        a.doctor.user.full_name if a.doctor else "",
+        a.patient.user.full_name if a.patient else "",
+        a.starts_at.isoformat(),
+        a.ends_at.isoformat(),
+        a.status, a.reason or "",
+    ] for a in appointments]
 
 
 HEADERS_APPTS = ["ID", "Profesional", "Paciente", "Inicio", "Fin", "Estado", "Motivo"]
 
 
 @router.get("/appointments.csv")
-def appts_csv(db: Session = Depends(get_db), user: User = Depends(get_current_active_user),
-              from_date: str | None = None, to_date: str | None = None):
-    data = to_csv(HEADERS_APPTS, _appt_rows(db, user, from_date, to_date))
+def appts_csv(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_active_user),
+              from_date: date | None = None, to_date: date | None = None):
+    data = to_csv(HEADERS_APPTS, _appt_rows(db, user, from_date, to_date, request))
     return Response(data, media_type="text/csv", headers={
         "Content-Disposition": 'attachment; filename="appointments.csv"',
     })
 
 
 @router.get("/appointments.xlsx")
-def appts_xlsx(db: Session = Depends(get_db), user: User = Depends(get_current_active_user),
-               from_date: str | None = None, to_date: str | None = None):
-    data = to_xlsx(HEADERS_APPTS, _appt_rows(db, user, from_date, to_date), "Turnos")
+def appts_xlsx(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_active_user),
+               from_date: date | None = None, to_date: date | None = None):
+    data = to_xlsx(HEADERS_APPTS, _appt_rows(db, user, from_date, to_date, request), "Turnos")
     return Response(data,
                     media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"Content-Disposition": 'attachment; filename="appointments.xlsx"'})
 
 
 @router.get("/appointments.pdf")
-def appts_pdf(db: Session = Depends(get_db), user: User = Depends(get_current_active_user),
-              from_date: str | None = None, to_date: str | None = None):
-    rows = [[str(c) for c in r] for r in _appt_rows(db, user, from_date, to_date)]
+def appts_pdf(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_active_user),
+              from_date: date | None = None, to_date: date | None = None):
+    rows = [[str(c) for c in r] for r in _appt_rows(db, user, from_date, to_date, request)]
     data = report_pdf(title="Listado de turnos", headers=HEADERS_APPTS, rows=rows)
     return Response(data, media_type="application/pdf",
                     headers={"Content-Disposition": 'attachment; filename="appointments.pdf"'})
 
 
 @router.get("/patients.csv")
-def patients_csv(db: Session = Depends(get_db),
+def patients_csv(request: Request, db: Session = Depends(get_db),
                  user: User = Depends(get_current_active_user)):
     block_superadmin_phi(user)
     ids = tenant_scope_ids(user, db)
@@ -81,6 +113,19 @@ def patients_csv(db: Session = Depends(get_db),
             p.id, p.user.full_name if p.user else "", p.user.email if p.user else "",
             p.dni or "", str(p.birth_date) if p.birth_date else "", p.user.phone if p.user else "",
         ])
+    log_phi_batch(
+        db,
+        user_id=user.id,
+        action="export",
+        resource="patient_export",
+        request=request,
+        accesses=[
+            {"patient_id": patient.id, "tenant_id": patient.tenant_id}
+            for patient in db.query(Patient).filter(
+                Patient.deleted_at.is_(None), Patient.tenant_id.in_(ids),
+            ).all()
+        ],
+    )
     data = to_csv(["ID", "Nombre", "Email", "DNI", "Nacimiento", "Tel"], rows)
     return Response(data, media_type="text/csv",
                     headers={"Content-Disposition": 'attachment; filename="patients.csv"'})
