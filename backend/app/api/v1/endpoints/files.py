@@ -28,7 +28,7 @@ def _valid_file_signature(mime_type: str, header: bytes) -> bool:
     if mime_type == "image/jpeg":
         return header.startswith(b"\xff\xd8\xff")
     if mime_type == "image/png":
-        return header.startswith(b"\x89PNG\\r\\n\x1a\\n")
+        return header.startswith(b"\x89PNG\r\n\x1a\n")
     if mime_type == "image/webp":
         return len(header) >= 12 and header[:4] == b"RIFF" and header[8:12] == b"WEBP"
     if mime_type == "application/msword":
