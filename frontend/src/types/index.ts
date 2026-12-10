@@ -174,7 +174,7 @@ export interface Tenant {
   subdomain: string;
   plan: "starter" | "pro" | "enterprise";
   is_active: boolean;
-  status: string;
+  status?: string;
   deletion_requested_at?: string | null;
   deletion_requested_by_id?: number | null;
   deletion_reason?: string | null;
