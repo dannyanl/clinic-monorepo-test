@@ -1,0 +1,90 @@
+import pyotp
+import pytest
+
+from app.models import TwoFactorSecret, User
+from app.services import totp_service
+from conftest import TestingSession
+
+
+def _staff_user(db, email):
+    user = User(
+        email=email,
+        hashed_password="not-used",
+        full_name="2FA Test User",
+        role="admin",
+        is_active=True,
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    return user
+
+
+def test_setup_does_not_rotate_enabled_secret_without_current_totp():
+    db = TestingSession()
+    try:
+        user = _staff_user(db, "2fa-rotate-protected@clinic.app")
+        row, _ = totp_service.setup(db, user)
+        assert totp_service.confirm(db, user, pyotp.TOTP(row.secret).now())
+        original_secret = row.secret
+
+        with pytest.raises(ValueError):
+            totp_service.setup(db, user)
+
+        db.refresh(row)
+        assert row.secret == original_secret
+        assert row.enabled is True
+        assert user.two_factor_enabled is True
+    finally:
+        db.close()
+
+
+def test_setup_rejects_invalid_current_totp_without_changing_secret():
+    db = TestingSession()
+    try:
+        user = _staff_user(db, "2fa-invalid-rotate@clinic.app")
+        row, _ = totp_service.setup(db, user)
+        assert totp_service.confirm(db, user, pyotp.TOTP(row.secret).now())
+        original_secret = row.secret
+
+        with pytest.raises(ValueError):
+            totp_service.setup(db, user, "000000")
+
+        db.refresh(row)
+        assert row.secret == original_secret
+        assert row.enabled is True
+    finally:
+        db.close()
+
+
+def test_setup_rotates_only_after_valid_current_totp_and_requires_reconfirmation():
+    db = TestingSession()
+    try:
+        user = _staff_user(db, "2fa-valid-rotate@clinic.app")
+        row, _ = totp_service.setup(db, user)
+        assert totp_service.confirm(db, user, pyotp.TOTP(row.secret).now())
+        original_secret = row.secret
+
+        row, _ = totp_service.setup(db, user, pyotp.TOTP(original_secret).now())
+
+        assert row.secret != original_secret
+        assert row.enabled is False
+        assert user.two_factor_enabled is False
+    finally:
+        db.close()
+
+
+def test_reading_qr_setup_does_not_rotate_secret():
+    db = TestingSession()
+    try:
+        user = _staff_user(db, "2fa-qr-readonly@clinic.app")
+        row, _ = totp_service.setup(db, user)
+        original_secret = row.secret
+
+        fetched, uri = totp_service.get_setup(db, user)
+
+        assert fetched.id == row.id
+        assert uri
+        assert fetched.secret == original_secret
+    finally:
+        db.close()
