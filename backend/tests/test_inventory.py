@@ -44,8 +44,8 @@ def test_inventory_archive_preserves_movement_history(client, admin_token):
         headers=_headers(admin_token),
     )
     assert history.status_code == 200
-    assert len(history.json()) == 1
-    assert history.json()[0]["delta"] == -2
+    assert len(history.json()) == 2
+    assert {entry["delta"] for entry in history.json()} == {-2, 10}
 
     blocked = client.post(
         f"/api/v1/inventory/{item_id}/movement",
