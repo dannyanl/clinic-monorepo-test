@@ -9,17 +9,18 @@ services:
       - key: DATABASE_URL
         scope: build,runtime
         sync: false
-        # REQUIRED: PostgreSQL connection string (Supabase via session pooler).
-        #   postgresql+psycopg2://postgres.<ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres?sslmode=require
-        # Set it in the Render dashboard (do not commit credentials).
       - key: SECRET_KEY
         scope: build,runtime
         sync: false
-        # REQUIRED: Generate with: python -c "import secrets; print(secrets.token_urlsafe(32))"
       - key: SIGNED_LINK_SECRET
         scope: build,runtime
         sync: false
-        # REQUIRED: Generate with: python -c "import secrets; print(secrets.token_urlsafe(32))"
+      - key: TOTP_ENCRYPTION_KEY
+        scope: build,runtime
+        sync: false
+        # REQUIRED before enabling encrypted TOTP storage. Generate once with:
+        # python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+        # Keep stable in Render secrets; changing it without re-encryption locks out MFA users.
       - key: ENVIRONMENT
         value: production
       - key: BACKEND_CORS_ORIGINS
@@ -32,7 +33,5 @@ services:
         value: HS256
       - key: FIRST_ADMIN_PASSWORD
         sync: false
-        # REQUIRED: Set a strong password for the bootstrap admin.
       - key: SUPERADMIN_PASSWORD
         sync: false
-        # REQUIRED: Set a strong password for the tenant-management superadmin.
