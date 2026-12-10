@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     PUBLIC_BASE_DOMAIN: str = "clinic.local"
     DEFAULT_TENANT_SLUG: str = "demo"
     SALES_DEMO_MODE: bool = True
+    ALLOW_PUBLIC_CLINIC_REGISTRATION: bool = False
 
     SMTP_HOST: str | None = None
     SMTP_PORT: int = 587
