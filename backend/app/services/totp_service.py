@@ -81,9 +81,10 @@ def verify_code(db: Session, user: User, code: str) -> bool:
     row = db.query(TwoFactorSecret).filter(
         TwoFactorSecret.user_id == user.id,
         TwoFactorSecret.enabled.is_(True)
-    ).first()
+    ).with_for_update().first()
+    # Fail closed if the enabled factor is missing; stale user flags must not bypass MFA.
     if not row:
-        return True
+        return False
     if pyotp.TOTP(row.secret).verify(code, valid_window=1):
         return True
     try:
