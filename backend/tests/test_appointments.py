@@ -301,3 +301,63 @@ class TestAppointmentAvailabilityEnforcement:
         })
         assert response.status_code == 409
         assert "unavailable on the requested date" in response.json()["detail"]
+
+
+class TestRecurringAppointments:
+    def test_recurring_payload_creates_all_requested_occurrences(self, client, admin_token):
+        doctor_id, patient_id = _seed(client, admin_token)
+        now = datetime.now(UTC)
+        days_ahead = (0 - now.weekday()) % 7
+        if days_ahead == 0 and now.hour >= 10:
+            days_ahead = 7
+        starts = (now + timedelta(days=days_ahead)).replace(
+            hour=10, minute=0, second=0, microsecond=0,
+        )
+        response = client.post("/api/v1/appointments/series", headers=_auth_header(admin_token), json={
+            "doctor_id": doctor_id,
+            "patient_id": patient_id,
+            "starts_at": starts.isoformat(),
+            "recurrence": "weekly",
+            "occurrences": 3,
+            "appointment_type": "consultation",
+        })
+        assert response.status_code == 201, response.text
+        rows = response.json()
+        assert len(rows) == 3
+        dates = [datetime.fromisoformat(row["starts_at"]) for row in rows]
+        assert (dates[1] - dates[0]).days == 7
+        assert (dates[2] - dates[1]).days == 7
+
+    def test_recurring_series_is_atomic_when_one_occurrence_conflicts(self, client, admin_token):
+        doctor_id, patient_id = _seed(client, admin_token)
+        now = datetime.now(UTC)
+        days_ahead = (0 - now.weekday()) % 7
+        if days_ahead == 0 and now.hour >= 10:
+            days_ahead = 7
+        starts = (now + timedelta(days=days_ahead)).replace(
+            hour=10, minute=0, second=0, microsecond=0,
+        )
+        first = client.post("/api/v1/appointments", headers=_auth_header(admin_token), json={
+            "doctor_id": doctor_id,
+            "patient_id": patient_id,
+            "starts_at": (starts + timedelta(days=7)).isoformat(),
+        })
+        assert first.status_code == 201, first.text
+
+        response = client.post("/api/v1/appointments/series", headers=_auth_header(admin_token), json={
+            "doctor_id": doctor_id,
+            "patient_id": patient_id,
+            "starts_at": starts.isoformat(),
+            "recurrence": "weekly",
+            "occurrences": 3,
+        })
+        assert response.status_code == 409
+        history = client.get("/api/v1/appointments", headers=_auth_header(admin_token))
+        assert history.status_code == 200
+        matching = [
+            item for item in history.json()
+            if item["doctor_id"] == doctor_id
+            and datetime.fromisoformat(item["starts_at"]) >= starts
+            and datetime.fromisoformat(item["starts_at"]) < starts + timedelta(days=21)
+        ]
+        assert len(matching) == 1
