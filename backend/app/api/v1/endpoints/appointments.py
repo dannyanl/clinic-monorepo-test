@@ -315,51 +315,82 @@ def create_series(payload: AppointmentSeriesCreate, request: Request,
                   user: User = Depends(get_current_active_user),
                   db: Session = Depends(get_db)):
     block_superadmin_phi(user)
-    # Series creation participates in the same per-doctor booking lock.
     doctor = _lock_doctor_for_booking(db, payload.doctor_id, load_details=True)
     if not doctor:
         raise HTTPException(404, "Doctor not found")
     assert_own_tenant(user, doctor.tenant_id, db)
     patient = _patient_for_user(user, db, payload.patient_id)
+
+    starts = payload.starts_at
+    if starts.tzinfo is None:
+        starts = starts.replace(tzinfo=timezone.utc)
+    try:
+        appt_type = AppointmentType(payload.appointment_type)
+    except ValueError as exc:
+        raise HTTPException(400, "Invalid appointment type") from exc
+
+    interval_days = {"weekly": 7, "biweekly": 14, "monthly": 30}[payload.recurrence]
+    minutes = _resolve_duration(doctor, starts.weekday(), appt_type)
+    occurrences: list[tuple[datetime, datetime]] = []
+    for index in range(payload.occurrences):
+        occurrence_start = starts + timedelta(days=interval_days * index)
+        occurrence_end = occurrence_start + timedelta(minutes=minutes)
+        _validate_booking_window(db, doctor, occurrence_start, occurrence_end)
+        if _has_overlap(db, doctor.id, occurrence_start, occurrence_end):
+            raise HTTPException(
+                409,
+                f"Recurring appointment conflicts with an existing booking on {occurrence_start.date().isoformat()}",
+            )
+        occurrences.append((occurrence_start, occurrence_end))
+
     series = AppointmentSeries(
-        doctor_id=doctor.id, patient_id=patient.id,
-        weekday=payload.weekday, start_time=payload.start_time,
-        occurrences=payload.occurrences, starting_on=payload.starting_on,
+        doctor_id=doctor.id,
+        patient_id=patient.id,
+        weekday=starts.weekday(),
+        start_time=starts.strftime("%H:%M"),
+        occurrences=payload.occurrences,
+        starting_on=starts.date(),
         reason=payload.reason,
     )
-    db.add(series); db.flush()
+    db.add(series)
+    db.flush()
 
-    hh, mm = [int(x) for x in payload.start_time.split(":")]
-    appt_type = getattr(payload, "appointment_type", AppointmentType.CONSULTATION)
-    minutes = _resolve_duration(doctor, payload.weekday, appt_type)
     created: list[Appointment] = []
-    cur_date = payload.starting_on
-    days_ahead = (payload.weekday - cur_date.weekday()) % 7
-    cur_date = cur_date + timedelta(days=days_ahead)
-    for _ in range(payload.occurrences):
-        starts = datetime.combine(cur_date, time(hh, mm), tzinfo=timezone.utc)
-        ends = starts + timedelta(minutes=minutes)
-        if not _has_overlap(db, doctor.id, starts, ends):
-            a = Appointment(
-                doctor_id=doctor.id, patient_id=patient.id,
-                series_id=series.id, starts_at=starts, ends_at=ends,
-                reason=payload.reason, status=AppointmentStatus.PENDING.value,
-                appointment_type=appt_type, duration_minutes=minutes,
-                tenant_id=doctor.tenant_id,
-            )
-            db.add(a); created.append(a)
-        cur_date += timedelta(days=7)
+    for occurrence_start, occurrence_end in occurrences:
+        tele_url = None
+        is_telemedicine = payload.is_telemedicine or appt_type == AppointmentType.TELEMEDICINE
+        if is_telemedicine:
+            from app.models import Tenant
+            tenant = db.get(Tenant, user.tenant_id) if user.tenant_id else None
+            tele_url = _make_telemedicine_url(tenant.slug if tenant else None)
+        appointment = Appointment(
+            doctor_id=doctor.id,
+            patient_id=patient.id,
+            series_id=series.id,
+            starts_at=occurrence_start,
+            ends_at=occurrence_end,
+            reason=payload.reason,
+            status=AppointmentStatus.PENDING.value,
+            appointment_type=appt_type.value,
+            duration_minutes=minutes,
+            is_telemedicine=is_telemedicine,
+            telemedicine_url=tele_url,
+            tenant_id=doctor.tenant_id,
+        )
+        db.add(appointment)
+        created.append(appointment)
+
     db.commit()
-    for a in created:
-        db.refresh(a)
-    log_activity(db, user_id=user.id, action="appointment.series_create",
-                 entity="series", entity_id=series.id, request=request,
-                 metadata={"created": len(created)})
+    log_activity(
+        db, user_id=user.id, action="appointment.series_create",
+        entity="series", entity_id=series.id, request=request,
+        metadata={"created": len(created), "recurrence": payload.recurrence},
+    )
     rows = db.query(Appointment).options(
         joinedload(Appointment.doctor).joinedload(Doctor.user),
         joinedload(Appointment.patient).joinedload(Patient.user),
-    ).filter(Appointment.series_id == series.id).all()
-    return [_serialize(x) for x in rows]
+    ).filter(Appointment.series_id == series.id).order_by(Appointment.starts_at).all()
+    return [_serialize(item) for item in rows]
 
 
 @router.get("", response_model=list[AppointmentOut],
