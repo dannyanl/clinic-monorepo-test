@@ -43,10 +43,10 @@ def test_setup_encrypts_secret_at_rest_and_keeps_setup_uri_usable(client):
         user = _staff_user(db, "2fa-encrypted-at-rest@clinic.app")
         row, uri, _backup_codes = totp_service.setup(db, user)
         assert row.pending_secret.startswith("fernet:v1:")
-        assert len(row.secret) > 64
+        assert len(row.pending_secret) > 64
         assert "secret=" in uri
         plaintext = totp_service.get_plain_secret(db, row)
-        assert plaintext not in row.secret
+        assert plaintext not in row.pending_secret
         assert _totp(db, row).verify(_totp(db, row).now())
     finally:
         db.close()
