@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.api.v1.dependencies.auth import get_current_active_user, require_permission
 from app.core.permissions import Role
-from app.core.tenant_guard import block_superadmin_phi, tenant_scope_ids
+from app.core.tenant_guard import assert_own_tenant, block_superadmin_phi, tenant_scope_ids
 from app.database.database import get_db
 from app.models import Doctor, MedicalCertificate, Patient, Tenant, User
 from app.schemas.ehr import CERTIFICATE_TYPES, CertificateCreate, CertificateOut, CertificateUpdate
@@ -43,8 +43,7 @@ def _load_cert(cert_id: int, db: Session, user: User) -> MedicalCertificate:
     ])
     if not cert:
         raise HTTPException(404, "Certificate not found")
-    if user.tenant_id and cert.tenant_id and user.tenant_id != cert.tenant_id:
-        raise HTTPException(403, "Access denied: wrong clinic")
+    assert_own_tenant(user, cert.tenant_id, db)
     return cert
 
 
@@ -81,13 +80,13 @@ def list_certificates(
         joinedload(MedicalCertificate.patient).joinedload(Patient.user),
         joinedload(MedicalCertificate.doctor).joinedload(Doctor.user),
     )
-    if me.tenant_id:
-        q = q.filter(MedicalCertificate.tenant_id.in_(tenant_scope_ids(me, db)))
+    q = q.filter(MedicalCertificate.tenant_id.in_(tenant_scope_ids(me, db)))
     if patient_id:
         # Extra: verify the patient belongs to this clinic
         p = db.get(Patient, patient_id)
-        if p and me.tenant_id and p.tenant_id and p.tenant_id != me.tenant_id:
-            raise HTTPException(403, "Patient belongs to a different clinic")
+        if not p:
+            raise HTTPException(404, "Patient not found")
+        assert_own_tenant(me, p.tenant_id, db)
         q = q.filter(MedicalCertificate.patient_id == patient_id)
     if me.role == Role.DOCTOR:
         doc = db.query(Doctor).filter(Doctor.user_id == me.id).first()
@@ -110,8 +109,7 @@ def create_certificate(
     p = db.get(Patient, payload.patient_id)
     if not p:
         raise HTTPException(404, "Patient not found")
-    if me.tenant_id and p.tenant_id and p.tenant_id != me.tenant_id:
-        raise HTTPException(403, "Patient belongs to a different clinic")
+    assert_own_tenant(me, p.tenant_id, db)
 
     now = datetime.now(timezone.utc)
     expires = now + timedelta(days=payload.valid_days) if payload.valid_days else None
