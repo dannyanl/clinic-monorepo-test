@@ -411,18 +411,38 @@ def password_forgot(request: Request, payload: PasswordResetRequest,
 
 @router.post("/password/reset", status_code=200)
 def password_reset(payload: PasswordResetConfirm, request: Request, db: Session = Depends(get_db)):
-    tok = db.query(PasswordResetToken).filter(PasswordResetToken.token == payload.token).first()
+    # Lock the token and then the user row. The user lock serializes two
+    # concurrent reset attempts made with different outstanding reset links.
+    tok = db.query(PasswordResetToken).filter(
+        PasswordResetToken.token == payload.token
+    ).with_for_update().first()
     if not tok or tok.used or _aware(tok.expires_at) < now_utc():
         raise HTTPException(400, "Invalid or expired token")
-    user = db.get(User, tok.user_id)
+
+    user = db.query(User).filter(User.id == tok.user_id).with_for_update().first()
     if not user:
         raise HTTPException(400, "Invalid token")
+
+    # Re-read after acquiring the per-user lock: another reset may have
+    # consumed this link while this request was waiting.
+    db.refresh(tok)
+    if tok.used or _aware(tok.expires_at) < now_utc():
+        raise HTTPException(400, "Invalid or expired token")
+
     user.hashed_password = hash_password(payload.new_password)
     user.failed_login_attempts = 0
     user.locked_until = None
-    tok.used = True
-    db.query(RefreshToken).filter(RefreshToken.user_id == user.id, RefreshToken.revoked.is_(False))\
-        .update({"revoked": True})
+    # Invalidate every access/refresh token issued before this password change.
+    user.token_version = (user.token_version or 0) + 1
+    # A successful reset consumes every outstanding reset link for this user.
+    db.query(PasswordResetToken).filter(
+        PasswordResetToken.user_id == user.id,
+        PasswordResetToken.used.is_(False),
+    ).update({"used": True}, synchronize_session=False)
+    db.query(RefreshToken).filter(
+        RefreshToken.user_id == user.id,
+        RefreshToken.revoked.is_(False),
+    ).update({"revoked": True}, synchronize_session=False)
     db.commit()
     log_activity(db, user_id=user.id, action="user.password_reset",
                  entity="user", entity_id=user.id, request=request)
