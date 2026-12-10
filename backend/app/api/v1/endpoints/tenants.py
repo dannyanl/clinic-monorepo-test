@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, EmailStr
 from sqlalchemy.orm import Session
 
-from app.api.v1.dependencies.auth import get_tenant, require_permission
+from app.api.v1.dependencies.auth import get_tenant, require_superadmin
 from app.core.permissions import Role
 from app.database.database import get_db
 from app.models import Tenant
@@ -73,14 +73,14 @@ def current(t=Depends(get_tenant)):
 
 
 @router.get("", response_model=list[TenantOut],
-            dependencies=[Depends(require_permission("admin", "read", Role.SUPERADMIN))])
+            dependencies=[Depends(require_superadmin)])
 def list_tenants(db: Session = Depends(get_db)):
     """List all tenants — superadmin only."""
     return db.query(Tenant).all()
 
 
 @router.post("", response_model=TenantOut, status_code=201,
-             dependencies=[Depends(require_permission("admin", "write", Role.SUPERADMIN))])
+             dependencies=[Depends(require_superadmin)])
 def create_tenant(payload: TenantCreate, db: Session = Depends(get_db)):
     """Create a new tenant — superadmin only."""
     if payload.default_lang not in SUPPORTED_LANGS:
@@ -98,7 +98,7 @@ def create_tenant(payload: TenantCreate, db: Session = Depends(get_db)):
 
 
 @router.patch("/{tid}", response_model=TenantOut,
-              dependencies=[Depends(require_permission("admin", "write", Role.SUPERADMIN))])
+              dependencies=[Depends(require_superadmin)])
 def update_tenant(tid: int, payload: TenantUpdate, db: Session = Depends(get_db)):
     """Update any tenant — superadmin only."""
     t = db.get(Tenant, tid)
