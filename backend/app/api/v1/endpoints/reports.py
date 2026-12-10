@@ -148,6 +148,20 @@ def doctor_dashboard(
     )
 
 
+def _validate_report_range(date_from: date, date_to: date) -> None:
+    """Keep report queries bounded and reject invalid date intervals."""
+    if date_from > date_to:
+        raise HTTPException(status_code=422, detail="date_from must be on or before date_to")
+    if (date_to - date_from).days > 365:
+        raise HTTPException(status_code=422, detail="Date range cannot exceed 366 days")
+
+
+def _report_bounds(date_from: date, date_to: date) -> tuple[datetime, datetime]:
+    start = datetime.combine(date_from, datetime.min.time(), tzinfo=UTC)
+    end = datetime.combine(date_to + timedelta(days=1), datetime.min.time(), tzinfo=UTC)
+    return start, end
+
+
 @router.get("/occupancy", response_model=list[OccupancyReport],
             dependencies=[Depends(require_permission("reports", "read",
                             Role.ADMIN, Role.RECEPTIONIST))])
@@ -158,48 +172,70 @@ def occupancy(
     me: User = Depends(get_current_active_user),
 ):
     block_superadmin_phi(me)
+    _validate_report_range(date_from, date_to)
     ids = tenant_scope_ids(me, db)
-    out: list[OccupancyReport] = []
     doctors = (
         db.query(Doctor)
         .filter(Doctor.tenant_id.in_(ids))
         .options(joinedload(Doctor.user), joinedload(Doctor.schedules))
         .all()
     )
-    for d in doctors:
+
+    # One grouped query replaces a query for every doctor and calendar day.
+    start_dt, end_dt = _report_bounds(date_from, date_to)
+    appointment_rows = (
+        db.query(
+            Appointment.doctor_id,
+            func.date(Appointment.starts_at).label("appointment_day"),
+            func.count(Appointment.id).label("booked"),
+        )
+        .filter(
+            Appointment.tenant_id.in_(ids),
+            Appointment.deleted_at.is_(None),
+            Appointment.status != AppointmentStatus.CANCELLED.value,
+            Appointment.starts_at >= start_dt,
+            Appointment.starts_at < end_dt,
+        )
+        .group_by(Appointment.doctor_id, func.date(Appointment.starts_at))
+        .all()
+    )
+    booked_by_day = {
+        (row.doctor_id, str(row.appointment_day)): int(row.booked)
+        for row in appointment_rows
+    }
+
+    out: list[OccupancyReport] = []
+    current_dates = [
+        date_from + timedelta(days=offset)
+        for offset in range((date_to - date_from).days + 1)
+    ]
+    for doctor in doctors:
         total_slots = 0
         booked_slots = 0
-        current = date_from
-        while current <= date_to:
-            weekday = current.weekday()
-            sched = next((s for s in d.schedules if s.weekday == weekday), None)
-            if sched:
-                start_dt = datetime.combine(current, sched.start_time, tzinfo=UTC)
-                end_dt = datetime.combine(current, sched.end_time, tzinfo=UTC)
-                slot_min = sched.slot_minutes or 30
-                n = int((end_dt - start_dt).seconds / 60 / slot_min)
-                total_slots += n
-                booked = db.query(func.count(Appointment.id)).filter(
-                    Appointment.doctor_id == d.id,
-                    Appointment.tenant_id.in_(ids),
-                    Appointment.status != AppointmentStatus.CANCELLED.value,
-                    Appointment.starts_at >= start_dt,
-                    Appointment.starts_at < end_dt,
-                ).scalar() or 0
-                booked_slots += booked
-            current += timedelta(days=1)
+        schedules_by_weekday = {schedule.weekday: schedule for schedule in doctor.schedules}
+        for current in current_dates:
+            schedule = schedules_by_weekday.get(current.weekday())
+            if not schedule or schedule.slot_minutes <= 0 or schedule.end_time <= schedule.start_time:
+                continue
+            duration_minutes = int(
+                (datetime.combine(current, schedule.end_time)
+                 - datetime.combine(current, schedule.start_time)).total_seconds() / 60
+            )
+            slots = duration_minutes // schedule.slot_minutes
+            total_slots += slots
+            booked_slots += booked_by_day.get((doctor.id, current.isoformat()), 0)
         rate = booked_slots / total_slots if total_slots else 0.0
         out.append(OccupancyReport(
-            doctor_id=d.id,
-            doctor_name=d.user.full_name,
+            doctor_id=doctor.id,
+            doctor_name=doctor.user.full_name,
             total_slots=total_slots,
             booked_slots=booked_slots,
-            occupancy_rate=round(rate * 100, 1),
+            occupancy_rate=round(rate, 4),
         ))
     return out
 
 
-@router.get("/cancellations", response_model=list[CancellationReport],
+@router.get("/cancellations", response_model=CancellationReport,
             dependencies=[Depends(require_permission("reports", "read",
                             Role.ADMIN, Role.RECEPTIONIST))])
 def cancellations(
@@ -209,39 +245,41 @@ def cancellations(
     me: User = Depends(get_current_active_user),
 ):
     block_superadmin_phi(me)
+    _validate_report_range(date_from, date_to)
     ids = tenant_scope_ids(me, db)
-    from_dt = datetime.combine(date_from, datetime.min.time(), tzinfo=UTC)
-    to_dt = datetime.combine(date_to, datetime.max.time(), tzinfo=UTC)
-    doctors = (
-        db.query(Doctor)
-        .filter(Doctor.tenant_id.in_(tenant_scope_ids(me, db)))
-        .options(joinedload(Doctor.user))
-        .all()
+    start_dt, end_dt = _report_bounds(date_from, date_to)
+    total, cancelled, no_show = (
+        db.query(
+            func.count(Appointment.id),
+            func.coalesce(func.sum(
+                func.case((Appointment.status == AppointmentStatus.CANCELLED.value, 1), else_=0)
+            ), 0),
+            func.coalesce(func.sum(
+                func.case((Appointment.status == AppointmentStatus.NO_SHOW.value, 1), else_=0)
+            ), 0),
+        )
+        .filter(
+            Appointment.tenant_id.in_(ids),
+            Appointment.deleted_at.is_(None),
+            Appointment.starts_at >= start_dt,
+            Appointment.starts_at < end_dt,
+        )
+        .one()
     )
-    out = []
-    for d in doctors:
-        total = db.query(func.count(Appointment.id)).filter(
-            Appointment.doctor_id == d.id,
-            Appointment.tenant_id.in_(ids),
-            Appointment.starts_at.between(from_dt, to_dt),
-        ).scalar() or 0
-        cancelled = db.query(func.count(Appointment.id)).filter(
-            Appointment.doctor_id == d.id,
-            Appointment.tenant_id.in_(ids),
-            Appointment.status == AppointmentStatus.CANCELLED.value,
-            Appointment.starts_at.between(from_dt, to_dt),
-        ).scalar() or 0
-        out.append(CancellationReport(
-            doctor_id=d.id,
-            doctor_name=d.user.full_name,
-            total_appointments=total,
-            cancelled=cancelled,
-            cancellation_rate=round(cancelled / total * 100, 1) if total else 0.0,
-        ))
-    return out
+    total = int(total or 0)
+    cancelled = int(cancelled or 0)
+    no_show = int(no_show or 0)
+    return CancellationReport(
+        period_start=date_from,
+        period_end=date_to,
+        total=total,
+        cancelled=cancelled,
+        no_show=no_show,
+        cancellation_rate=round((cancelled + no_show) / total, 4) if total else 0.0,
+    )
 
 
-@router.get("/revenue", response_model=list[RevenueReport],
+@router.get("/revenue", response_model=RevenueReport,
             dependencies=[Depends(require_permission("reports", "read", Role.ADMIN))])
 def revenue(
     date_from: date = Query(...),
@@ -250,28 +288,37 @@ def revenue(
     me: User = Depends(get_current_active_user),
 ):
     block_superadmin_phi(me)
+    _validate_report_range(date_from, date_to)
     ids = tenant_scope_ids(me, db)
-    from_dt = datetime.combine(date_from, datetime.min.time(), tzinfo=UTC)
-    to_dt = datetime.combine(date_to, datetime.max.time(), tzinfo=UTC)
-    doctors = (
-        db.query(Doctor)
-        .filter(Doctor.tenant_id.in_(tenant_scope_ids(me, db)))
-        .options(joinedload(Doctor.user))
+    start_dt, end_dt = _report_bounds(date_from, date_to)
+
+    rows = (
+        db.query(
+            Doctor.user_id,
+            User.full_name,
+            func.coalesce(func.sum(Doctor.consultation_fee), 0).label("doctor_revenue"),
+        )
+        .join(Appointment, Appointment.doctor_id == Doctor.id)
+        .join(User, User.id == Doctor.user_id)
+        .filter(
+            Doctor.tenant_id.in_(ids),
+            Appointment.tenant_id.in_(ids),
+            Appointment.deleted_at.is_(None),
+            Appointment.status == AppointmentStatus.COMPLETED.value,
+            Appointment.starts_at >= start_dt,
+            Appointment.starts_at < end_dt,
+        )
+        .group_by(Doctor.user_id, User.full_name)
         .all()
     )
-    out = []
-    for d in doctors:
-        completed = db.query(func.count(Appointment.id)).filter(
-            Appointment.doctor_id == d.id,
-            Appointment.tenant_id.in_(ids),
-            Appointment.status == AppointmentStatus.COMPLETED.value,
-            Appointment.starts_at.between(from_dt, to_dt),
-        ).scalar() or 0
-        total_revenue = float(d.consultation_fee or 0) * completed
-        out.append(RevenueReport(
-            doctor_id=d.id,
-            doctor_name=d.user.full_name,
-            completed_appointments=completed,
-            revenue=Decimal(str(total_revenue)),
-        ))
-    return out
+    by_doctor = {
+        row.full_name: Decimal(str(row.doctor_revenue or 0))
+        for row in rows
+    }
+    total_revenue = sum(by_doctor.values(), Decimal("0"))
+    return RevenueReport(
+        period_start=date_from,
+        period_end=date_to,
+        total_revenue=total_revenue,
+        by_doctor=by_doctor,
+    )
