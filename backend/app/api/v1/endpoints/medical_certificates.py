@@ -295,7 +295,7 @@ def certificate_html(
   </div>
 
   <div class="serial">
-    Documento emitido digitalmente | Serie: {cert.serial_number} |
+    Documento emitido digitalmente | Serie: {html.escape(cert.serial_number, quote=True)} |
     Verificación: {html.escape(tenant.slug + '/' if tenant else '', quote=True)}{html.escape(cert.serial_number, quote=True)}
     {'| ⚠ REVOCADO' if cert.is_revoked else ''}
   </div>
