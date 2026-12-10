@@ -87,6 +87,33 @@ def start_payment(payload: PaymentCreate, request: Request,
     return p
 
 
+@router.get("", response_model=list[PaymentOut],
+           dependencies=[Depends(require_permission("payments", "read",
+                           Role.ADMIN, Role.RECEPTIONIST))])
+def list_payments(
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_active_user),
+    status: str | None = None,
+    page: int = 1,
+    page_size: int = 50,
+):
+    if page < 1 or page_size < 1 or page_size > 200:
+        raise HTTPException(400, "Invalid pagination")
+    query = db.query(Payment).join(
+        Appointment, Appointment.id == Payment.appointment_id,
+    ).filter(
+        Appointment.tenant_id.in_(tenant_scope_ids(user, db)),
+        Appointment.deleted_at.is_(None),
+    )
+    if status:
+        if status not in {item.value for item in PaymentStatus}:
+            raise HTTPException(400, "Invalid payment status")
+        query = query.filter(Payment.status == status)
+    return query.order_by(Payment.created_at.desc()).offset(
+        (page - 1) * page_size
+    ).limit(page_size).all()
+
+
 @router.get("/appointment/{appt_id}", response_model=PaymentOut,
            dependencies=[Depends(require_permission("payments", "read",
                            Role.ADMIN, Role.RECEPTIONIST, Role.DOCTOR, Role.PATIENT))])
