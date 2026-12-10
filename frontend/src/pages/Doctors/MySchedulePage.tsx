@@ -21,7 +21,7 @@ export default function MySchedulePage() {
   const [err, setErr] = useState<string | null>(null);
 
   const [sched, setSched] = useState({ weekday: 0, start_time: "09:00", end_time: "17:00", slot_minutes: 30 });
-  const [abs, setAbs] = useState({ date: "", reason: "" });
+  const [abs, setAbs] = useState({ start_date: "", end_date: "", reason: "" });
   const [profile, setProfile] = useState({ bio: "", consultation_fee: "", accepts_telemedicine: false });
 
   // Fetch doctor profile linked to current user
@@ -217,14 +217,14 @@ export default function MySchedulePage() {
           <div className="text-sm text-ink-500 text-center py-4">Sin ausencias registradas. Los pacientes podrán sacar turnos en todos tus días hábiles.</div>
         ) : (
           <div className="space-y-2">
-            {(absences.data ?? []).sort((a, b) => a.date.localeCompare(b.date)).map(a => (
+            {(absences.data ?? []).sort((a, b) => a.start_date.localeCompare(b.start_date)).map(a => (
               <div key={a.id} className="flex items-center gap-4 px-4 py-3 rounded-xl bg-amber-50 border border-amber-200">
                 <CalendarOff className="w-4 h-4 text-amber-600 flex-shrink-0" />
                 <div className="flex-1">
-                  <span className="font-semibold text-amber-900">{new Date(a.date + "T00:00:00").toLocaleDateString("es-AR", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}</span>
+                  <span className="font-semibold text-amber-900">{new Date(a.start_date + "T00:00:00").toLocaleDateString("es-AR", { day: "numeric", month: "short", year: "numeric" })}{a.end_date !== a.start_date && <> – {new Date(a.end_date + "T00:00:00").toLocaleDateString("es-AR", { day: "numeric", month: "short", year: "numeric" })}</>}</span>
                   {a.reason && <span className="text-amber-700 text-sm ml-2">· {a.reason}</span>}
                 </div>
-                <div className={`text-xs font-semibold px-2 py-0.5 rounded-lg ${new Date(a.date) < new Date() ? "bg-ink-100 text-ink-400" : "bg-amber-100 text-amber-700"}`}>
+                <div className={`text-xs font-semibold px-2 py-0.5 rounded-lg ${new Date(a.end_date + "T23:59:59") < new Date() ? "bg-ink-100 text-ink-400" : "bg-amber-100 text-amber-700"}`}>
                   {new Date(a.date) < new Date() ? "Pasado" : "Próximo"}
                 </div>
               </div>
@@ -278,7 +278,16 @@ export default function MySchedulePage() {
         <div className="space-y-4">
           <div>
             <label className="label">Fecha de ausencia</label>
-            <input className="input" type="date" value={abs.date} onChange={e => setAbs({...abs, date: e.target.value})} min={new Date().toISOString().split("T")[0]} />
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="label">Desde</label>
+                <input className="input" type="date" value={abs.start_date} onChange={e => setAbs({...abs, start_date: e.target.value, end_date: abs.end_date && abs.end_date < e.target.value ? e.target.value : abs.end_date})} min={new Date().toISOString().split("T")[0]} />
+              </div>
+              <div>
+                <label className="label">Hasta</label>
+                <input className="input" type="date" value={abs.end_date} onChange={e => setAbs({...abs, end_date: e.target.value})} min={abs.start_date || new Date().toISOString().split("T")[0]} />
+              </div>
+            </div>
           </div>
           <div>
             <label className="label">Motivo (opcional, visible para el equipo)</label>
@@ -290,7 +299,7 @@ export default function MySchedulePage() {
           {err && <div className="text-sm text-rose-600 bg-rose-50 rounded-lg px-3 py-2">{err}</div>}
           <div className="flex gap-2 justify-end">
             <button className="btn-secondary" onClick={() => setAbsModal(false)}>Cancelar</button>
-            <button className="btn-primary" onClick={() => addAbs.mutate()} disabled={!abs.date || addAbs.isPending}>
+            <button className="btn-primary" onClick={() => addAbs.mutate()} disabled={!abs.start_date || !abs.end_date || abs.end_date < abs.start_date || addAbs.isPending}>
               {addAbs.isPending ? "Guardando…" : "Registrar ausencia"}
             </button>
           </div>
