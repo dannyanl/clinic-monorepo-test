@@ -42,10 +42,14 @@ def create_payment(db: Session, *, appointment_id: int, amount: Decimal,
                 cancel_url=cancel_url or "https://example.com/cancel",
                 metadata={"appointment_id": str(appointment_id), "payment_id": str(p.id)},
             )
+            if not session.url or not session.id:
+                raise ValueError("Stripe did not return a Checkout Session URL")
             p.checkout_url = session.url
             p.provider_ref = session.id
         except Exception as exc:
+            db.rollback()
             log.exception("stripe_session_failed", error=str(exc))
+            raise RuntimeError("Stripe checkout could not be created") from exc
 
     elif provider == PaymentProvider.MERCADOPAGO and settings.MERCADOPAGO_ACCESS_TOKEN:
         try:
@@ -63,10 +67,14 @@ def create_payment(db: Session, *, appointment_id: int, amount: Decimal,
                 "back_urls": {"success": success_url, "failure": cancel_url, "pending": cancel_url},
                 "auto_return": "approved",
             })["response"]
-            p.checkout_url = preference.get("init_point")
-            p.provider_ref = preference.get("id")
+            if not preference.get("init_point") or not preference.get("id"):
+                raise ValueError("MercadoPago did not return a checkout URL")
+            p.checkout_url = preference["init_point"]
+            p.provider_ref = str(preference["id"])
         except Exception as exc:
+            db.rollback()
             log.exception("mercadopago_pref_failed", error=str(exc))
+            raise RuntimeError("MercadoPago checkout could not be created") from exc
 
     elif provider == PaymentProvider.PAYPAL and settings.PAYPAL_CLIENT_ID and settings.PAYPAL_CLIENT_SECRET:
         try:
@@ -87,6 +95,7 @@ def create_payment(db: Session, *, appointment_id: int, amount: Decimal,
                 data="grant_type=client_credentials",
                 timeout=15,
             )
+            token_resp.raise_for_status()
             access_token = token_resp.json()["access_token"]
 
             order_resp = httpx.post(
@@ -107,14 +116,20 @@ def create_payment(db: Session, *, appointment_id: int, amount: Decimal,
                 },
                 timeout=15,
             )
+            order_resp.raise_for_status()
             order = order_resp.json()
-            p.provider_ref = order.get("id")
-            for link in order.get("links", []):
-                if link.get("rel") == "approve":
-                    p.checkout_url = link["href"]
-                    break
+            approval_url = next(
+                (link.get("href") for link in order.get("links", []) if link.get("rel") == "approve"),
+                None,
+            )
+            if not order.get("id") or not approval_url:
+                raise ValueError("PayPal did not return an approval URL")
+            p.provider_ref = str(order["id"])
+            p.checkout_url = approval_url
         except Exception as exc:
+            db.rollback()
             log.exception("paypal_order_failed", error=str(exc))
+            raise RuntimeError("PayPal checkout could not be created") from exc
 
     db.commit()
     db.refresh(p)
