@@ -57,13 +57,19 @@ def test_postgres_migrations_reached_pending_totp_rotation_head():
         revision = db.execute(
             text("SELECT version_num FROM alembic_version")
         ).scalar_one()
-        assert revision == "0017_pay_txn_ref"
+        assert revision == "0018_consent_version"
 
         columns = {
             column["name"]
             for column in inspect(db.get_bind()).get_columns("two_factor_secrets")
         }
         assert {"secret", "pending_secret", "backup_codes", "pending_backup_codes"} <= columns
+
+        consent_columns = {
+            column["name"]
+            for column in inspect(db.get_bind()).get_columns("consent_signatures")
+        }
+        assert "template_version" in consent_columns
     finally:
         db.close()
 
