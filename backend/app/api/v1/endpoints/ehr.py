@@ -22,6 +22,7 @@ def _doctor_for_user(user: User, db: Session, doctor_id: int | None = None) -> D
         d = db.query(Doctor).filter(Doctor.user_id == user.id).first()
         if not d:
             raise HTTPException(403, "Doctor profile required")
+        assert_own_tenant(user, d.tenant_id, db)
         return d
     # Admin or receptionist must specify a doctor from their clinic
     if not doctor_id:
