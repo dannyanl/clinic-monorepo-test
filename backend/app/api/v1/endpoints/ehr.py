@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 from app.api.v1.dependencies.auth import get_current_active_user, require_permission
 from app.core.audit import log_activity
 from app.core.phi_audit import log_phi
-from app.core.tenant_guard import block_superadmin_phi
+from app.core.tenant_guard import assert_own_tenant, block_superadmin_phi
 from app.database.database import get_db
 from app.models import Doctor, MedicalRecord, Patient, Prescription, User
 from app.schemas import MedicalRecordCreate, MedicalRecordOut, MedicalRecordUpdate
@@ -29,9 +29,9 @@ def _doctor_for_user(user: User, db: Session, doctor_id: int | None = None) -> D
     d = db.get(Doctor, doctor_id)
     if not d:
         raise HTTPException(404, "Doctor not found")
-    # Ensure the doctor belongs to the same clinic
-    if d.tenant_id and user.tenant_id and d.tenant_id != user.tenant_id:
-        raise HTTPException(403, "Doctor belongs to a different clinic")
+    # Admins may operate within their active clinic network; all other roles
+    # remain limited to their own clinic. Missing tenant ownership is denied.
+    assert_own_tenant(user, d.tenant_id, db)
     return d
 
 
@@ -44,9 +44,8 @@ def _assert_patient_access(patient_id: int, user: User, db: Session) -> Patient:
         if p.user_id != user.id:
             raise HTTPException(403, "Forbidden")
     else:
-        # Staff: must be same tenant
-        if p.tenant_id and user.tenant_id and p.tenant_id != user.tenant_id:
-            raise HTTPException(403, "Patient belongs to a different clinic")
+        # Staff access follows the centralized clinic/network scope.
+        assert_own_tenant(user, p.tenant_id, db)
     return p
 
 
