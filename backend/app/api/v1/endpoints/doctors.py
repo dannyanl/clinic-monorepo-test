@@ -16,6 +16,7 @@ from app.schemas import (
     AbsenceOut,
     DoctorCreate,
     DoctorOut,
+    DoctorDirectoryOut,
     DoctorUpdate,
     ScheduleCreate,
     ScheduleOut,
@@ -33,15 +34,22 @@ def _to_out(d: Doctor) -> DoctorOut:
     )
 
 
-def _assert_doctor_tenant(doctor: Doctor, user: User) -> None:
-    """Verify that the doctor belongs to the requesting user's clinic."""
-    if user.role == Role.SUPERADMIN:
-        block_superadmin_phi(user)
-    if doctor.tenant_id and user.tenant_id and doctor.tenant_id != user.tenant_id:
-        raise HTTPException(403, "Access denied: doctor belongs to a different clinic")
+def _to_directory_out(d: Doctor, *, include_private: bool = False) -> DoctorDirectoryOut:
+    """Serialize the minimum directory fields; private fields are opt-in."""
+    return DoctorDirectoryOut(
+        id=d.id,
+        user_id=d.user_id,
+        full_name=d.user.full_name,
+        bio=d.bio,
+        consultation_fee=d.consultation_fee,
+        specialty=d.specialty,
+        email=d.user.email if include_private else None,
+        phone=d.user.phone if include_private else None,
+        license_number=d.license_number if include_private else None,
+    )
 
 
-@router.get("/", response_model=list[DoctorOut])
+@router.get("/", response_model=list[DoctorDirectoryOut])
 def list_doctors(
     db: Session = Depends(get_db),
     me: User = Depends(get_current_active_user),
@@ -61,10 +69,14 @@ def list_doctors(
         query = query.filter(Doctor.specialty_id == specialty_id)
     if q:
         query = query.join(User).filter(User.full_name.ilike(f"%{q}%"))
-    return [_to_out(d) for d in query.all()]
+    # Only clinic administrators need staff contact details and license identifiers
+    # to manage the directory. Patients, clinicians, receptionists and superadmins
+    # receive the minimized directory representation.
+    include_private = me.role == Role.ADMIN
+    return [_to_directory_out(d, include_private=include_private) for d in query.all()]
 
 
-@router.get("/{doctor_id}", response_model=DoctorOut)
+@router.get("/{doctor_id}", response_model=DoctorDirectoryOut)
 def get_doctor(doctor_id: int, db: Session = Depends(get_db),
                me: User = Depends(get_current_active_user)):
     d = db.get(Doctor, doctor_id,
@@ -73,7 +85,12 @@ def get_doctor(doctor_id: int, db: Session = Depends(get_db),
         raise HTTPException(404, "Not found")
     block_superadmin_phi(me)
     assert_own_tenant(me, d.tenant_id, db)
-    return _to_out(d)
+    # Contact details and license identifiers are restricted to clinic admins
+    # and the doctor viewing their own profile.
+    include_private = me.role == Role.ADMIN or (
+        me.role == Role.DOCTOR and d.user_id == me.id
+    )
+    return _to_directory_out(d, include_private=include_private)
 
 
 @router.post("/", response_model=DoctorOut, status_code=status.HTTP_201_CREATED,
