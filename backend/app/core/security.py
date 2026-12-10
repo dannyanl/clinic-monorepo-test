@@ -1,3 +1,4 @@
+import hashlib
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -10,25 +11,29 @@ from app.config.settings import settings
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 _BCRYPT_MAX_BYTES = 72
+_BCRYPT_SHA256_PREFIX = "bcrypt-sha256$"
 
 
-def _normalize_password_for_bcrypt(password: str) -> str:
-    password_bytes = password.encode("utf-8")
-    if len(password_bytes) <= _BCRYPT_MAX_BYTES:
-        return password
-
-    truncated_bytes = password_bytes[:_BCRYPT_MAX_BYTES]
-    return truncated_bytes.decode("utf-8", errors="ignore")
+def _password_digest(password: str) -> str:
+    """Pre-hash UTF-8 passwords so bcrypt never truncates meaningful input."""
+    return hashlib.sha256(password.encode("utf-8")).hexdigest()
 
 
 def hash_password(password: str) -> str:
-    normalized_password = _normalize_password_for_bcrypt(password)
-    return pwd_context.hash(normalized_password)
+    # SHA-256 hex is 64 ASCII bytes, safely below bcrypt's 72-byte limit.
+    return _BCRYPT_SHA256_PREFIX + pwd_context.hash(_password_digest(password))
 
 
 def verify_password(plain: str, hashed: str) -> bool:
-    normalized_plain = _normalize_password_for_bcrypt(plain)
-    return pwd_context.verify(normalized_plain, hashed)
+    if hashed.startswith(_BCRYPT_SHA256_PREFIX):
+        bcrypt_hash = hashed[len(_BCRYPT_SHA256_PREFIX):]
+        return pwd_context.verify(_password_digest(plain), bcrypt_hash)
+
+    # Backward compatibility for existing raw-bcrypt hashes. Never truncate a
+    # candidate: a >72-byte input could otherwise authenticate as its prefix.
+    if len(plain.encode("utf-8")) > _BCRYPT_MAX_BYTES:
+        return False
+    return pwd_context.verify(plain, hashed)
 
 
 def now_utc() -> datetime:
