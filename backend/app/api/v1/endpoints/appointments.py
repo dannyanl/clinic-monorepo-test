@@ -99,6 +99,14 @@ def _resolve_duration(doctor: Doctor, weekday: int, appt_type: str) -> int:
     return TYPE_DURATION.get(appt_type, 30)
 
 
+def _lock_doctor_for_booking(db: Session, doctor_id: int, *, load_details: bool = False) -> Doctor | None:
+    """Acquire the per-doctor transaction lock shared by every booking writer."""
+    query = db.query(Doctor).filter(Doctor.id == doctor_id)
+    if load_details:
+        query = query.options(joinedload(Doctor.user), joinedload(Doctor.schedules))
+    return query.with_for_update(of=Doctor).first()
+
+
 def _has_overlap(db: Session, doctor_id: int, starts_at: datetime, ends_at: datetime,
                  exclude_id: int | None = None) -> bool:
     q = db.query(Appointment).filter(
@@ -198,11 +206,7 @@ def create_appointment(payload: AppointmentCreate, request: Request,
     block_superadmin_phi(user)
     # Serialize all bookings for this doctor on PostgreSQL. The lock is held
     # through the overlap check and INSERT/COMMIT, closing the check-then-insert race.
-    doctor = db.query(Doctor).filter(
-        Doctor.id == payload.doctor_id,
-    ).options(
-        joinedload(Doctor.user), joinedload(Doctor.schedules),
-    ).with_for_update(of=Doctor).first()
+    doctor = _lock_doctor_for_booking(db, payload.doctor_id, load_details=True)
     if not doctor:
         raise HTTPException(404, "Doctor not found")
     assert_own_tenant(user, doctor.tenant_id, db)
@@ -264,9 +268,7 @@ def create_series(payload: AppointmentSeriesCreate, request: Request,
                   db: Session = Depends(get_db)):
     block_superadmin_phi(user)
     # Series creation participates in the same per-doctor booking lock.
-    doctor = db.query(Doctor).filter(
-        Doctor.id == payload.doctor_id,
-    ).options(joinedload(Doctor.schedules)).with_for_update(of=Doctor).first()
+    doctor = _lock_doctor_for_booking(db, payload.doctor_id, load_details=True)
     if not doctor:
         raise HTTPException(404, "Doctor not found")
     assert_own_tenant(user, doctor.tenant_id, db)
@@ -384,9 +386,7 @@ def update_appointment(appt_id: int, payload: AppointmentUpdate,
         ends = starts + timedelta(minutes=minutes)
         # Match create_appointment/create_series lock ordering so a reschedule
         # cannot race with a new booking for the same doctor.
-        locked_doctor = db.query(Doctor.id).filter(
-            Doctor.id == a.doctor_id,
-        ).with_for_update().scalar()
+        locked_doctor = _lock_doctor_for_booking(db, a.doctor_id)
         if locked_doctor is None:
             raise HTTPException(409, "Appointment doctor is unavailable")
         if _has_overlap(db, a.doctor_id, starts, ends, exclude_id=a.id):
