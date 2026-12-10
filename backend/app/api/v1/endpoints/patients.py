@@ -46,9 +46,8 @@ def list_patients(
         .options(joinedload(Patient.user))
         .filter(Patient.deleted_at.is_(None))
     )
-    # Strict tenant isolation
-    if me.tenant_id:
-        query = query.filter(Patient.tenant_id.in_(tenant_scope_ids(me, db)))
+    # Always apply the scope, including empty scope for unassigned staff.
+    query = query.filter(Patient.tenant_id.in_(tenant_scope_ids(me, db)))
     if q:
         query = query.join(User).filter(User.full_name.ilike(f"%{q}%"))
     return [_to_out(p) for p in query.all()]
