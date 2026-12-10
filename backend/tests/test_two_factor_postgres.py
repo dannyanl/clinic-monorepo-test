@@ -14,8 +14,9 @@ from sqlalchemy import inspect, text
 from passlib.hash import bcrypt
 
 from app.database.database import SessionLocal
-from app.models import Appointment, AppointmentStatus, Doctor, Patient, Specialty, TwoFactorSecret, User
+from app.models import Appointment, AppointmentStatus, Doctor, InventoryItem, Patient, Specialty, TwoFactorSecret, User
 from app.api.v1.endpoints.appointments import _has_overlap, _lock_doctor_for_booking
+from app.api.v1.endpoints.inventory import _lock_inventory_stock
 from datetime import UTC, datetime, timedelta
 from app.core.security import hash_password
 from app.services import totp_service
@@ -237,5 +238,59 @@ def test_postgres_concurrent_bookings_for_same_doctor_cannot_overlap():
             Appointment.deleted_at.is_(None),
         ).count()
         assert count == 1
+    finally:
+        db.close()
+
+
+def test_postgres_concurrent_inventory_movements_cannot_overdraw_stock():
+    """Concurrent stock decrements serialize before checking the available quantity."""
+    db = SessionLocal()
+    try:
+        item = InventoryItem(
+            sku=f"STOCK-{uuid4().hex}",
+            name="Concurrent stock test",
+            unit="unit",
+            stock=10,
+            min_stock=0,
+            cost=1,
+            medication_type="supply",
+            is_active=True,
+        )
+        db.add(item)
+        db.commit()
+        item_id = item.id
+    finally:
+        db.close()
+
+    barrier = threading.Barrier(2)
+
+    def decrement_stock():
+        session = SessionLocal()
+        try:
+            barrier.wait(timeout=15)
+            _lock_inventory_stock(session, item_id)
+            current = session.query(InventoryItem).filter(
+                InventoryItem.id == item_id,
+            ).first()
+            if current.stock < 7:
+                session.rollback()
+                return False
+            current.stock -= 7
+            session.commit()
+            return True
+        finally:
+            session.close()
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        results = [future.result(timeout=30) for future in [
+            executor.submit(decrement_stock),
+            executor.submit(decrement_stock),
+        ]]
+
+    assert sorted(results) == [False, True]
+    db = SessionLocal()
+    try:
+        stored = db.get(InventoryItem, item_id)
+        assert stored.stock == 3
     finally:
         db.close()
