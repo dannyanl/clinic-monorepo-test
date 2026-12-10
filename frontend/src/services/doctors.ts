@@ -14,7 +14,8 @@ export interface Schedule {
 export interface Absence {
   id: number;
   doctor_id: number;
-  date: string;
+  start_date: string;
+  end_date: string;
   reason?: string | null;
 }
 
@@ -55,5 +56,5 @@ export const deleteSchedule = (doctorId: number, scheduleId: number) =>
 export const listAbsences = (doctorId: number): Promise<Absence[]> =>
   api.get<Absence[]>(`/doctors/${doctorId}/absences`).then((r) => r.data);
 
-export const createAbsence = (doctorId: number, data: { date: string; reason?: string }): Promise<Absence> =>
+export const createAbsence = (doctorId: number, data: { start_date: string; end_date: string; reason?: string }): Promise<Absence> =>
   api.post<Absence>(`/doctors/${doctorId}/absences`, data).then((r) => r.data);
