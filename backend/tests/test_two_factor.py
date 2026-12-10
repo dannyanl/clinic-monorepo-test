@@ -114,3 +114,14 @@ def test_setup_returns_plain_recovery_codes_but_persists_only_hashes(client):
         assert totp_service.verify_code(db, user, backup_codes[0]) is False
     finally:
         db.close()
+
+
+def test_verify_code_fails_closed_when_enabled_factor_is_missing(client):
+    db = SessionLocal()
+    try:
+        user = _staff_user(db, "2fa-missing-factor@clinic.app")
+        user.two_factor_enabled = True
+        db.commit()
+        assert totp_service.verify_code(db, user, "123456") is False
+    finally:
+        db.close()
