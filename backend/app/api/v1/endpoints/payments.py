@@ -70,7 +70,10 @@ def _validated_return_url(value: str | None, fallback_path: str) -> str:
         raise HTTPException(400, "Invalid payment return URL")
     if parsed.username or parsed.password or parsed.fragment:
         raise HTTPException(400, "Invalid payment return URL")
-    origin = (parsed.scheme.lower(), parsed.hostname.lower(), parsed.port)
+    try:
+        origin = (parsed.scheme.lower(), parsed.hostname.lower(), parsed.port)
+    except ValueError as exc:
+        raise HTTPException(400, "Invalid payment return URL") from exc
     if origin not in _allowed_return_origins():
         raise HTTPException(400, "Payment return URL origin is not allowed")
     return parsed.geturl()
