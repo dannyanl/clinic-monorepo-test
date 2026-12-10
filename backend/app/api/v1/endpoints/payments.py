@@ -60,7 +60,7 @@ def _validated_return_url(value: str | None, fallback_path: str) -> str:
     candidate = value or fallback_path
     if not isinstance(candidate, str) or not candidate or len(candidate) > 2048:
         raise HTTPException(400, "Invalid payment return URL")
-    if any(ord(char) < 32 for char in candidate) or "\\\\" in candidate:
+    if any(ord(char) < 32 for char in candidate) or chr(92) in candidate:
         raise HTTPException(400, "Invalid payment return URL")
     # Relative paths are resolved only against the configured frontend origin.
     if candidate.startswith("//"):
