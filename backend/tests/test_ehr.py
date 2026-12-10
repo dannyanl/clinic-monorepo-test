@@ -1,0 +1,116 @@
+"""EHR ownership and appointment-linkage security tests."""
+from datetime import UTC, datetime, timedelta
+from uuid import uuid4
+
+
+def _headers(token: str) -> dict:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _create_doctor(client, admin_token, suffix):
+    specialties = client.get("/api/v1/specialties", headers=_headers(admin_token))
+    specialty_id = specialties.json()[0]["id"] if specialties.status_code == 200 and specialties.json() else None
+    if specialty_id is None:
+        response = client.post(
+            "/api/v1/specialties", headers=_headers(admin_token),
+            json={"name": f"EHR-{suffix}"},
+        )
+        assert response.status_code == 201, response.text
+        specialty_id = response.json()["id"]
+    email = f"ehr-doctor-{suffix}@test.com"
+    response = client.post("/api/v1/doctors/", headers=_headers(admin_token), json={
+        "email": email,
+        "full_name": f"EHR Doctor {suffix}",
+        "password": "SecurePass123!",
+        "specialty_id": specialty_id,
+        "license_number": f"EHR-{suffix}",
+    })
+    assert response.status_code == 201, response.text
+    return response.json()["id"], email
+
+
+def _create_patient(client, admin_token, suffix):
+    response = client.post("/api/v1/patients/", headers=_headers(admin_token), json={
+        "email": f"ehr-patient-{suffix}@test.com",
+        "full_name": "EHR Test Patient",
+        "password": "SecurePass123!",
+    })
+    assert response.status_code == 201, response.text
+    return response.json()["id"]
+
+
+def _next_monday():
+    now = datetime.now(UTC)
+    days = (0 - now.weekday()) % 7
+    if days == 0 and now.hour >= 10:
+        days = 7
+    return (now + timedelta(days=days)).replace(
+        hour=10, minute=0, second=0, microsecond=0,
+    )
+
+
+def _schedule(client, admin_token, doctor_id, starts):
+    response = client.post(
+        f"/api/v1/doctors/{doctor_id}/schedules",
+        headers=_headers(admin_token),
+        json={
+            "weekday": starts.weekday(),
+            "start_time": "09:00",
+            "end_time": "17:00",
+            "slot_minutes": 30,
+        },
+    )
+    assert response.status_code == 201, response.text
+
+
+def test_medical_record_cannot_be_linked_to_another_doctors_appointment(client, admin_token):
+    suffix = uuid4().hex[:10]
+    doctor_a, _ = _create_doctor(client, admin_token, suffix + "a")
+    doctor_b, _ = _create_doctor(client, admin_token, suffix + "b")
+    patient_id = _create_patient(client, admin_token, suffix)
+    starts = _next_monday()
+    _schedule(client, admin_token, doctor_a, starts)
+
+    appointment = client.post("/api/v1/appointments", headers=_headers(admin_token), json={
+        "doctor_id": doctor_a,
+        "patient_id": patient_id,
+        "starts_at": starts.isoformat(),
+    })
+    assert appointment.status_code == 201, appointment.text
+
+    response = client.post("/api/v1/ehr", headers=_headers(admin_token), json={
+        "patient_id": patient_id,
+        "doctor_id": doctor_b,
+        "appointment_id": appointment.json()["id"],
+        "diagnosis": "Test diagnosis",
+    })
+    assert response.status_code == 409
+    assert "does not match" in response.json()["detail"]
+
+
+def test_doctor_cannot_edit_another_doctors_medical_record(client, admin_token):
+    suffix = uuid4().hex[:10]
+    doctor_a, _ = _create_doctor(client, admin_token, suffix + "a")
+    doctor_b, email_b = _create_doctor(client, admin_token, suffix + "b")
+    patient_id = _create_patient(client, admin_token, suffix)
+
+    record = client.post("/api/v1/ehr", headers=_headers(admin_token), json={
+        "patient_id": patient_id,
+        "doctor_id": doctor_a,
+        "diagnosis": "Original diagnosis",
+    })
+    assert record.status_code == 201, record.text
+
+    login = client.post("/api/v1/auth/login", json={
+        "email": email_b,
+        "password": "SecurePass123!",
+    })
+    assert login.status_code == 200, login.text
+    doctor_headers = _headers(login.json()["access_token"])
+
+    response = client.patch(
+        f"/api/v1/ehr/{record.json()['id']}",
+        headers=doctor_headers,
+        json={"diagnosis": "Unauthorized edit"},
+    )
+    assert response.status_code == 403
