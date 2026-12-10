@@ -102,3 +102,16 @@ def test_new_login_invalidates_previous_session(client):
         headers={"Authorization": f"Bearer {new_refresh.json()['access_token']}"},
     )
     assert new_me.status_code == 200
+
+
+
+def test_public_admin_registration_is_disabled_by_default(client):
+    response = client.post("/api/v1/auth/register/admin", json={
+        "email": "new-clinic-admin@clinic.app",
+        "password": "Strong123!",
+        "full_name": "New Clinic Admin",
+        "clinic_name": "New Clinic",
+    })
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Public clinic registration is currently disabled"
