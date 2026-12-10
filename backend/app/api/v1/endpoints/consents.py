@@ -1,5 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.v1.dependencies.auth import get_current_active_user, require_permission
@@ -17,10 +19,26 @@ class TemplateIn(BaseModel):
     body: str = Field(min_length=1, max_length=20000)
     version: int = Field(default=1, ge=1)
 
+    @field_validator("code", "title", "body")
+    @classmethod
+    def reject_blank_text(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Field cannot be blank")
+        return value
+
 
 class SignIn(BaseModel):
-    template_id: int
-    signature_text: str = Field(min_length=1, max_length=1000)
+    template_id: int = Field(ge=1)
+    signature_text: str = Field(min_length=1, max_length=255)
+
+    @field_validator("signature_text")
+    @classmethod
+    def reject_blank_signature(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Signature cannot be blank")
+        return value
 
 
 @router.get("/templates")
@@ -43,10 +61,30 @@ def get_template(tid: int, db: Session = Depends(get_db)):
              dependencies=[Depends(require_permission("admin", "write", "admin"))])
 def create_template(payload: TemplateIn, db: Session = Depends(get_db)):
     if db.query(ConsentTemplate).filter(ConsentTemplate.code == payload.code).first():
-        raise HTTPException(409, "Template exists")
+        raise HTTPException(409, "Template exists; create a new version instead")
     t = ConsentTemplate(**payload.model_dump())
-    db.add(t); db.commit(); db.refresh(t)
-    return {"id": t.id}
+    db.add(t)
+    db.commit()
+    db.refresh(t)
+    return {"id": t.id, "version": t.version}
+
+
+@router.put("/templates/{tid}",
+            dependencies=[Depends(require_permission("admin", "write", "admin"))])
+def update_template_version(tid: int, payload: TemplateIn, db: Session = Depends(get_db)):
+    template = db.get(ConsentTemplate, tid)
+    if not template or template.active != "active":
+        raise HTTPException(404, "Active consent template not found")
+    if payload.code != template.code:
+        raise HTTPException(422, "Template code is immutable")
+    if payload.version != template.version + 1:
+        raise HTTPException(409, "Template version must increase by exactly one")
+    template.title = payload.title
+    template.body = payload.body
+    template.version = payload.version
+    db.commit()
+    db.refresh(template)
+    return {"id": template.id, "version": template.version}
 
 
 @router.post("/sign", status_code=201,
@@ -61,32 +99,61 @@ def sign(payload: SignIn, request: Request,
     t = db.get(ConsentTemplate, payload.template_id)
     if not t or t.active != "active":
         raise HTTPException(404, "Active consent template not found")
+
+    # Serialize same-patient/same-template/same-version signing on PostgreSQL.
+    # This prevents duplicate submissions racing each other on the production DB.
+    if db.bind and db.bind.dialect.name == "postgresql":
+        lock_key = f"clinix:consent:{p.id}:{t.id}:{t.version}"
+        db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:lock_key))"), {"lock_key": lock_key})
+
+    existing = db.query(ConsentSignature).filter(
+        ConsentSignature.patient_id == p.id,
+        ConsentSignature.template_id == t.id,
+        ConsentSignature.template_version == t.version,
+    ).first()
+    if existing:
+        raise HTTPException(409, "This consent version has already been signed")
+
     sig = ConsentSignature(
-        template_id=t.id, patient_id=p.id,
+        template_id=t.id, template_version=t.version, patient_id=p.id,
         signature_text=payload.signature_text, snapshot=t.body,
         ip=request.client.host if request.client else None,
         user_agent=request.headers.get("user-agent"),
     )
-    db.add(sig); db.commit(); db.refresh(sig)
+    try:
+        db.add(sig)
+        db.commit()
+        db.refresh(sig)
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409, "This consent version has already been signed") from exc
+
     log_phi(
         db, user_id=user.id, patient_id=p.id, action="edit",
         resource="consent_signature", resource_id=sig.id,
         tenant_id=p.tenant_id, request=request,
     )
-    return {"id": sig.id, "signed_at": sig.signed_at}
+    return {"id": sig.id, "template_id": t.id, "template_version": t.version,
+            "signed_at": sig.signed_at}
 
 
 @router.get("/me",
            dependencies=[Depends(require_permission("patients", "read", "patient"))])
-def my_consents(user: User = Depends(get_current_active_user),
+def my_consents(request: Request, user: User = Depends(get_current_active_user),
                 db: Session = Depends(get_db)):
     block_superadmin_phi(user)
     p = db.query(Patient).filter(Patient.user_id == user.id).first()
     if not p:
         return []
-    sigs = db.query(ConsentSignature).filter(ConsentSignature.patient_id == p.id).all()
+    sigs = db.query(ConsentSignature).filter(
+        ConsentSignature.patient_id == p.id
+    ).order_by(ConsentSignature.signed_at.desc()).all()
     log_phi(
         db, user_id=user.id, patient_id=p.id, action="view",
-        resource="consent_signatures", tenant_id=p.tenant_id,
+        resource="consent_signatures", tenant_id=p.tenant_id, request=request,
     )
-    return [{"id": s.id, "template_id": s.template_id, "signed_at": s.signed_at} for s in sigs]
+    return [
+        {"id": s.id, "template_id": s.template_id,
+         "template_version": s.template_version, "signed_at": s.signed_at}
+        for s in sigs
+    ]
