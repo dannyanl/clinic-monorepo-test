@@ -12,9 +12,24 @@ export default function TwoFactorSetup() {
 
   async function start() {
     setErr(""); setBusy(true);
-    try { const r = await twoFactor.setup(); setData(r); setStep("scan"); }
-    catch (e: any) { setErr(e?.response?.data?.detail || "No se pudo iniciar la configuración"); }
-    finally { setBusy(false); }
+    try {
+      let r;
+      try {
+        r = await twoFactor.setup();
+      } catch (e: any) {
+        const detail = e?.response?.data?.detail;
+        if (e?.response?.status !== 403 || detail !== "Current authenticator code is required to rotate 2FA") {
+          throw e;
+        }
+        const currentCode = window.prompt("Ingresá el código actual de tu aplicación autenticadora para reemplazar la configuración 2FA:");
+        if (!currentCode) throw e;
+        r = await twoFactor.setup(currentCode.replace(/\\D/g, "").slice(0, 6));
+      }
+      setData(r);
+      setStep("scan");
+    } catch (e: any) {
+      setErr(e?.response?.data?.detail || "No se pudo iniciar la configuración");
+    } finally { setBusy(false); }
   }
 
   async function confirm() {
