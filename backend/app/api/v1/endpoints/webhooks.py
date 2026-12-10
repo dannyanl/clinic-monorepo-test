@@ -198,6 +198,8 @@ async def mercadopago_webhook(request: Request, db: Session = Depends(get_db)):
                         p.status = PaymentStatus.PAID.value
                         p.provider_ref = str(payment_id_mp)
                         db.commit()
+        except HTTPException:
+            raise
         except (InvalidOperation, TypeError, ValueError) as exc:
             log.exception("mp_webhook_invalid_payment_data", error=str(exc))
             raise HTTPException(400, "Invalid MercadoPago payment data") from exc
