@@ -11,29 +11,23 @@ from sqlalchemy.pool import StaticPool
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-# ──────────────────────────────────────────────────────────────────────────────
-# Env defaults — must be set BEFORE any app module is imported
-# ──────────────────────────────────────────────────────────────────────────────
+# Test-only settings must be set before importing application modules.
 os.environ.setdefault("SECRET_KEY", "test-secret-key-for-pytest-only")
 os.environ.setdefault("FIRST_ADMIN_EMAIL", "admin@clinic.app")
 os.environ.setdefault("FIRST_ADMIN_PASSWORD", "Admin1234!")
 os.environ.setdefault("ENVIRONMENT", "test")
 os.environ.setdefault("BACKEND_CORS_ORIGINS", '["http://localhost"]')
+# Deterministic test-only Fernet key. Never reuse outside CI/local tests.
+os.environ.setdefault("TOTP_ENCRYPTION_KEY", "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=")
 
-# ──────────────────────────────────────────────────────────────────────────────
-# Database: prefer DATABASE_URL from the environment (PostgreSQL in CI),
-# fall back to an in-memory SQLite for local dev without a running PG.
-# ──────────────────────────────────────────────────────────────────────────────
 _DATABASE_URL = os.environ.get("DATABASE_URL", "")
 
 if _DATABASE_URL and _DATABASE_URL.startswith("postgresql"):
-    # Use the real PostgreSQL database supplied by CI / the dev environment.
     os.environ["DATABASE_URL"] = _DATABASE_URL
     _engine = create_engine(_DATABASE_URL, pool_pre_ping=True)
     TestingSession = sessionmaker(autocommit=False, autoflush=False, bind=_engine)
     _USE_SQLITE = False
 else:
-    # Fallback: fast in-memory SQLite (no external dependency required).
     _SQLITE_URL = "sqlite:///:memory:"
     os.environ["DATABASE_URL"] = _SQLITE_URL
     _engine = create_engine(
@@ -45,10 +39,9 @@ else:
     _USE_SQLITE = True
 
 import app.database.database as _db_mod  # noqa: E402
-from app import database  # noqa: E402  (import after env is fully set)
+from app import database  # noqa: E402
 from app.database.database import Base, get_db  # noqa: E402
 
-# Patch BOTH the package and the module so all import styles get the test DB
 _db_mod.engine = _engine
 _db_mod.SessionLocal = TestingSession
 database.engine = _engine
@@ -66,8 +59,6 @@ def app():
 
     yield fastapi_app
 
-    # Teardown: drop all tables so the next session starts clean (SQLite only;
-    # PostgreSQL CI databases are typically ephemeral anyway).
     if _USE_SQLITE:
         Base.metadata.drop_all(bind=_engine)
 
