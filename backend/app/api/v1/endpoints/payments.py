@@ -73,11 +73,15 @@ def start_payment(payload: PaymentCreate, request: Request,
     if len(currency) != 3 or not currency.isalpha() or not currency.isascii():
         raise HTTPException(409, "Doctor consultation currency is invalid")
 
-    p = create_payment(
-        db, appointment_id=appt.id, amount=amount, currency=currency,
-        provider=provider, success_url=payload.success_url or "",
-        cancel_url=payload.cancel_url or "",
-    )
+    try:
+        p = create_payment(
+            db, appointment_id=appt.id, amount=amount, currency=currency,
+            provider=provider, success_url=payload.success_url or "",
+            cancel_url=payload.cancel_url or "",
+        )
+    except RuntimeError as exc:
+        db.rollback()
+        raise HTTPException(502, str(exc)) from exc
     log_activity(db, user_id=user.id, action="payment.create",
                  entity="payment", entity_id=p.id, request=request)
     return p
