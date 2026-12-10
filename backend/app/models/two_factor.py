@@ -9,9 +9,11 @@ class TwoFactorSecret(Base):
     id = Column(Integer, primary_key=True)
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"),
                      unique=True, nullable=False)
-    # Encrypted Fernet tokens exceed the original plaintext secret length.
+    # Active secret remains usable until a pending rotation is confirmed.
     secret = Column(String(255), nullable=False)
+    pending_secret = Column(String(255), nullable=True)
     enabled = Column(Boolean, nullable=False, default=False)
     backup_codes = Column(Text)
+    pending_backup_codes = Column(Text, nullable=True)
     created_at = Column(DateTime, server_default=func.now(), nullable=False)
     confirmed_at = Column(DateTime(timezone=True))
