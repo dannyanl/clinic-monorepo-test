@@ -209,3 +209,31 @@ def test_cancelled_appointment_payment_cannot_be_manually_settled(client, admin_
         assert stored.status == "pending"
     finally:
         db.close()
+
+
+
+def test_payment_return_url_allows_only_configured_origins(monkeypatch):
+    from fastapi import HTTPException
+
+    from app.api.v1.endpoints.payments import _validated_return_url
+    from app.config.settings import settings
+
+    monkeypatch.setattr(settings, "PUBLIC_FRONTEND_URL", "https://clinic.example")
+    monkeypatch.setattr(settings, "BACKEND_CORS_ORIGINS", ["https://portal.example"])
+
+    assert _validated_return_url("/billing/success", "payments/success") == "https://clinic.example/billing/success"
+    assert _validated_return_url("https://portal.example/return", "payments/success") == "https://portal.example/return"
+
+    for unsafe in (
+        "https://attacker.example/phishing",
+        "//attacker.example/phishing",
+        "javascript:alert(1)",
+        "https://user:pass@clinic.example/return",
+        r"https://clinic.example\\@attacker.example/return",
+    ):
+        try:
+            _validated_return_url(unsafe, "payments/success")
+        except HTTPException as exc:
+            assert exc.status_code == 400
+        else:
+            raise AssertionError(f"Unsafe return URL was accepted: {unsafe}")
