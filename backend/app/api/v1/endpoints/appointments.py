@@ -371,33 +371,81 @@ def update_appointment(appt_id: int, payload: AppointmentUpdate,
     if not a:
         raise HTTPException(404, "Not found")
     assert_own_tenant(user, a.tenant_id, db)
-    if user.role == "patient":
-        p = db.query(Patient).filter(Patient.user_id == user.id).first()
-        if not p or p.id != a.patient_id:
-            raise HTTPException(403, "Forbidden")
 
     data = payload.model_dump(exclude_unset=True)
-    if "starts_at" in data and data["starts_at"]:
-        starts = data["starts_at"]
-        if not starts.tzinfo:
-            starts = starts.replace(tzinfo=timezone.utc)
-        appt_type = getattr(a, "appointment_type", AppointmentType.CONSULTATION)
-        minutes = _resolve_duration(a.doctor, starts.weekday(), appt_type)
-        ends = starts + timedelta(minutes=minutes)
-        # Match create_appointment/create_series lock ordering so a reschedule
-        # cannot race with a new booking for the same doctor.
-        locked_doctor = _lock_doctor_for_booking(db, a.doctor_id)
+    if not data:
+        raise HTTPException(400, "No appointment changes supplied")
+
+    if user.role == "patient":
+        patient = db.query(Patient).filter(Patient.user_id == user.id).first()
+        if not patient or patient.id != a.patient_id:
+            raise HTTPException(403, "Forbidden")
+        if set(data) != {"status"} or data.get("status") != AppointmentStatus.CANCELLED.value:
+            raise HTTPException(403, "Patients may only cancel their own appointments")
+
+    if user.role == "doctor":
+        if not a.doctor or a.doctor.user_id != user.id:
+            raise HTTPException(403, "Doctors may only modify their own appointments")
+
+    if "status" in data and data["status"] is not None:
+        try:
+            new_status = AppointmentStatus(data["status"])
+        except ValueError as exc:
+            raise HTTPException(400, "Invalid appointment status") from exc
+
+        current_status = AppointmentStatus(a.status)
+        allowed_transitions = {
+            AppointmentStatus.PENDING: {
+                AppointmentStatus.CONFIRMED, AppointmentStatus.CANCELLED,
+            },
+            AppointmentStatus.CONFIRMED: {
+                AppointmentStatus.CHECKED_IN, AppointmentStatus.COMPLETED,
+                AppointmentStatus.NO_SHOW, AppointmentStatus.CANCELLED,
+            },
+            AppointmentStatus.CHECKED_IN: {
+                AppointmentStatus.COMPLETED, AppointmentStatus.NO_SHOW,
+                AppointmentStatus.CANCELLED,
+            },
+            AppointmentStatus.CANCELLED: set(),
+            AppointmentStatus.COMPLETED: set(),
+            AppointmentStatus.NO_SHOW: set(),
+        }
+        if new_status != current_status and new_status not in allowed_transitions[current_status]:
+            raise HTTPException(409, "Invalid appointment status transition")
+        if user.role == "receptionist" and new_status not in {
+            AppointmentStatus.CONFIRMED, AppointmentStatus.CANCELLED,
+        }:
+            raise HTTPException(403, "Receptionists cannot complete or close appointments")
+        data["status"] = new_status.value
+
+    if "starts_at" in data or "appointment_type" in data:
+        locked_doctor = _lock_doctor_for_booking(db, a.doctor_id, load_details=True)
         if locked_doctor is None:
             raise HTTPException(409, "Appointment doctor is unavailable")
+        starts = data.get("starts_at", a.starts_at)
+        if starts.tzinfo is None:
+            starts = starts.replace(tzinfo=timezone.utc)
+        appt_type = data.get("appointment_type", a.appointment_type)
+        try:
+            appt_type = AppointmentType(appt_type)
+        except ValueError as exc:
+            raise HTTPException(400, "Invalid appointment type") from exc
+        minutes = _resolve_duration(locked_doctor, starts.weekday(), appt_type)
+        ends = starts + timedelta(minutes=minutes)
         if _has_overlap(db, a.doctor_id, starts, ends, exclude_id=a.id):
             raise HTTPException(409, "Slot already taken")
         a.starts_at, a.ends_at = starts, ends
+        a.appointment_type = appt_type.value
+        a.duration_minutes = minutes
 
-    for k in ("status", "reason", "notes"):
-        if k in data:
-            setattr(a, k, data[k])
+    for key in ("reason", "notes"):
+        if key in data:
+            setattr(a, key, data[key])
+    if "status" in data and data["status"] is not None:
+        a.status = data["status"]
 
-    db.commit(); db.refresh(a)
+    db.commit()
+    db.refresh(a)
 
     if data.get("status") == AppointmentStatus.CANCELLED.value:
         background.add_task(
