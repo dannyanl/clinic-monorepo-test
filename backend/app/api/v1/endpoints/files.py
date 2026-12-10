@@ -197,14 +197,15 @@ def list_patient_files(patient_id: int, request: Request, db: Session = Depends(
 
     if user.role == "doctor":
         doctor = _doctor_for_user(user, db)
-        _authorize_patient(user, patient, db, "read", record_id=-1)
+        require_permission("medical_records", "read", "doctor")(user, db)
+        if patient.tenant_id not in tenant_scope_ids(user, db):
+            raise HTTPException(403, "Access denied: wrong clinic")
         rows = (
             db.query(Attachment)
             .join(MedicalRecord, Attachment.record_id == MedicalRecord.id)
             .filter(
                 Attachment.patient_id == patient_id,
                 MedicalRecord.doctor_id == doctor.id,
-                MedicalRecord.patient_id == patient_id,
             )
             .order_by(Attachment.created_at.desc()).all()
         )
