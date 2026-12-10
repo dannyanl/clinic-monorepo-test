@@ -154,13 +154,13 @@ def test_reading_qr_setup_does_not_rotate_secret(client):
     try:
         user = _staff_user(db, "2fa-qr-readonly@clinic.app")
         row, _, _backup_codes = totp_service.setup(db, user)
-        original_secret = row.secret
+        original_secret = row.pending_secret
 
         fetched, uri = totp_service.get_setup(db, user)
 
         assert fetched.id == row.id
         assert uri
-        assert fetched.secret == original_secret
+        assert fetched.pending_secret == original_secret
     finally:
         db.close()
 
@@ -174,12 +174,14 @@ def test_setup_returns_plain_recovery_codes_but_persists_only_hashes(client):
         assert uri
         assert len(backup_codes) == 8
         assert len(set(backup_codes)) == 8
-        stored = json.loads(row.backup_codes)
-        assert len(stored) == 8
-        assert all(bcrypt.verify(code, hashed) for code, hashed in zip(backup_codes, stored))
-        assert all(code not in stored for code in backup_codes)
+        pending_stored = json.loads(row.pending_backup_codes)
+        assert len(pending_stored) == 8
+        assert all(bcrypt.verify(code, hashed) for code, hashed in zip(backup_codes, pending_stored))
+        assert all(code not in pending_stored for code in backup_codes)
 
         assert totp_service.confirm(db, user, _totp(db, row).now())
+        stored = json.loads(row.backup_codes)
+        assert len(stored) == 8
         assert totp_service.verify_code(db, user, backup_codes[0]) is True
         db.refresh(row)
         assert len(json.loads(row.backup_codes)) == 7
