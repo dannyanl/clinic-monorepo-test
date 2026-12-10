@@ -38,6 +38,7 @@ def _to_out(d: Doctor) -> DoctorOut:
     return DoctorOut(
         id=d.id, user_id=d.user_id, license_number=d.license_number,
         bio=d.bio, consultation_fee=d.consultation_fee,
+        accepts_telemedicine=d.accepts_telemedicine,
         full_name=d.user.full_name, email=d.user.email, phone=d.user.phone,
         specialty=d.specialty,
     )
@@ -51,6 +52,7 @@ def _to_directory_out(d: Doctor, *, include_private: bool = False) -> DoctorDire
         full_name=d.user.full_name,
         bio=d.bio,
         consultation_fee=d.consultation_fee,
+        accepts_telemedicine=d.accepts_telemedicine,
         specialty=d.specialty,
         email=d.user.email if include_private else None,
         phone=d.user.phone if include_private else None,
@@ -121,6 +123,7 @@ def create_doctor(payload: DoctorCreate, db: Session = Depends(get_db),
         user_id=user.id, specialty_id=payload.specialty_id,
         license_number=payload.license_number, bio=payload.bio,
         consultation_fee=payload.consultation_fee,
+        accepts_telemedicine=payload.accepts_telemedicine,
         tenant_id=me.tenant_id,
     )
     db.add(doc); db.commit(); db.refresh(doc)
