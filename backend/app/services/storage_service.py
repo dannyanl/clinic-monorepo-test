@@ -13,19 +13,28 @@ def _ensure_dir(path: Path) -> None:
 
 
 def save_upload(file: UploadFile, *, subdir: str = "general") -> tuple[str, int]:
-    base = Path(settings.UPLOAD_DIR) / subdir
+    # Never allow caller-controlled path components in the storage directory.
+    safe_subdir = Path(subdir)
+    if safe_subdir.is_absolute() or ".." in safe_subdir.parts:
+        raise ValueError("Invalid storage subdirectory")
+    base = Path(settings.UPLOAD_DIR).resolve() / safe_subdir
     _ensure_dir(base)
     ext = os.path.splitext(file.filename or "")[1].lower()
-    name = f"{uuid4().hex}{ext}"
-    target = base / name
-    with target.open("wb") as out:
+    if len(ext) > 10 or not ext[1:].isalnum():
+        ext = ""
+    target = base / f"{uuid4().hex}{ext}"
+    with target.open("xb") as out:
         shutil.copyfileobj(file.file, out)
-    size = target.stat().st_size
-    return str(target), size
+    return str(target), target.stat().st_size
 
 
-def open_for_download(storage_path: str):
-    p = Path(storage_path)
-    if not p.exists():
+def open_for_download(storage_path: str) -> Path:
+    root = Path(settings.UPLOAD_DIR).resolve()
+    candidate = Path(storage_path).resolve()
+    try:
+        candidate.relative_to(root)
+    except ValueError as exc:
+        raise PermissionError("Storage path escapes upload directory") from exc
+    if not candidate.is_file():
         raise FileNotFoundError(storage_path)
-    return p
+    return candidate
