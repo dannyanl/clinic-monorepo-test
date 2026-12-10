@@ -44,6 +44,7 @@ class Settings(BaseSettings):
     STRIPE_SECRET_KEY: str | None = None
     STRIPE_WEBHOOK_SECRET: str | None = None
     MERCADOPAGO_ACCESS_TOKEN: str | None = None
+    MERCADOPAGO_WEBHOOK_SECRET: str | None = None
     PAYPAL_CLIENT_ID: str | None = None
     PAYPAL_CLIENT_SECRET: str | None = None
     PAYPAL_WEBHOOK_ID: str | None = None
