@@ -9,6 +9,7 @@ class DoctorBase(BaseModel):
     license_number: str
     bio: str | None = None
     consultation_fee: Decimal = Decimal("0")
+    accepts_telemedicine: bool = False
 
 
 class DoctorCreate(DoctorBase):
@@ -22,6 +23,7 @@ class DoctorUpdate(BaseModel):
     specialty_id: int | None = None
     bio: str | None = None
     consultation_fee: Decimal | None = None
+    accepts_telemedicine: bool | None = None
     full_name: str | None = None
     phone: str | None = None
     is_active: bool | None = None
@@ -34,6 +36,7 @@ class DoctorOut(BaseModel):
     license_number: str
     bio: str | None = None
     consultation_fee: Decimal
+    accepts_telemedicine: bool
     full_name: str
     email: EmailStr
     phone: str | None = None
@@ -48,6 +51,7 @@ class DoctorDirectoryOut(BaseModel):
     full_name: str
     bio: str | None = None
     consultation_fee: Decimal
+    accepts_telemedicine: bool
     specialty: SpecialtyOut
     # Private contact and professional identifiers are present only for clinic admins
     # (and the doctor's own profile endpoint).
