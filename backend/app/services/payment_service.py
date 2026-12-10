@@ -96,6 +96,7 @@ def create_payment(db: Session, *, appointment_id: int, amount: Decimal,
                     "intent": "CAPTURE",
                     "purchase_units": [{
                         "reference_id": str(p.id),
+                        "custom_id": str(p.id),
                         "amount": {"currency_code": resolved_currency, "value": str(amount)},
                         "description": f"Appointment #{appointment_id}",
                     }],
