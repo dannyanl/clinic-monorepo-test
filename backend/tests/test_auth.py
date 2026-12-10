@@ -11,6 +11,33 @@ def test_long_password_hash_and_verify():
     assert verify_password(password, hashed)
 
 
+def test_long_passwords_with_same_first_72_bytes_do_not_collide():
+    first = "a" * 72 + "first-suffix"
+    second = "a" * 72 + "second-suffix"
+    hashed = hash_password(first)
+
+    assert verify_password(first, hashed)
+    assert not verify_password(second, hashed)
+
+
+def test_long_unicode_password_is_verified_without_utf8_truncation():
+    password = "á" * 40  # 80 UTF-8 bytes, not 40.
+    hashed = hash_password(password)
+
+    assert verify_password(password, hashed)
+    assert not verify_password(password[:-1] + "b", hashed)
+
+
+def test_legacy_bcrypt_hash_remains_compatible_without_truncation():
+    from app.core.security import pwd_context
+
+    legacy_password = "legacy-password-123"
+    legacy_hash = pwd_context.hash(legacy_password)
+
+    assert verify_password(legacy_password, legacy_hash)
+    assert not verify_password(legacy_password + "x" * 80, legacy_hash)
+
+
 def test_register_and_login(client):
     r = client.post("/api/v1/auth/register", json={
         "email": "newuser@clinic.app",
