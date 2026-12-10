@@ -37,3 +37,9 @@ export const suspendTenant = (id: number): Promise<Tenant> =>
 
 export const activateTenant = (id: number): Promise<Tenant> =>
   api.post<Tenant>(`/superadmin/tenants/${id}/activate`).then((r) => r.data);
+
+export const requestTenantDeletion = (id: number, reason?: string): Promise<void> =>
+  api.delete(`/superadmin/tenants/${id}`, { params: reason ? { reason } : undefined }).then(() => undefined);
+
+export const restoreTenant = (id: number): Promise<Tenant> =>
+  api.post<Tenant>(`/superadmin/tenants/${id}/restore`).then((r) => r.data);
