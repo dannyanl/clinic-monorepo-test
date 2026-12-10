@@ -38,3 +38,19 @@ class DoctorOut(BaseModel):
     email: EmailStr
     phone: str | None = None
     specialty: SpecialtyOut
+
+
+class DoctorDirectoryOut(BaseModel):
+    """Minimum information needed to discover a doctor without exposing contact or license data."""
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    user_id: int
+    full_name: str
+    bio: str | None = None
+    consultation_fee: Decimal
+    specialty: SpecialtyOut
+    # Private contact and professional identifiers are present only for clinic admins
+    # (and the doctor's own profile endpoint).
+    email: EmailStr | None = None
+    phone: str | None = None
+    license_number: str | None = None
