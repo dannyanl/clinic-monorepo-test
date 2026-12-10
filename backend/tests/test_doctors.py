@@ -161,3 +161,50 @@ class TestDoctorSchedules:
         assert r.status_code == 200
         assert len(r.json()) == 1
         assert r.json()[0]["weekday"] == 2
+
+
+class TestDoctorDirectoryPrivacy:
+    def test_admin_can_manage_doctor_contact_and_license_fields(self, client, admin_token):
+        created = _create_doctor(client, admin_token, email=f"private-{uuid.uuid4().hex[:8]}@test.com")
+        assert created.status_code == 201, created.text
+        doctor = created.json()
+
+        response = client.get("/api/v1/doctors/", headers=_auth_header(admin_token))
+        assert response.status_code == 200
+        listed = next(item for item in response.json() if item["id"] == doctor["id"])
+        assert listed["email"] == doctor["email"]
+        assert listed["license_number"] == doctor["license_number"]
+
+    def test_patient_directory_and_profile_hide_private_fields(self, client, admin_token):
+        created = _create_doctor(client, admin_token, email=f"directory-{uuid.uuid4().hex[:8]}@test.com")
+        assert created.status_code == 201, created.text
+        doctor = created.json()
+
+        patient_email = f"patient-{uuid.uuid4().hex[:8]}@test.com"
+        patient = client.post("/api/v1/patients/", json={
+            "email": patient_email,
+            "full_name": "Directory Privacy Patient",
+            "password": "SecurePass123!",
+        }, headers=_auth_header(admin_token))
+        assert patient.status_code == 201, patient.text
+        login = client.post("/api/v1/auth/login", json={
+            "email": patient_email,
+            "password": "SecurePass123!",
+        })
+        assert login.status_code == 200, login.text
+        patient_headers = _auth_header(login.json()["access_token"])
+
+        listing = client.get("/api/v1/doctors/", headers=patient_headers)
+        assert listing.status_code == 200, listing.text
+        listed = next(item for item in listing.json() if item["id"] == doctor["id"])
+        assert listed["full_name"] == doctor["full_name"]
+        assert listed["specialty"]["id"] == doctor["specialty"]["id"]
+        assert listed["email"] is None
+        assert listed["phone"] is None
+        assert listed["license_number"] is None
+
+        profile = client.get(f"/api/v1/doctors/{doctor['id']}", headers=patient_headers)
+        assert profile.status_code == 200, profile.text
+        assert profile.json()["email"] is None
+        assert profile.json()["phone"] is None
+        assert profile.json()["license_number"] is None
