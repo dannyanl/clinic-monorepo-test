@@ -173,9 +173,9 @@ def test_mercadopago_signature_is_bound_to_request_id_and_data_id(monkeypatch):
 
 
 def test_webhook_event_is_persisted_and_duplicate_is_ignored():
+    from app.api.v1.endpoints.webhooks import _claim_event
     from app.database.database import SessionLocal
     from app.models import PaymentProvider, WebhookEvent
-    from app.api.v1.endpoints.webhooks import _claim_event
 
     db = SessionLocal()
     try:
