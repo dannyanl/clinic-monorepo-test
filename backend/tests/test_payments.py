@@ -64,6 +64,10 @@ def test_payment_amount_and_currency_are_derived_from_doctor(client, admin_token
     assert Decimal(response.json()["amount"]) == Decimal("125.00")
     assert response.json()["currency"] == "USD"
 
+    history = client.get("/api/v1/payments", headers=_auth(admin_token))
+    assert history.status_code == 200, history.text
+    assert any(item["id"] == response.json()["id"] for item in history.json())
+
 
 def test_payment_rejected_when_doctor_fee_is_not_configured(client, admin_token):
     appointment_id = _appointment(client, admin_token, "0")
