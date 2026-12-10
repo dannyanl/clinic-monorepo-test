@@ -18,7 +18,7 @@ const APPT_TYPES: { value: AppointmentType; label: string; icon: string; desc: s
   { value: "follow_up", label: "Control", icon: "📋", desc: "Seguimiento post-tratamiento", color: "border-emerald-300 bg-emerald-50 text-emerald-800" },
   { value: "emergency", label: "Urgencia", icon: "🚨", desc: "Atención urgente no programada", color: "border-amber-300 bg-amber-50 text-amber-800" },
   { value: "telemedicine", label: "Telemedicina", icon: "📹", desc: "Consulta por videollamada", color: "border-sky-300 bg-sky-50 text-sky-800" },
-  { value: "study", label: "Estudio", icon: "🔬", desc: "Análisis, eco, radiografía, etc.", color: "border-slate-300 bg-slate-50 text-slate-800" },
+  { value: "lab", label: "Estudio", icon: "🔬", desc: "Análisis, eco, radiografía, etc.", color: "border-slate-300 bg-slate-50 text-slate-800" },
 ];
 
 export default function AppointmentBooking() {
