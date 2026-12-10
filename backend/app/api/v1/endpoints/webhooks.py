@@ -104,9 +104,19 @@ def _transition(payment: Payment, target: PaymentStatus) -> bool:
         return False
     allowed = {
         PaymentStatus.PENDING: {PaymentStatus.PAID, PaymentStatus.FAILED},
-        PaymentStatus.PAID: {PaymentStatus.REFUNDED},
+        PaymentStatus.PAID: {
+            PaymentStatus.PARTIALLY_REFUNDED, PaymentStatus.REFUNDED, PaymentStatus.DISPUTED,
+        },
+        PaymentStatus.PARTIALLY_REFUNDED: {
+            PaymentStatus.REFUNDED, PaymentStatus.DISPUTED,
+        },
+        PaymentStatus.DISPUTED: {
+            PaymentStatus.PAID, PaymentStatus.PARTIALLY_REFUNDED,
+            PaymentStatus.REFUNDED, PaymentStatus.CHARGEBACK,
+        },
         PaymentStatus.FAILED: set(),
         PaymentStatus.REFUNDED: set(),
+        PaymentStatus.CHARGEBACK: set(),
     }
     if target not in allowed[current]:
         return False
@@ -173,9 +183,48 @@ async def stripe_webhook(
                     currency = str(obj.get("currency") or "").upper()
                     if amount != Decimal(str(payment.amount)) or currency != payment.currency.upper():
                         raise HTTPException(400, "Stripe payment does not match expected amount")
+                    transaction_ref = obj.get("payment_intent")
+                    if isinstance(transaction_ref, dict):
+                        transaction_ref = transaction_ref.get("id")
+                    if transaction_ref:
+                        payment.provider_transaction_ref = str(transaction_ref)
                     _transition(payment, PaymentStatus.PAID)
             elif event_type in ("checkout.session.async_payment_failed", "checkout.session.expired"):
                 _transition(payment, PaymentStatus.FAILED)
+
+    elif event_type == "charge.refunded":
+        transaction_ref = obj.get("payment_intent")
+        payment = db.query(Payment).filter(
+            Payment.provider == PaymentProvider.STRIPE.value,
+            Payment.provider_transaction_ref == str(transaction_ref or ""),
+        ).with_for_update().first()
+        if payment:
+            original = _decimal(obj.get("amount"), "Invalid Stripe charge amount")
+            refunded = _decimal(obj.get("amount_refunded"), "Invalid Stripe refund amount")
+            currency = str(obj.get("currency") or "").upper()
+            expected_minor = Decimal(str(payment.amount)) * Decimal("100")
+            if original != expected_minor or refunded > original or currency != payment.currency.upper():
+                raise HTTPException(400, "Stripe refund does not match expected payment")
+            target = PaymentStatus.REFUNDED if refunded == original else PaymentStatus.PARTIALLY_REFUNDED
+            _transition(payment, target)
+
+    elif event_type in ("charge.dispute.created", "charge.dispute.closed"):
+        transaction_ref = obj.get("payment_intent")
+        payment = db.query(Payment).filter(
+            Payment.provider == PaymentProvider.STRIPE.value,
+            Payment.provider_transaction_ref == str(transaction_ref or ""),
+        ).with_for_update().first()
+        if payment:
+            amount = _decimal(obj.get("amount"), "Invalid Stripe dispute amount")
+            currency = str(obj.get("currency") or "").upper()
+            if amount > Decimal(str(payment.amount)) * Decimal("100") or currency != payment.currency.upper():
+                raise HTTPException(400, "Stripe dispute does not match expected payment")
+            if event_type == "charge.dispute.created":
+                _transition(payment, PaymentStatus.DISPUTED)
+            elif obj.get("status") == "won":
+                _transition(payment, PaymentStatus.PAID)
+            elif obj.get("status") == "lost":
+                _transition(payment, PaymentStatus.CHARGEBACK)
     db.commit()
     return {"received": True}
 
