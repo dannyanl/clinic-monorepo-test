@@ -69,6 +69,8 @@ def qr(user: User = Depends(get_current_active_user), db: Session = Depends(get_
 @router.post("/confirm")
 def confirm(payload: CodePayload, user: User = Depends(get_current_active_user),
             db: Session = Depends(get_db)):
+    if user.role == "patient":
+        raise HTTPException(403, "2FA is for staff only")
     if not totp_service.confirm(db, user, payload.code):
         raise HTTPException(400, "Invalid code")
     return {"detail": "2FA enabled"}
@@ -77,6 +79,8 @@ def confirm(payload: CodePayload, user: User = Depends(get_current_active_user),
 @router.post("/disable")
 def disable(payload: CodePayload, user: User = Depends(get_current_active_user),
             db: Session = Depends(get_db)):
+    if user.role == "patient":
+        raise HTTPException(403, "2FA is for staff only")
     if not totp_service.verify_code(db, user, payload.code):
         raise HTTPException(400, "Invalid code")
     totp_service.disable(db, user)
