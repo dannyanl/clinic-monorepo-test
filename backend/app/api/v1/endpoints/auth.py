@@ -401,6 +401,42 @@ def logout(payload: RefreshRequest, db: Session = Depends(get_db)):
         rt.revoked = True; db.commit()
 
 
+class PasswordChangeRequest(BaseModel):
+    current_password: str
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+@router.post("/password/change", status_code=200)
+def password_change(
+    payload: PasswordChangeRequest,
+    request: Request,
+    user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    locked_user = db.query(User).filter(User.id == user.id).with_for_update().first()
+    if not locked_user:
+        raise HTTPException(404, "User not found")
+    if not verify_password(payload.current_password, locked_user.hashed_password):
+        raise HTTPException(400, "Current password is incorrect")
+    if verify_password(payload.new_password, locked_user.hashed_password):
+        raise HTTPException(400, "New password must differ from current password")
+
+    locked_user.hashed_password = hash_password(payload.new_password)
+    locked_user.failed_login_attempts = 0
+    locked_user.locked_until = None
+    locked_user.token_version = (locked_user.token_version or 0) + 1
+    db.query(RefreshToken).filter(
+        RefreshToken.user_id == locked_user.id,
+        RefreshToken.revoked.is_(False),
+    ).update({"revoked": True}, synchronize_session=False)
+    db.commit()
+    log_activity(
+        db, user_id=locked_user.id, action="user.password_changed",
+        entity="user", entity_id=locked_user.id, request=request,
+    )
+    return {"detail": "Password updated; sign in again"}
+
+
 @router.post("/password/forgot", status_code=202)
 @limiter.limit("5/hour")
 def password_forgot(request: Request, payload: PasswordResetRequest,
