@@ -202,6 +202,17 @@ def test_payment_state_machine_rejects_regression():
     assert not _transition(payment, PaymentStatus.PAID)
     assert payment.status == PaymentStatus.REFUNDED.value
 
+    paid = Payment(status=PaymentStatus.PAID.value)
+    assert _transition(paid, PaymentStatus.DISPUTED)
+    assert paid.status == PaymentStatus.DISPUTED.value
+    assert _transition(paid, PaymentStatus.CHARGEBACK)
+    assert paid.status == PaymentStatus.CHARGEBACK.value
+    assert not _transition(paid, PaymentStatus.PAID)
+
+    partial = Payment(status=PaymentStatus.PAID.value)
+    assert _transition(partial, PaymentStatus.PARTIALLY_REFUNDED)
+    assert _transition(partial, PaymentStatus.REFUNDED)
+
     failed = Payment(status=PaymentStatus.FAILED.value)
     assert not _transition(failed, PaymentStatus.PAID)
     assert failed.status == PaymentStatus.FAILED.value
