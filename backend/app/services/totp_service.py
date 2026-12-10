@@ -9,23 +9,51 @@ from app.config.settings import settings
 from app.models import TwoFactorSecret, User
 
 
-def setup(db: Session, user: User) -> tuple[TwoFactorSecret, str]:
+def get_setup(db: Session, user: User) -> tuple[TwoFactorSecret | None, str | None]:
+    """Read an existing pending setup without rotating its secret."""
+    row = db.query(TwoFactorSecret).filter(TwoFactorSecret.user_id == user.id).first()
+    if not row:
+        return None, None
+    uri = pyotp.TOTP(row.secret).provisioning_uri(
+        name=user.email, issuer_name=settings.TWO_FA_ISSUER
+    )
+    return row, uri
+
+
+def verify_totp_code(db: Session, user: User, code: str) -> bool:
+    row = db.query(TwoFactorSecret).filter(
+        TwoFactorSecret.user_id == user.id,
+        TwoFactorSecret.enabled.is_(True),
+    ).first()
+    return bool(row and pyotp.TOTP(row.secret).verify(code, valid_window=1))
+
+
+def setup(db: Session, user: User, current_code: str | None = None) -> tuple[TwoFactorSecret, str]:
+    row = db.query(TwoFactorSecret).filter(TwoFactorSecret.user_id == user.id).first()
+    if row and row.enabled:
+        if not current_code or not verify_totp_code(db, user, current_code):
+            raise ValueError("Current authenticator code is required to rotate 2FA")
+
     secret = pyotp.random_base32()
     backup = [secrets.token_hex(4) for _ in range(8)]
     hashed = [bcrypt.hash(c) for c in backup]
-    row = db.query(TwoFactorSecret).filter(TwoFactorSecret.user_id == user.id).first()
     if row:
         row.secret = secret
         row.enabled = False
         row.backup_codes = json.dumps(hashed)
+        row.confirmed_at = None
     else:
-        row = TwoFactorSecret(user_id=user.id, secret=secret, enabled=False,
-                              backup_codes=json.dumps(hashed))
+        row = TwoFactorSecret(
+            user_id=user.id, secret=secret, enabled=False,
+            backup_codes=json.dumps(hashed)
+        )
         db.add(row)
-    db.commit(); db.refresh(row)
-    uri = pyotp.TOTP(secret).provisioning_uri(name=user.email,
-                                              issuer_name=settings.TWO_FA_ISSUER)
-    return row, uri  # also returns provisioning URI; backup codes returned separately
+    db.commit()
+    db.refresh(row)
+    uri = pyotp.TOTP(secret).provisioning_uri(
+        name=user.email, issuer_name=settings.TWO_FA_ISSUER
+    )
+    return row, uri
 
 
 def confirm(db: Session, user: User, code: str) -> bool:
@@ -41,13 +69,14 @@ def confirm(db: Session, user: User, code: str) -> bool:
 
 
 def verify_code(db: Session, user: User, code: str) -> bool:
-    row = db.query(TwoFactorSecret).filter(TwoFactorSecret.user_id == user.id,
-                                           TwoFactorSecret.enabled.is_(True)).first()
+    row = db.query(TwoFactorSecret).filter(
+        TwoFactorSecret.user_id == user.id,
+        TwoFactorSecret.enabled.is_(True)
+    ).first()
     if not row:
-        return True  # 2FA not active
+        return True
     if pyotp.TOTP(row.secret).verify(code, valid_window=1):
         return True
-    # try backup codes
     try:
         codes = json.loads(row.backup_codes or "[]")
     except Exception:
