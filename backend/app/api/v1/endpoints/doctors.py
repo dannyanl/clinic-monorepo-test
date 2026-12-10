@@ -1,3 +1,5 @@
+from datetime import datetime, time, timedelta, timezone
+
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session, joinedload
 
@@ -10,7 +12,7 @@ from app.core.tenant_guard import (
     tenant_scope_ids,
 )
 from app.database.database import get_db
-from app.models import Absence, Doctor, Schedule, Specialty, User
+from app.models import Absence, Appointment, AppointmentStatus, Doctor, Schedule, Specialty, User
 from app.schemas import (
     AbsenceCreate,
     AbsenceOut,
@@ -23,6 +25,13 @@ from app.schemas import (
 )
 
 router = APIRouter()
+
+
+def _assert_doctor_access(user: User, doctor: Doctor, db: Session) -> None:
+    block_superadmin_phi(user)
+    assert_own_tenant(user, doctor.tenant_id, db)
+    if user.role == Role.DOCTOR and doctor.user_id != user.id:
+        raise HTTPException(403, "Doctors may only manage their own profile")
 
 
 def _to_out(d: Doctor) -> DoctorOut:
@@ -126,10 +135,7 @@ def update_doctor(doctor_id: int, payload: DoctorUpdate, db: Session = Depends(g
     d = db.get(Doctor, doctor_id)
     if not d:
         raise HTTPException(404, "Not found")
-    if me.role == Role.DOCTOR and d.user_id != me.id:
-        raise HTTPException(403, "Forbidden")
-    if me.role == Role.ADMIN:
-        assert_own_tenant(me, d.tenant_id, db)
+    _assert_doctor_access(me, d, db)
     data = payload.model_dump(exclude_unset=True)
     for k in ("full_name", "phone"):
         if k in data:
@@ -175,10 +181,7 @@ def add_schedule(doctor_id: int, payload: ScheduleCreate, db: Session = Depends(
     doc = db.get(Doctor, doctor_id)
     if not doc:
         raise HTTPException(404, "Doctor not found")
-    if me.role == Role.DOCTOR and doc.user_id != me.id:
-        raise HTTPException(403, "Forbidden")
-    if me.role == Role.ADMIN:
-        assert_own_tenant(me, doc.tenant_id, db)
+    _assert_doctor_access(me, doc, db)
     s = Schedule(doctor_id=doctor_id, **payload.model_dump())
     db.add(s); db.commit(); db.refresh(s)
     return s
@@ -194,10 +197,7 @@ def replace_schedules(doctor_id: int, payload: list[ScheduleCreate],
     doc = db.get(Doctor, doctor_id)
     if not doc:
         raise HTTPException(404, "Doctor not found")
-    if me.role == Role.DOCTOR and doc.user_id != me.id:
-        raise HTTPException(403, "Forbidden")
-    if me.role == Role.ADMIN:
-        assert_own_tenant(me, doc.tenant_id, db)
+    _assert_doctor_access(me, doc, db)
     db.query(Schedule).filter(Schedule.doctor_id == doctor_id).delete()
     new_schedules = []
     for s in payload:
@@ -218,10 +218,7 @@ def delete_schedule(doctor_id: int, schedule_id: int, db: Session = Depends(get_
     doc = db.get(Doctor, doctor_id)
     if not doc:
         raise HTTPException(404, "Doctor not found")
-    if me.role == Role.DOCTOR and doc.user_id != me.id:
-        raise HTTPException(403, "Forbidden")
-    if me.role == Role.ADMIN:
-        assert_own_tenant(me, doc.tenant_id, db)
+    _assert_doctor_access(me, doc, db)
     s = db.query(Schedule).filter_by(id=schedule_id, doctor_id=doctor_id).first()
     if not s:
         raise HTTPException(404, "Not found")
@@ -249,10 +246,24 @@ def add_absence(doctor_id: int, payload: AbsenceCreate, db: Session = Depends(ge
     doc = db.get(Doctor, doctor_id)
     if not doc:
         raise HTTPException(404, "Doctor not found")
-    if me.role == Role.DOCTOR and doc.user_id != me.id:
-        raise HTTPException(403, "Forbidden")
-    if me.role == Role.ADMIN:
-        assert_own_tenant(me, doc.tenant_id, db)
+    _assert_doctor_access(me, doc, db)
+    if payload.end_date < payload.start_date:
+        raise HTTPException(400, "Absence end_date must be on or after start_date")
+    range_start = datetime.combine(payload.start_date, time.min, tzinfo=timezone.utc)
+    range_end = datetime.combine(payload.end_date + timedelta(days=1), time.min, tzinfo=timezone.utc)
+    booked = db.query(Appointment.id).filter(
+        Appointment.doctor_id == doctor_id,
+        Appointment.starts_at < range_end,
+        Appointment.ends_at > range_start,
+        Appointment.status.in_([
+            AppointmentStatus.PENDING.value,
+            AppointmentStatus.CONFIRMED.value,
+            AppointmentStatus.CHECKED_IN.value,
+        ]),
+        Appointment.deleted_at.is_(None),
+    ).first()
+    if booked:
+        raise HTTPException(409, "Cannot register absence while active appointments exist in that date range")
     a = Absence(doctor_id=doctor_id, **payload.model_dump())
     db.add(a); db.commit(); db.refresh(a)
     return a
