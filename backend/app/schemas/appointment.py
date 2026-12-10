@@ -20,6 +20,7 @@ class AppointmentUpdate(BaseModel):
     reason: str | None = None
     notes: str | None = None
     appointment_type: str | None = None
+    is_telemedicine: bool | None = None
 
 
 class AppointmentOut(BaseModel):
