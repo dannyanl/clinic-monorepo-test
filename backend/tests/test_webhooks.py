@@ -1,3 +1,5 @@
+import hashlib
+import hmac
 from unittest.mock import AsyncMock
 
 import pytest
@@ -7,28 +9,42 @@ from starlette.requests import Request
 from app.api.v1.endpoints import webhooks
 
 
-def _request(headers: dict[str, str]) -> Request:
+def _request(headers: dict[str, str], query: str = "") -> Request:
     raw_headers = [(key.lower().encode(), value.encode()) for key, value in headers.items()]
     return Request({
         "type": "http",
         "method": "POST",
-        "path": "/api/v1/webhooks/paypal",
+        "path": "/api/v1/webhooks/mercadopago",
         "headers": raw_headers,
-        "query_string": b"",
+        "query_string": query.encode(),
         "server": ("testserver", 80),
         "client": ("127.0.0.1", 12345),
         "scheme": "http",
     })
 
 
-def _valid_headers() -> dict[str, str]:
+def _valid_headers(secret: str = "test-secret") -> dict[str, str]:
+    data_id = "123456"
+    request_id = "request-abc"
+    timestamp = "1700000000"
+    manifest = f"id:{data_id};request-id:{request_id};ts:{timestamp};"
+    signature = hmac.new(secret.encode(), manifest.encode(), hashlib.sha256).hexdigest()
     return {
-        "PayPal-Transmission-Id": "transmission-id",
-        "PayPal-Transmission-Time": "2026-12-09T12:00:00Z",
-        "PayPal-Transmission-Sig": "signature",
-        "PayPal-Cert-Url": "https://api.paypal.com/cert",
-        "PayPal-Auth-Algo": "SHA256withRSA",
+        "x-signature": f"ts={timestamp},v1={signature}",
+        "x-request-id": request_id,
     }
+
+
+@pytest.mark.asyncio
+async def test_paypal_signature_rejected_when_headers_missing(monkeypatch):
+    monkeypatch.setattr(webhooks.settings, "PAYPAL_CLIENT_ID", "client")
+    monkeypatch.setattr(webhooks.settings, "PAYPAL_CLIENT_SECRET", "secret")
+    monkeypatch.setattr(webhooks.settings, "PAYPAL_WEBHOOK_ID", "webhook-id")
+
+    with pytest.raises(HTTPException) as exc:
+        await webhooks._verify_paypal_signature(_request({}), {"event_type": "TEST"})
+
+    assert exc.value.status_code == 400
 
 
 class _Response:
@@ -60,18 +76,6 @@ class _FakeAsyncClient:
 
 
 @pytest.mark.asyncio
-async def test_paypal_signature_rejected_when_headers_missing(monkeypatch):
-    monkeypatch.setattr(webhooks.settings, "PAYPAL_CLIENT_ID", "client")
-    monkeypatch.setattr(webhooks.settings, "PAYPAL_CLIENT_SECRET", "secret")
-    monkeypatch.setattr(webhooks.settings, "PAYPAL_WEBHOOK_ID", "webhook-id")
-
-    with pytest.raises(HTTPException) as exc:
-        await webhooks._verify_paypal_signature(_request({}), {"event_type": "TEST"})
-
-    assert exc.value.status_code == 400
-
-
-@pytest.mark.asyncio
 async def test_paypal_signature_accepted_only_after_provider_verification(monkeypatch):
     monkeypatch.setattr(webhooks.settings, "PAYPAL_CLIENT_ID", "client")
     monkeypatch.setattr(webhooks.settings, "PAYPAL_CLIENT_SECRET", "secret")
@@ -80,7 +84,13 @@ async def test_paypal_signature_accepted_only_after_provider_verification(monkey
     monkeypatch.setattr(webhooks.httpx, "AsyncClient", lambda **kwargs: fake_client)
 
     await webhooks._verify_paypal_signature(
-        _request(_valid_headers()),
+        _request({
+            "PayPal-Transmission-Id": "transmission-id",
+            "PayPal-Transmission-Time": "2026-12-09T12:00:00Z",
+            "PayPal-Transmission-Sig": "signature",
+            "PayPal-Cert-Url": "https://api.paypal.com/cert",
+            "PayPal-Auth-Algo": "SHA256withRSA",
+        }),
         {"event_type": "PAYMENT.CAPTURE.COMPLETED"},
     )
 
@@ -100,8 +110,62 @@ async def test_paypal_signature_rejected_when_provider_says_failure(monkeypatch)
 
     with pytest.raises(HTTPException) as exc:
         await webhooks._verify_paypal_signature(
-            _request(_valid_headers()),
+            _request({
+                "PayPal-Transmission-Id": "transmission-id",
+                "PayPal-Transmission-Time": "2026-12-09T12:00:00Z",
+                "PayPal-Transmission-Sig": "signature",
+                "PayPal-Cert-Url": "https://api.paypal.com/cert",
+                "PayPal-Auth-Algo": "SHA256withRSA",
+            }),
             {"event_type": "PAYMENT.CAPTURE.COMPLETED"},
         )
 
     assert exc.value.status_code == 400
+
+
+def test_mercadopago_signature_accepts_valid_hmac(monkeypatch):
+    monkeypatch.setattr(webhooks.settings, "MERCADOPAGO_WEBHOOK_SECRET", "test-secret")
+    request = _request(_valid_headers(), "data.id=123456")
+
+    webhooks._verify_mercadopago_signature(request, "123456")
+
+
+def test_mercadopago_signature_rejects_missing_headers(monkeypatch):
+    monkeypatch.setattr(webhooks.settings, "MERCADOPAGO_WEBHOOK_SECRET", "test-secret")
+
+    with pytest.raises(HTTPException) as exc:
+        webhooks._verify_mercadopago_signature(_request({}), "123456")
+
+    assert exc.value.status_code == 401
+
+
+def test_mercadopago_signature_rejects_tampered_signature(monkeypatch):
+    monkeypatch.setattr(webhooks.settings, "MERCADOPAGO_WEBHOOK_SECRET", "test-secret")
+    headers = _valid_headers()
+    headers["x-signature"] = "ts=1700000000,v1=" + ("0" * 64)
+
+    with pytest.raises(HTTPException) as exc:
+        webhooks._verify_mercadopago_signature(_request(headers), "123456")
+
+    assert exc.value.status_code == 401
+
+
+def test_mercadopago_signature_rejects_missing_secret(monkeypatch):
+    monkeypatch.setattr(webhooks.settings, "MERCADOPAGO_WEBHOOK_SECRET", None)
+
+    with pytest.raises(HTTPException) as exc:
+        webhooks._verify_mercadopago_signature(_request(_valid_headers()), "123456")
+
+    assert exc.value.status_code == 503
+
+
+def test_mercadopago_signature_is_bound_to_request_id_and_data_id(monkeypatch):
+    monkeypatch.setattr(webhooks.settings, "MERCADOPAGO_WEBHOOK_SECRET", "test-secret")
+
+    with pytest.raises(HTTPException) as exc:
+        webhooks._verify_mercadopago_signature(
+            _request(_valid_headers(), "data.id=654321"),
+            "654321",
+        )
+
+    assert exc.value.status_code == 401
