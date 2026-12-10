@@ -557,11 +557,18 @@ def check_in(appt_id: int, request: Request,
         joinedload(Appointment.doctor).joinedload(Doctor.user),
         joinedload(Appointment.patient).joinedload(Patient.user),
     ])
-    if not a:
+    if not a or a.deleted_at is not None:
         raise HTTPException(404, "Not found")
     assert_own_tenant(user, a.tenant_id, db)
+    if user.role == "doctor" and (not a.doctor or a.doctor.user_id != user.id):
+        raise HTTPException(403, "Doctors may only check in their own appointments")
+    if a.status == AppointmentStatus.CHECKED_IN.value:
+        return _serialize(a)
+    if a.status != AppointmentStatus.CONFIRMED.value:
+        raise HTTPException(409, "Only confirmed appointments can be checked in")
     a.status = AppointmentStatus.CHECKED_IN.value
-    db.commit(); db.refresh(a)
+    db.commit()
+    db.refresh(a)
     log_activity(db, user_id=user.id, action="appointment.check_in",
                  entity="appointment", entity_id=a.id, request=request)
     return _serialize(a)
@@ -570,21 +577,42 @@ def check_in(appt_id: int, request: Request,
 @router.delete("/{appt_id}", status_code=204,
             dependencies=[Depends(require_permission("appointments", "delete",
                             Role.ADMIN, Role.DOCTOR, Role.RECEPTIONIST, Role.PATIENT))])
-def delete_appointment(appt_id: int, request: Request,
+def delete_appointment(appt_id: int, request: Request, background: BackgroundTasks,
                        user: User = Depends(get_current_active_user),
                        db: Session = Depends(get_db)):
     block_superadmin_phi(user)
-    a = db.get(Appointment, appt_id)
-    if not a:
+    a = db.get(Appointment, appt_id, options=[
+        joinedload(Appointment.doctor).joinedload(Doctor.user),
+        joinedload(Appointment.patient).joinedload(Patient.user),
+    ])
+    if not a or a.deleted_at is not None:
         raise HTTPException(404, "Not found")
     assert_own_tenant(user, a.tenant_id, db)
+
     if user.role == "patient":
-        p = db.query(Patient).filter(Patient.user_id == user.id).first()
-        if not p or p.id != a.patient_id:
+        patient = db.query(Patient).filter(Patient.user_id == user.id).first()
+        if not patient or patient.id != a.patient_id:
             raise HTTPException(403, "Forbidden")
+    if user.role == "doctor" and (not a.doctor or a.doctor.user_id != user.id):
+        raise HTTPException(403, "Doctors may only cancel their own appointments")
+
+    if a.status not in {
+        AppointmentStatus.PENDING.value,
+        AppointmentStatus.CONFIRMED.value,
+    }:
+        raise HTTPException(409, "Only pending or confirmed appointments can be cancelled")
+
     from datetime import datetime, timezone
-    a.deleted_at = datetime.now(timezone.utc)
     a.status = AppointmentStatus.CANCELLED.value
+    # A patient cancellation remains visible in their appointment history.
+    # Staff deletion is a soft hide, but never physically removes the record.
+    if user.role != "patient":
+        a.deleted_at = datetime.now(timezone.utc)
     db.commit()
+    background.add_task(
+        send_appointment_cancellation,
+        a.patient.user.email, a.patient.user.full_name,
+        a.starts_at.strftime("%d/%m/%Y %H:%M"), a.patient.user_id,
+    )
     log_activity(db, user_id=user.id, action="appointment.delete",
                  entity="appointment", entity_id=appt_id, request=request)
