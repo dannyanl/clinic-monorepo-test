@@ -24,7 +24,7 @@ export default function TwoFactorSetup() {
         }
         const currentCode = window.prompt("Ingresá el código actual de tu aplicación autenticadora para reemplazar la configuración 2FA:");
         if (!currentCode) throw e;
-        r = await twoFactor.setup(currentCode.replace(/\\D/g, "").slice(0, 6));
+        r = await twoFactor.setup(currentCode.replace(/\D/g, "").slice(0, 6));
       }
       setData(r);
       setBackupSaved(false);
@@ -37,7 +37,7 @@ export default function TwoFactorSetup() {
   async function copyBackupCodes() {
     if (!data?.backup_codes?.length) return;
     try {
-      await navigator.clipboard.writeText(data.backup_codes.join("\\n"));
+      await navigator.clipboard.writeText(data.backup_codes.join("\n"));
       setBackupSaved(true);
       setErr("");
     } catch {
