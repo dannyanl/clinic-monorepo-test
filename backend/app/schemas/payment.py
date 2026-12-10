@@ -1,16 +1,16 @@
 from datetime import datetime
 from decimal import Decimal
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class PaymentCreate(BaseModel):
-    appointment_id: int
+    appointment_id: int = Field(gt=0)
     # Deprecated client fields retained for compatibility; the API ignores them.
     amount: Decimal | None = None
     currency: str | None = None
     provider: str = "manual"
-    success_url: str | None = None
-    cancel_url: str | None = None
+    success_url: str | None = Field(default=None, max_length=2048)
+    cancel_url: str | None = Field(default=None, max_length=2048)
 
 
 class PaymentOut(BaseModel):
