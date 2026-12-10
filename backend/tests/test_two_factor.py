@@ -24,6 +24,10 @@ def _staff_user(db, email):
     return user
 
 
+def _totp(db, row):
+    return pyotp.TOTP(totp_service.get_plain_secret(db, row))
+
+
 def _login(client, email):
     response = client.post("/api/v1/auth/login", json={
         "email": email,
@@ -33,12 +37,52 @@ def _login(client, email):
     return {"Authorization": f"Bearer {response.json()['access_token']}"}
 
 
+def test_setup_encrypts_secret_at_rest_and_keeps_setup_uri_usable(client):
+    db = SessionLocal()
+    try:
+        user = _staff_user(db, "2fa-encrypted-at-rest@clinic.app")
+        row, uri, _backup_codes = totp_service.setup(db, user)
+        assert row.secret.startswith("fernet:v1:")
+        assert len(row.secret) > 64
+        assert "secret=" in uri
+        plaintext = totp_service.get_plain_secret(db, row)
+        assert plaintext not in row.secret
+        assert _totp(db, row).verify(_totp(db, row).now())
+    finally:
+        db.close()
+
+
+def test_legacy_plaintext_secret_is_encrypted_on_first_successful_use(client):
+    db = SessionLocal()
+    try:
+        user = _staff_user(db, "2fa-legacy-encryption@clinic.app")
+        legacy_secret = pyotp.random_base32()
+        row = TwoFactorSecret(
+            user_id=user.id,
+            secret=legacy_secret,
+            enabled=True,
+            backup_codes=json.dumps([]),
+        )
+        user.two_factor_enabled = True
+        db.add(row)
+        db.commit()
+        code = pyotp.TOTP(legacy_secret).now()
+
+        assert totp_service.verify_code(db, user, code) is True
+        db.refresh(row)
+        assert row.secret.startswith("fernet:v1:")
+        assert legacy_secret not in row.secret
+        assert totp_service.get_plain_secret(db, row) == legacy_secret
+    finally:
+        db.close()
+
+
 def test_setup_does_not_rotate_enabled_secret_without_current_totp(client):
     db = SessionLocal()
     try:
         user = _staff_user(db, "2fa-rotate-protected@clinic.app")
         row, _, _backup_codes = totp_service.setup(db, user)
-        assert totp_service.confirm(db, user, pyotp.TOTP(row.secret).now())
+        assert totp_service.confirm(db, user, _totp(db, row).now())
         assert row.confirmed_at is not None
         original_secret = row.secret
 
@@ -58,7 +102,7 @@ def test_setup_rejects_invalid_current_totp_without_changing_secret(client):
     try:
         user = _staff_user(db, "2fa-invalid-rotate@clinic.app")
         row, _, _backup_codes = totp_service.setup(db, user)
-        assert totp_service.confirm(db, user, pyotp.TOTP(row.secret).now())
+        assert totp_service.confirm(db, user, _totp(db, row).now())
         original_secret = row.secret
 
         with pytest.raises(ValueError):
@@ -76,19 +120,19 @@ def test_rotation_keeps_mfa_enforced_until_new_authenticator_is_confirmed(client
     try:
         user = _staff_user(db, "2fa-valid-rotate@clinic.app")
         row, _, _backup_codes = totp_service.setup(db, user)
-        assert totp_service.confirm(db, user, pyotp.TOTP(row.secret).now())
-        original_secret = row.secret
+        original_secret = totp_service.get_plain_secret(db, row)
+        assert totp_service.confirm(db, user, pyotp.TOTP(original_secret).now())
 
         row, _, _backup_codes = totp_service.setup(
             db, user, pyotp.TOTP(original_secret).now()
         )
 
-        assert row.secret != original_secret
+        assert totp_service.get_plain_secret(db, row) != original_secret
         assert row.enabled is True
         assert row.confirmed_at is None
         assert user.two_factor_enabled is True
         assert totp_service.is_enabled(db, user) is True
-        assert totp_service.verify_code(db, user, pyotp.TOTP(row.secret).now()) is True
+        assert _totp(db, row).verify(_totp(db, row).now())
     finally:
         db.close()
 
@@ -123,7 +167,7 @@ def test_setup_returns_plain_recovery_codes_but_persists_only_hashes(client):
         assert all(bcrypt.verify(code, hashed) for code, hashed in zip(backup_codes, stored))
         assert all(code not in stored for code in backup_codes)
 
-        assert totp_service.confirm(db, user, pyotp.TOTP(row.secret).now())
+        assert totp_service.confirm(db, user, _totp(db, row).now())
         assert totp_service.verify_code(db, user, backup_codes[0]) is True
         db.refresh(row)
         assert len(json.loads(row.backup_codes)) == 7
@@ -171,7 +215,7 @@ def test_two_factor_endpoint_rejects_malformed_codes(client):
     db = SessionLocal()
     try:
         user = _staff_user(db, email)
-        row, _, _ = totp_service.setup(db, user)
+        totp_service.setup(db, user)
     finally:
         db.close()
 
@@ -197,8 +241,8 @@ def test_login_accepts_totp_and_consumes_recovery_code_once(client):
     try:
         user = _staff_user(db, email)
         row, _, backup_codes = totp_service.setup(db, user)
-        assert totp_service.confirm(db, user, pyotp.TOTP(row.secret).now())
-        secret = row.secret
+        secret = totp_service.get_plain_secret(db, row)
+        assert totp_service.confirm(db, user, pyotp.TOTP(secret).now())
     finally:
         db.close()
 
