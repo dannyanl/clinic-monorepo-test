@@ -33,6 +33,8 @@ def setup(db: Session, user: User, current_code: str | None = None) -> tuple[Two
     if row and row.enabled:
         if not current_code or not verify_totp_code(db, user, current_code):
             raise ValueError("Current authenticator code is required to rotate 2FA")
+        # The previous factor is no longer valid once its secret is rotated.
+        user.two_factor_enabled = False
 
     secret = pyotp.random_base32()
     backup = [secrets.token_hex(4) for _ in range(8)]
