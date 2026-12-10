@@ -56,7 +56,6 @@ def setup(
     buf = _qr_response(uri)
     return {
         "otpauth_url": uri,
-        "secret": row.secret,
         "qr_data_url": "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode(),
         # Recovery codes are returned only by this setup/rotation response.
         # They are never persisted in plaintext or exposed by GET /qr.
