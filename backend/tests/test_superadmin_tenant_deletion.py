@@ -2,7 +2,7 @@ import uuid
 
 from app.core.security import create_access_token, hash_password
 from app.database.database import SessionLocal
-from app.models import Tenant, User
+from app.models import ActivityLog, Tenant, User
 
 
 def _clinic_and_admin():
@@ -110,6 +110,17 @@ def test_deletion_pending_clinic_blocks_existing_user_tokens_and_can_be_restored
 
     allowed = client.get("/api/v1/auth/me", headers=admin_headers)
     assert allowed.status_code == 200, allowed.text
+
+    db = SessionLocal()
+    try:
+        events = db.query(ActivityLog).filter(
+            ActivityLog.entity == "tenant", ActivityLog.entity_id == tenant_id
+        ).order_by(ActivityLog.id).all()
+        assert [event.action for event in events] == [
+            "tenant.deletion_requested", "tenant.restored"
+        ]
+    finally:
+        db.close()
 
 
 def test_regular_clinic_admin_cannot_request_tenant_deletion(client):
