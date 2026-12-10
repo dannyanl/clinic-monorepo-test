@@ -312,6 +312,10 @@ def login(request: Request, payload: LoginWith2FA, db: Session = Depends(get_db)
         raise invalid
     if not user.is_active:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Inactive user")
+    if user.role != Role.SUPERADMIN and user.tenant_id is not None:
+        tenant = db.get(Tenant, user.tenant_id)
+        if not tenant or tenant.status != "active":
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Clinic is not active")
 
     # Enforce MFA from both sources: a stale False user flag must not bypass
     # an enabled authenticator row, and a stale True flag must fail closed.
@@ -357,6 +361,10 @@ def refresh(request: Request, payload: RefreshRequest, db: Session = Depends(get
     user = db.get(User, rt.user_id)
     if not user or not user.is_active:
         raise invalid
+    if user.role != Role.SUPERADMIN and user.tenant_id is not None:
+        tenant = db.get(Tenant, user.tenant_id)
+        if not tenant or tenant.status != "active":
+            raise invalid
     iat_tv = data.get("tv", 0)
     if iat_tv != getattr(user, "token_version", 0):
         raise invalid
