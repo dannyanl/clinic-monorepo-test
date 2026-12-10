@@ -129,6 +129,16 @@ def create_item(payload: ItemIn, request: Request,
     db.add(obj)
     db.commit()
     db.refresh(obj)
+    if obj.stock > 0:
+        db.add(InventoryMovement(
+            item_id=obj.id,
+            tenant_id=obj.tenant_id,
+            delta=obj.stock,
+            reason="Initial stock",
+            movement_type="adjustment",
+            user_id=user.id,
+        ))
+        db.commit()
     log_activity(db, user_id=user.id, action="inventory.create",
                  entity="inventory_item", entity_id=obj.id,
                  metadata={"sku": obj.sku, "name": obj.name}, request=request)
@@ -147,7 +157,7 @@ def update_item(item_id: int, payload: ItemUpdate, request: Request,
     ).first()
     if not item:
         raise HTTPException(404, "Item not found")
-    if payload.medication_type and payload.medication_type not in MEDICATION_TYPES:
+    if payload.medication_type is not None and payload.medication_type not in MEDICATION_TYPES:
         raise HTTPException(400, f"medication_type must be one of: {MEDICATION_TYPES}")
     for k, v in payload.model_dump(exclude_unset=True).items():
         setattr(item, k, v)
@@ -265,7 +275,9 @@ def delete_item(item_id: int, request: Request,
                 db: Session = Depends(get_db),
                 user: User = Depends(get_current_active_user)):
     item = db.query(InventoryItem).filter(
-        InventoryItem.id == item_id, InventoryItem.tenant_id.in_(tenant_scope_ids(user, db))
+        InventoryItem.id == item_id,
+        InventoryItem.tenant_id.in_(tenant_scope_ids(user, db)),
+        InventoryItem.is_active.is_(True),
     ).first()
     if not item:
         raise HTTPException(404, "Item not found")
