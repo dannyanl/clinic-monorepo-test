@@ -1,5 +1,6 @@
-def test_active_policies(client):
-    r = client.get("/api/v1/compliance/policies/active")
+def test_active_policies(client, admin_token):
+    r = client.get("/api/v1/compliance/policies/active",
+                   headers={"Authorization": f"Bearer {admin_token}"})
     assert r.status_code == 200
     kinds = {p["kind"] for p in r.json()}
     assert "privacy" in kinds and "terms" in kinds
