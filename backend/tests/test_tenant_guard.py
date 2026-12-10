@@ -146,3 +146,18 @@ def test_users_without_tenant_have_no_network_access():
         assert check_network_access(unassigned, tenant.id, db) is False
     finally:
         db.close()
+
+def test_suspended_home_clinic_has_empty_scope_and_cannot_access_own_records():
+    db = SessionLocal()
+    try:
+        suspended = _tenant(db, status="suspended")
+        admin = _user(db, suspended.id, "admin")
+        db.commit()
+
+        assert tenant_scope_ids(admin, db) == set()
+        with pytest.raises(HTTPException) as exc:
+            assert_own_tenant(admin, suspended.id, db)
+        assert exc.value.status_code == 403
+    finally:
+        db.close()
+
