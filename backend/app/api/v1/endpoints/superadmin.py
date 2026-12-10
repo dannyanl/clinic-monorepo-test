@@ -1,11 +1,11 @@
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, EmailStr
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.api.v1.dependencies.auth import require_permission
+from app.api.v1.dependencies.auth import get_current_active_user, require_permission
 from app.core.permissions import Role
 from app.core.security import hash_password
 from app.database.database import get_db
@@ -35,6 +35,9 @@ class SuperAdminTenantOut(BaseModel):
     logo_url: str | None = None
     primary_color: str | None = None
     created_at: str | None = None
+    deletion_requested_at: str | None = None
+    deletion_requested_by_id: int | None = None
+    deletion_reason: str | None = None
     stats: dict | None = None
 
     model_config = ConfigDict(from_attributes=True)
@@ -79,6 +82,9 @@ def _to_out(t: Tenant, stats: dict | None = None) -> SuperAdminTenantOut:
         logo_url=t.branding_logo_url,
         primary_color=t.branding_primary_color,
         created_at=t.created_at.isoformat() if t.created_at else None,
+        deletion_requested_at=t.deletion_requested_at.isoformat() if t.deletion_requested_at else None,
+        deletion_requested_by_id=t.deletion_requested_by_id,
+        deletion_reason=t.deletion_reason,
         stats=stats,
     )
 
@@ -194,6 +200,8 @@ def update_tenant(tid: int, payload: TenantUpdateSA, db: Session = Depends(get_d
     t = db.get(Tenant, tid)
     if not t:
         raise HTTPException(404, "Tenant not found")
+    if t.status == "deletion_pending":
+        raise HTTPException(409, "Clinic is pending deletion; restore it before editing")
     if payload.name is not None:
         t.name = payload.name
     if payload.plan is not None:
@@ -227,6 +235,8 @@ def activate_tenant(tid: int, db: Session = Depends(get_db)):
     t = db.get(Tenant, tid)
     if not t:
         raise HTTPException(404, "Tenant not found")
+    if t.status == "deletion_pending":
+        raise HTTPException(409, "Use the restore endpoint for a clinic pending deletion")
     t.status = "active"
     db.commit()
     db.refresh(t)
@@ -235,9 +245,38 @@ def activate_tenant(tid: int, db: Session = Depends(get_db)):
 
 @router.delete("/tenants/{tid}", status_code=204,
                dependencies=[Depends(require_permission("admin", "delete", Role.SUPERADMIN))])
-def delete_tenant(tid: int, db: Session = Depends(get_db)):
-    t = db.get(Tenant, tid)
+def delete_tenant(
+    tid: int,
+    reason: str | None = Query(default=None, max_length=500),
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_active_user),
+):
+    """Request clinic deletion without physically deleting clinical or audit data."""
+    t = db.query(Tenant).filter(Tenant.id == tid).with_for_update().first()
     if not t:
         raise HTTPException(404, "Tenant not found")
-    db.delete(t)
+    if t.status == "deletion_pending":
+        raise HTTPException(409, "Clinic is already pending deletion")
+    t.status = "deletion_pending"
+    t.deletion_requested_at = datetime.now(timezone.utc)
+    t.deletion_requested_by_id = actor.id
+    t.deletion_reason = reason.strip() if reason and reason.strip() else None
     db.commit()
+
+
+@router.post("/tenants/{tid}/restore", response_model=SuperAdminTenantOut,
+             dependencies=[Depends(require_permission("admin", "write", Role.SUPERADMIN))])
+def restore_tenant(tid: int, db: Session = Depends(get_db)):
+    """Restore a clinic previously marked as pending deletion."""
+    t = db.query(Tenant).filter(Tenant.id == tid).with_for_update().first()
+    if not t:
+        raise HTTPException(404, "Tenant not found")
+    if t.status != "deletion_pending":
+        raise HTTPException(409, "Clinic is not pending deletion")
+    t.status = "active"
+    t.deletion_requested_at = None
+    t.deletion_requested_by_id = None
+    t.deletion_reason = None
+    db.commit()
+    db.refresh(t)
+    return _to_out(t)
