@@ -54,7 +54,8 @@ def list_doctors(
     if me.role == Role.SUPERADMIN:
         # Superadmin sees aggregate list only (no PHI, just names/specialties for platform mgmt)
         pass
-    elif me.tenant_id:
+    else:
+        # Empty scope must not expose a global doctor directory.
         query = query.filter(Doctor.tenant_id.in_(tenant_scope_ids(me, db)))
     if specialty_id:
         query = query.filter(Doctor.specialty_id == specialty_id)
@@ -70,8 +71,8 @@ def get_doctor(doctor_id: int, db: Session = Depends(get_db),
                options=[joinedload(Doctor.user), joinedload(Doctor.specialty)])
     if not d:
         raise HTTPException(404, "Not found")
-    if me.role != Role.SUPERADMIN and me.tenant_id and d.tenant_id and d.tenant_id != me.tenant_id:
-        raise HTTPException(403, "Access denied: wrong clinic")
+    block_superadmin_phi(me)
+    assert_own_tenant(me, d.tenant_id, db)
     return _to_out(d)
 
 
@@ -144,8 +145,8 @@ def list_schedules(doctor_id: int, db: Session = Depends(get_db),
     d = db.get(Doctor, doctor_id)
     if not d:
         raise HTTPException(404, "Doctor not found")
-    if me.role != Role.SUPERADMIN and me.tenant_id and d.tenant_id and d.tenant_id != me.tenant_id:
-        raise HTTPException(403, "Access denied: wrong clinic")
+    block_superadmin_phi(me)
+    assert_own_tenant(me, d.tenant_id, db)
     return db.query(Schedule).filter(Schedule.doctor_id == doctor_id).all()
 
 
@@ -197,6 +198,13 @@ def replace_schedules(doctor_id: int, payload: list[ScheduleCreate],
                                Role.ADMIN, Role.DOCTOR))])
 def delete_schedule(doctor_id: int, schedule_id: int, db: Session = Depends(get_db),
                     me: User = Depends(get_current_active_user)):
+    doc = db.get(Doctor, doctor_id)
+    if not doc:
+        raise HTTPException(404, "Doctor not found")
+    if me.role == Role.DOCTOR and doc.user_id != me.id:
+        raise HTTPException(403, "Forbidden")
+    if me.role == Role.ADMIN:
+        assert_own_tenant(me, doc.tenant_id, db)
     s = db.query(Schedule).filter_by(id=schedule_id, doctor_id=doctor_id).first()
     if not s:
         raise HTTPException(404, "Not found")
@@ -211,8 +219,8 @@ def list_absences(doctor_id: int, db: Session = Depends(get_db),
     d = db.get(Doctor, doctor_id)
     if not d:
         raise HTTPException(404, "Doctor not found")
-    if me.role != Role.SUPERADMIN and me.tenant_id and d.tenant_id and d.tenant_id != me.tenant_id:
-        raise HTTPException(403, "Access denied: wrong clinic")
+    block_superadmin_phi(me)
+    assert_own_tenant(me, d.tenant_id, db)
     return db.query(Absence).filter(Absence.doctor_id == doctor_id).all()
 
 
@@ -224,6 +232,8 @@ def add_absence(doctor_id: int, payload: AbsenceCreate, db: Session = Depends(ge
     doc = db.get(Doctor, doctor_id)
     if not doc:
         raise HTTPException(404, "Doctor not found")
+    if me.role == Role.DOCTOR and doc.user_id != me.id:
+        raise HTTPException(403, "Forbidden")
     if me.role == Role.ADMIN:
         assert_own_tenant(me, doc.tenant_id, db)
     a = Absence(doctor_id=doctor_id, **payload.model_dump())
