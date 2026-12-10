@@ -1,6 +1,6 @@
 import uuid
 
-from app.core.security import create_access_token
+from app.core.security import create_access_token, hash_password
 from app.database.database import SessionLocal
 from app.models import Tenant, User
 
@@ -14,7 +14,7 @@ def _clinic_and_admin():
     admin = User(
         email=f"delete-admin-{suffix}@clinic.test",
         full_name="Clinic Admin",
-        hashed_password="not-used",
+        hashed_password=hash_password("ClinicAdmin123!"),
         role="admin",
         tenant_id=tenant.id,
         is_active=True,
@@ -91,6 +91,14 @@ def test_deletion_pending_clinic_blocks_existing_user_tokens_and_can_be_restored
 
     blocked = client.get("/api/v1/auth/me", headers=admin_headers)
     assert blocked.status_code == 403, blocked.text
+
+    db = SessionLocal()
+    try:
+        email = db.get(User, admin_id).email
+    finally:
+        db.close()
+    login = client.post("/api/v1/auth/login", json={"email": email, "password": "ClinicAdmin123!"})
+    assert login.status_code == 403, login.text
 
     restored = client.post(
         f"/api/v1/superadmin/tenants/{tenant_id}/restore",
