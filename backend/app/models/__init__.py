@@ -14,6 +14,7 @@ from .insurance import InsuranceProvider, PatientInsurance
 from .ehr import MedicalRecord, Prescription, Attachment, MedicalCertificate
 from .auth_tokens import EmailVerificationToken, PasswordResetToken, RefreshToken
 from .payment import Payment, PaymentStatus, PaymentProvider
+from .webhook_event import WebhookEvent
 from .notification import NotificationLog, NotificationType
 from .two_factor import TwoFactorSecret
 from .consent import ConsentTemplate, ConsentSignature
@@ -35,7 +36,7 @@ __all__ = [
     "InsuranceProvider", "PatientInsurance",
     "MedicalRecord", "Prescription", "Attachment", "MedicalCertificate",
     "EmailVerificationToken", "PasswordResetToken", "RefreshToken",
-    "Payment", "PaymentStatus", "PaymentProvider",
+    "Payment", "PaymentStatus", "PaymentProvider", "WebhookEvent",
     "NotificationLog", "NotificationType",
     "TwoFactorSecret",
     "ConsentTemplate", "ConsentSignature",
