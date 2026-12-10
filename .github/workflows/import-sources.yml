@@ -1,0 +1,54 @@
+name: Import Clinic source repositories
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout monorepo
+        uses: actions/checkout@v4
+
+      - name: Checkout backend source
+        uses: actions/checkout@v4
+        with:
+          repository: dannyanl/clinic-backend
+          ref: main
+          token: ${{ secrets.SOURCE_REPOS_TOKEN }}
+          path: _source/backend
+
+      - name: Checkout frontend source
+        uses: actions/checkout@v4
+        with:
+          repository: dannyanl/clinic-frontend
+          ref: main
+          token: ${{ secrets.SOURCE_REPOS_TOKEN }}
+          path: _source/frontend
+
+      - name: Copy projects into monorepo
+        shell: bash
+        run: |
+          rm -rf backend frontend
+          mkdir -p backend frontend
+          rsync -a --exclude='.git' _source/backend/ backend/
+          rsync -a --exclude='.git' _source/frontend/ frontend/
+          if [ -f backend/.env.example ]; then
+            sed -i 's/^FIRST_ADMIN_PASSWORD=.*/FIRST_ADMIN_PASSWORD=CHANGE_ME_WITH_A_STRONG_PASSWORD/' backend/.env.example
+          fi
+          rm -rf _source
+
+      - name: Commit imported projects
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add backend frontend
+          if git diff --cached --quiet; then
+            echo "No source changes to commit."
+          else
+            git commit -m "chore: import clinic backend and frontend sources"
+            git push
+          fi
