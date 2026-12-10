@@ -11,6 +11,9 @@ class PaymentStatus(StrEnum):
     PAID = "paid"
     FAILED = "failed"
     REFUNDED = "refunded"
+    PARTIALLY_REFUNDED = "partially_refunded"
+    DISPUTED = "disputed"
+    CHARGEBACK = "chargeback"
 
 
 class PaymentProvider(StrEnum):
@@ -29,6 +32,7 @@ class Payment(Base):
     currency = Column(String(8), nullable=False, default="USD")
     provider = Column(String(32), nullable=False, default=PaymentProvider.MANUAL.value)
     provider_ref = Column(String(255))
+    provider_transaction_ref = Column(String(255), index=True)
     checkout_url = Column(String(500))
     status = Column(String(32), nullable=False, default=PaymentStatus.PENDING.value)
     created_at = Column(DateTime, server_default=func.now(), nullable=False)
