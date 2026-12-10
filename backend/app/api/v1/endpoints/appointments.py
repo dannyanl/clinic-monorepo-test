@@ -78,6 +78,40 @@ def _patient_for_user(user: User, db: Session, override_id: int | None) -> Patie
     return p
 
 
+def _doctor_absent(db: Session, doctor_id: int, day) -> bool:
+    return db.query(Absence.id).filter(
+        Absence.doctor_id == doctor_id,
+        Absence.start_date <= day,
+        Absence.end_date >= day,
+    ).first() is not None
+
+
+def _schedule_covers(doctor: Doctor, starts_at: datetime, ends_at: datetime,
+                     location_id: int | None = None) -> bool:
+    starts = starts_at.astimezone(timezone.utc) if starts_at.tzinfo else starts_at.replace(tzinfo=timezone.utc)
+    ends = ends_at.astimezone(timezone.utc) if ends_at.tzinfo else ends_at.replace(tzinfo=timezone.utc)
+    if starts.date() != ends.date():
+        return False
+    start_time = starts.time().replace(tzinfo=None)
+    end_time = ends.time().replace(tzinfo=None)
+    return any(
+        schedule.weekday == starts.weekday()
+        and (schedule.location_id is None or schedule.location_id == location_id)
+        and schedule.start_time <= start_time
+        and schedule.end_time >= end_time
+        for schedule in doctor.schedules
+    )
+
+
+def _validate_booking_window(db: Session, doctor: Doctor, starts_at: datetime,
+                             ends_at: datetime, location_id: int | None = None) -> None:
+    day = starts_at.astimezone(timezone.utc).date() if starts_at.tzinfo else starts_at.date()
+    if _doctor_absent(db, doctor.id, day):
+        raise HTTPException(409, "Doctor is unavailable on the requested date")
+    if not _schedule_covers(doctor, starts_at, ends_at, location_id):
+        raise HTTPException(409, "Requested time is outside the doctor's schedule")
+
+
 def _resolve_duration(doctor: Doctor, weekday: int, appt_type: str) -> int:
     """
     Resolve appointment duration in minutes.
@@ -226,8 +260,13 @@ def create_appointment(payload: AppointmentCreate, request: Request,
     appt_type = getattr(payload, "appointment_type", AppointmentType.CONSULTATION)
     is_tele = payload.is_telemedicine or appt_type == AppointmentType.TELEMEDICINE
 
+    try:
+        appt_type = AppointmentType(appt_type)
+    except ValueError as exc:
+        raise HTTPException(400, "Invalid appointment type") from exc
     duration_min = _resolve_duration(doctor, starts.weekday(), appt_type)
     ends = starts + timedelta(minutes=duration_min)
+    _validate_booking_window(db, doctor, starts, ends, payload.location_id)
 
     if _has_overlap(db, doctor.id, starts, ends):
         raise HTTPException(409, "Slot already taken")
