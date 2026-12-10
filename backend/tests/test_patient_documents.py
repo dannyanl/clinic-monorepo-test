@@ -138,6 +138,7 @@ def test_admin_can_delete_document_in_own_tenant(client, tmp_path):
     try:
         response = client.delete(f"/api/v1/patient-documents/{doc_id}")
         assert response.status_code == 204
+        db.expire_all()  # The API request deletes through a separate SQLAlchemy session.
         assert db.get(PatientDocument, doc_id) is None
         assert not path.exists()
     finally:
