@@ -49,7 +49,7 @@ class ItemUpdate(BaseModel):
 
 
 class MovementIn(BaseModel):
-    delta: int = Field(ne=0)
+    delta: int
     reason: Optional[str] = None
     movement_type: str = "manual"
     prescription_id: Optional[int] = None   # link to a doctor's prescription
@@ -173,6 +173,8 @@ def movement(item_id: int, payload: MovementIn, request: Request,
         raise HTTPException(404, "Item not found")
     if payload.movement_type not in MOVEMENT_TYPES:
         raise HTTPException(400, f"movement_type must be one of: {MOVEMENT_TYPES}")
+    if payload.delta == 0:
+        raise HTTPException(400, "Movement delta cannot be zero")
 
     # A prescription dispensing must reference a prescription from this clinic.
     if payload.movement_type == "prescription_dispensed":
