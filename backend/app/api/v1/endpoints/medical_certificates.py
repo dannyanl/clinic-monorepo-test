@@ -174,6 +174,10 @@ def get_certificate(
         p = db.query(Patient).filter(Patient.user_id == me.id).first()
         if not p or p.id != cert.patient_id:
             raise HTTPException(403, "Forbidden")
+    elif me.role == Role.DOCTOR:
+        doc = db.query(Doctor).filter(Doctor.user_id == me.id).first()
+        if not doc or doc.id != cert.doctor_id:
+            raise HTTPException(403, "Doctors may only view their own certificates")
     tenant = db.get(Tenant, cert.tenant_id) if cert.tenant_id else None
     return _to_out(cert, tenant_name=tenant.name if tenant else None)
 
