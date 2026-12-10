@@ -69,6 +69,7 @@ def test_legacy_plaintext_secret_is_encrypted_on_first_successful_use(client):
         code = pyotp.TOTP(legacy_secret).now()
 
         assert totp_service.verify_code(db, user, code) is True
+        db.commit()  # The login handler commits the surrounding transaction.
         db.refresh(row)
         assert row.secret.startswith("fernet:v1:")
         assert legacy_secret not in row.secret
