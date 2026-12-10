@@ -14,7 +14,9 @@ from sqlalchemy import inspect, text
 from passlib.hash import bcrypt
 
 from app.database.database import SessionLocal
-from app.models import TwoFactorSecret, User
+from app.models import Appointment, AppointmentStatus, Doctor, Patient, Specialty, TwoFactorSecret, User
+from app.api.v1.endpoints.appointments import _has_overlap, _lock_doctor_for_booking
+from datetime import UTC, datetime, timedelta
 from app.core.security import hash_password
 from app.services import totp_service
 
@@ -154,5 +156,86 @@ def test_legacy_totp_backfill_dry_run_apply_and_idempotency():
             apply=True, batch_size=1
         )
         assert second_legacy == 0
+    finally:
+        db.close()
+
+
+def test_postgres_concurrent_bookings_for_same_doctor_cannot_overlap():
+    """The same doctor row lock must serialize booking check-and-insert transactions."""
+    suffix = uuid4().hex
+    db = SessionLocal()
+    try:
+        specialty = Specialty(name=f"Booking Lock {suffix}")
+        doctor_user = User(
+            email=f"booking-doctor-{suffix}@clinic.app",
+            hashed_password=hash_password("Strong123!"),
+            full_name="Booking Lock Doctor",
+            role="doctor",
+            is_active=True,
+        )
+        patient_user = User(
+            email=f"booking-patient-{suffix}@clinic.app",
+            hashed_password=hash_password("Strong123!"),
+            full_name="Booking Lock Patient",
+            role="patient",
+            is_active=True,
+        )
+        db.add_all([specialty, doctor_user, patient_user])
+        db.flush()
+        doctor = Doctor(
+            user_id=doctor_user.id,
+            specialty_id=specialty.id,
+            license_number=f"LOCK-{suffix}",
+        )
+        patient = Patient(user_id=patient_user.id)
+        db.add_all([doctor, patient])
+        db.commit()
+        doctor_id, patient_id = doctor.id, patient.id
+    finally:
+        db.close()
+
+    starts = datetime.now(UTC) + timedelta(days=10)
+    ends = starts + timedelta(minutes=30)
+    barrier = threading.Barrier(2)
+
+    def try_booking():
+        session = SessionLocal()
+        try:
+            barrier.wait(timeout=15)
+            locked = _lock_doctor_for_booking(session, doctor_id)
+            assert locked is not None
+            if _has_overlap(session, doctor_id, starts, ends):
+                session.rollback()
+                return False
+            session.add(Appointment(
+                doctor_id=doctor_id,
+                patient_id=patient_id,
+                starts_at=starts,
+                ends_at=ends,
+                status=AppointmentStatus.PENDING.value,
+            ))
+            session.commit()
+            return True
+        finally:
+            session.close()
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        results = [future.result(timeout=30) for future in [
+            executor.submit(try_booking),
+            executor.submit(try_booking),
+        ]]
+
+    assert sorted(results) == [False, True]
+
+    db = SessionLocal()
+    try:
+        count = db.query(Appointment).filter(
+            Appointment.doctor_id == doctor_id,
+            Appointment.starts_at < ends,
+            Appointment.ends_at > starts,
+            Appointment.status != AppointmentStatus.CANCELLED.value,
+            Appointment.deleted_at.is_(None),
+        ).count()
+        assert count == 1
     finally:
         db.close()
