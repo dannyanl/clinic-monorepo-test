@@ -255,7 +255,13 @@ def create_appointment(payload: AppointmentCreate, request: Request,
     assert_own_tenant(user, doctor.tenant_id, db)
 
     patient = _patient_for_user(user, db, payload.patient_id)
-    starts = payload.starts_at if payload.starts_at.tzinfo else payload.starts_at.replace(tzinfo=timezone.utc)
+    starts = (
+        payload.starts_at.astimezone(timezone.utc)
+        if payload.starts_at.tzinfo
+        else payload.starts_at.replace(tzinfo=timezone.utc)
+    )
+    if user.role == "patient" and starts <= datetime.now(timezone.utc):
+        raise HTTPException(400, "Patients cannot book appointments in the past")
 
     appt_type = getattr(payload, "appointment_type", AppointmentType.CONSULTATION)
     is_tele = payload.is_telemedicine or appt_type == AppointmentType.TELEMEDICINE
@@ -321,9 +327,11 @@ def create_series(payload: AppointmentSeriesCreate, request: Request,
     assert_own_tenant(user, doctor.tenant_id, db)
     patient = _patient_for_user(user, db, payload.patient_id)
 
-    starts = payload.starts_at
-    if starts.tzinfo is None:
-        starts = starts.replace(tzinfo=timezone.utc)
+    starts = (
+        payload.starts_at.astimezone(timezone.utc)
+        if payload.starts_at.tzinfo
+        else payload.starts_at.replace(tzinfo=timezone.utc)
+    )
     try:
         appt_type = AppointmentType(payload.appointment_type)
     except ValueError as exc:
@@ -506,8 +514,11 @@ def update_appointment(appt_id: int, payload: AppointmentUpdate,
         if locked_doctor is None:
             raise HTTPException(409, "Appointment doctor is unavailable")
         starts = data.get("starts_at", a.starts_at)
-        if starts.tzinfo is None:
-            starts = starts.replace(tzinfo=timezone.utc)
+        starts = (
+            starts.astimezone(timezone.utc)
+            if starts.tzinfo
+            else starts.replace(tzinfo=timezone.utc)
+        )
         appt_type = data.get("appointment_type", a.appointment_type)
         try:
             appt_type = AppointmentType(appt_type)
