@@ -75,7 +75,7 @@ jobs:
       SECRET_KEY: test-only-secret-key-for-ci
       FIRST_ADMIN_EMAIL: admin@clinic.app
       FIRST_ADMIN_PASSWORD: Admin1234!
-      TOTP_ENCRYPTION_KEY: MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=
+      TOTP_ENCRYPTION_KEY: MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
