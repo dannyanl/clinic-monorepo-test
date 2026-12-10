@@ -116,6 +116,18 @@ export default function TwoFactorSetup() {
             <div className="text-xs font-bold text-ink-500 uppercase tracking-wider mb-1">Clave secreta manual</div>
             <div className="font-mono text-xs bg-ink-100 rounded-xl px-4 py-3 break-all select-all text-ink-800">{data.secret}</div>
           </div>
+          <section className="rounded-xl border border-amber-300 bg-amber-50 p-4 space-y-3">
+            <div className="font-bold text-amber-900">Códigos de recuperación: guardalos ahora</div>
+            <p className="text-sm text-amber-800">Cada código se puede utilizar una sola vez si perdés acceso a tu autenticador. No volverán a mostrarse.</p>
+            <div className="grid grid-cols-2 gap-2 font-mono text-sm">
+              {data.backup_codes.map((backupCode) => <div key={backupCode} className="rounded bg-white px-3 py-2 select-all">{backupCode}</div>)}
+            </div>
+            <button type="button" className="btn-secondary w-full" onClick={copyBackupCodes}>Copiar códigos de recuperación</button>
+            <label className="flex items-start gap-2 text-sm text-amber-900">
+              <input type="checkbox" checked={backupSaved} onChange={(e) => setBackupSaved(e.target.checked)} />
+              He guardado estos códigos en un lugar seguro.
+            </label>
+          </section>
           <div>
             <label className="label">Código de verificación (6 dígitos)</label>
             <input className="input text-center text-2xl font-mono tracking-widest" type="text" inputMode="numeric" pattern="[0-9]*" maxLength={6}
