@@ -22,10 +22,6 @@ from app.models import TwoFactorSecret
 from app.services.totp_service import _ENCRYPTED_PREFIX, _encrypt_secret
 
 
-def _is_legacy(value: str | None) -> bool:
-    return bool(value) and not value.startswith(_ENCRYPTED_PREFIX)
-
-
 def _validate_environment(db: Session) -> Fernet:
     if not settings.DATABASE_URL.startswith(("postgresql://", "postgresql+")):
         raise RuntimeError("This migration utility requires PostgreSQL.")
@@ -40,8 +36,7 @@ def _validate_environment(db: Session) -> Fernet:
         column["name"]
         for column in inspect(db.get_bind()).get_columns("two_factor_secrets")
     }
-    required = {"secret", "pending_secret"}
-    if not required.issubset(columns):
+    if not {"secret", "pending_secret"}.issubset(columns):
         raise RuntimeError(
             "The database is missing required 2FA columns. Apply Alembic migrations through 0012 first."
         )
@@ -60,8 +55,7 @@ def _scan_batch(db: Session, after_id: int, batch_size: int, fernet: Fernet):
     legacy_fields: list[tuple[TwoFactorSecret, str]] = []
     encrypted_count = 0
 
-    # Validate every existing ciphertext before allowing a batch to commit.
-    # A wrong key or corrupted value aborts safely without overwriting anything.
+    # Validate all existing ciphertext before committing any change in this batch.
     for row in rows:
         for field in ("secret", "pending_secret"):
             value = getattr(row, field)
@@ -69,12 +63,11 @@ def _scan_batch(db: Session, after_id: int, batch_size: int, fernet: Fernet):
                 continue
             if value.startswith(_ENCRYPTED_PREFIX):
                 try:
-                    token = value[len(_ENCRYPTED_PREFIX):].encode("ascii")
-                    fernet.decrypt(token)
+                    fernet.decrypt(value[len(_ENCRYPTED_PREFIX):].encode("ascii"))
                 except (InvalidToken, UnicodeEncodeError, ValueError) as exc:
                     raise RuntimeError(
                         "An encrypted TOTP value could not be validated. "
-                        "Check the configured key and database backup; no batch was committed."
+                        "Check the configured key and database backup; this batch was not committed."
                     ) from exc
                 encrypted_count += 1
             else:
@@ -82,13 +75,13 @@ def _scan_batch(db: Session, after_id: int, batch_size: int, fernet: Fernet):
     return rows, legacy_fields, encrypted_count
 
 
-def migrate(*, apply: bool, batch_size: int) -> tuple[int, int]:
+def migrate(*, apply: bool, batch_size: int) -> tuple[int, int, int]:
     if batch_size < 1 or batch_size > 5000:
         raise ValueError("batch-size must be between 1 and 5000")
 
     db = SessionLocal()
-    migrated = 0
-    encrypted = 0
+    legacy_count = 0
+    encrypted_count = 0
     scanned = 0
     last_id = 0
     try:
@@ -101,29 +94,26 @@ def migrate(*, apply: bool, batch_size: int) -> tuple[int, int]:
                 db.rollback()
                 break
 
+            # Capture the cursor before commit/rollback expires ORM instances.
+            last_id = rows[-1].id
             scanned += len(rows)
-            encrypted += encrypted_in_batch
+            legacy_count += len(legacy_fields)
+            encrypted_count += encrypted_in_batch
+
             if apply:
                 for row, field in legacy_fields:
                     setattr(row, field, _encrypt_secret(getattr(row, field)))
                 db.commit()
-                migrated += len(legacy_fields)
             else:
                 db.rollback()
-
-            last_id = rows[-1].id
 
         mode = "APPLY" if apply else "DRY-RUN"
         print(
             f"{mode} complete: scanned_rows={scanned}, "
-            f"legacy_values={'encrypted' if apply else 'would_encrypt'}="
-            f"{migrated if apply else sum(0 for _ in ())}, "
-            f"existing_encrypted_values_validated={encrypted}"
+            f"legacy_values_{'encrypted' if apply else 'to_encrypt'}={legacy_count}, "
+            f"existing_encrypted_values_validated={encrypted_count}"
         )
-        if not apply:
-            # The dry-run count is accumulated separately below in the return value.
-            pass
-        return migrated, encrypted
+        return legacy_count, encrypted_count, scanned
     except Exception:
         db.rollback()
         raise
@@ -142,7 +132,7 @@ def main() -> int:
     args = parser.parse_args()
 
     try:
-        migrated, encrypted = migrate(apply=args.apply, batch_size=args.batch_size)
+        migrate(apply=args.apply, batch_size=args.batch_size)
     except Exception as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
@@ -150,7 +140,7 @@ def main() -> int:
     if not args.apply:
         print(
             "DRY-RUN only: no data was changed. Re-run with --apply after verifying "
-            "the backup and TOTP_ENCRYPTION_KEY."
+            "a restorable database backup and the stable TOTP_ENCRYPTION_KEY."
         )
     return 0
 
