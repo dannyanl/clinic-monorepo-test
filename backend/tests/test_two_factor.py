@@ -124,16 +124,27 @@ def test_rotation_keeps_mfa_enforced_until_new_authenticator_is_confirmed(client
         original_secret = totp_service.get_plain_secret(db, row)
         assert totp_service.confirm(db, user, pyotp.TOTP(original_secret).now())
 
-        row, _, _backup_codes = totp_service.setup(
-            db, user, pyotp.TOTP(original_secret).now()
-        )
+        old_ciphertext = row.secret
+        old_backup_hashes = row.backup_codes
+        old_code = pyotp.TOTP(original_secret).now()
+        row, _, _backup_codes = totp_service.setup(db, user, old_code)
 
-        assert totp_service.get_plain_secret(db, row) != original_secret
+        pending_secret = totp_service.get_plain_secret(db, row)
+        assert pending_secret != original_secret
+        assert row.secret == old_ciphertext
+        assert row.pending_secret.startswith("fernet:v1:")
+        assert row.backup_codes == old_backup_hashes
         assert row.enabled is True
-        assert row.confirmed_at is None
+        assert row.confirmed_at is not None
         assert user.two_factor_enabled is True
         assert totp_service.is_enabled(db, user) is True
-        assert _totp(db, row).verify(_totp(db, row).now())
+        assert totp_service.verify_code(db, user, old_code) is True
+
+        assert totp_service.confirm(db, user, pyotp.TOTP(pending_secret).now())
+        db.refresh(row)
+        assert row.pending_secret is None
+        assert row.secret != old_ciphertext
+        assert totp_service.verify_code(db, user, pyotp.TOTP(pending_secret).now()) is True
     finally:
         db.close()
 
