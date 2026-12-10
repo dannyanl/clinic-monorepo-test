@@ -12,9 +12,14 @@ on:
       - "backend/**"
       - "frontend/**"
       - ".github/workflows/ci.yml"
+  workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: clinic-monorepo-ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   backend-tests:
@@ -42,11 +47,8 @@ jobs:
           SECRET_KEY: test-only-secret-key-for-ci
           FIRST_ADMIN_EMAIL: admin@clinic.app
           FIRST_ADMIN_PASSWORD: Admin1234!
-          # Tests share TestClient's IP; keep login throttling isolated from
-          # functional tests. Rate limiting is validated separately.
           RATE_LIMIT_LOGIN: 1000/minute
         run: pytest -q
-
 
   postgres-2fa-integration:
     runs-on: ubuntu-latest
@@ -73,7 +75,7 @@ jobs:
       SECRET_KEY: test-only-secret-key-for-ci
       FIRST_ADMIN_EMAIL: admin@clinic.app
       FIRST_ADMIN_PASSWORD: Admin1234!
-      TOTP_ENCRYPTION_KEY: MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=
+      TOTP_ENCRYPTION_KEY: MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -93,7 +95,6 @@ jobs:
 
       - name: Test PostgreSQL TOTP row locking and migration state
         run: pytest -q tests/test_two_factor_postgres.py
-
 
   frontend-checks:
     runs-on: ubuntu-latest
