@@ -165,18 +165,18 @@ export default function TwoFactorSetup() {
             <AlertTriangle className="w-8 h-8 text-rose-600 flex-shrink-0 mt-0.5" />
             <div>
               <div className="font-bold text-rose-900">Deshabilitar autenticación en dos pasos</div>
-              <p className="text-sm text-rose-700 mt-1">Para confirmar tu identidad, ingresá el código TOTP de tu app autenticadora.</p>
+              <p className="text-sm text-rose-700 mt-1">Para confirmar tu identidad, ingresá el código TOTP de 6 dígitos o uno de tus códigos de recuperación.</p>
             </div>
           </div>
           <div>
-            <label className="label">Código de tu app autenticadora (6 dígitos)</label>
-            <input className="input text-center text-2xl font-mono tracking-widest" type="text" inputMode="numeric" pattern="[0-9]*" maxLength={6}
-              autoFocus value={disableCode} onChange={(e) => setDisableCode(e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="000000" />
+            <label className="label">Código TOTP (6 dígitos) o código de recuperación (8 caracteres hexadecimales)</label>
+            <input className="input text-center text-2xl font-mono tracking-widest" type="text" inputMode="text" maxLength={8}
+              autoFocus value={disableCode} onChange={(e) => setDisableCode(e.target.value.replace(/[^0-9a-f]/gi, "").slice(0, 8).toLowerCase())} placeholder="000000 o a1b2c3d4" />
           </div>
           {err && <div className="text-sm text-rose-600 bg-rose-50 rounded-lg px-3 py-2">{err}</div>}
           <div className="flex gap-3">
             <button className="btn-secondary flex-1" onClick={() => setStep("start")}>Cancelar</button>
-            <button className="btn-danger flex-1" onClick={disable} disabled={disableCode.length !== 6 || busy}>
+            <button className="btn-danger flex-1" onClick={disable} disabled={!(disableCode.length === 6 || /^[0-9a-f]{8}$/.test(disableCode)) || busy}>
               {busy ? "Deshabilitando…" : <><ShieldOff className="w-4 h-4" /> Sí, deshabilitar</>}
             </button>
           </div>
