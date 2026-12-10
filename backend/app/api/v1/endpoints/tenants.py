@@ -104,6 +104,8 @@ def update_tenant(tid: int, payload: TenantUpdate, db: Session = Depends(get_db)
     t = db.get(Tenant, tid)
     if not t:
         raise HTTPException(404, "Not found")
+    if t.status == "deletion_pending":
+        raise HTTPException(409, "Clinic is pending deletion; restore it before editing")
     data = payload.model_dump(exclude_unset=True)
     if "default_lang" in data and data["default_lang"] not in SUPPORTED_LANGS:
         raise HTTPException(400, f"Unsupported language. Choose one of: {sorted(SUPPORTED_LANGS)}")
