@@ -107,7 +107,7 @@ def doctor_dashboard(
 
     appts_week = db.query(func.count(Appointment.id)).filter(
         Appointment.doctor_id == doctor.id,
-        Appointment.tenant_id == me.tenant_id,
+        Appointment.tenant_id.in_(ids),
         Appointment.starts_at >= week_start_dt,
         Appointment.starts_at < end_today,
     ).scalar() or 0
@@ -250,6 +250,7 @@ def revenue(
     me: User = Depends(get_current_active_user),
 ):
     block_superadmin_phi(me)
+    ids = tenant_scope_ids(me, db)
     from_dt = datetime.combine(date_from, datetime.min.time(), tzinfo=UTC)
     to_dt = datetime.combine(date_to, datetime.max.time(), tzinfo=UTC)
     doctors = (
