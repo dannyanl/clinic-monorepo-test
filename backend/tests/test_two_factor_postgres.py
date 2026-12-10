@@ -98,3 +98,61 @@ def test_recovery_code_can_only_be_consumed_once_under_concurrency():
         assert all(not bcrypt.verify(recovery_code, hashed) for hashed in remaining)
     finally:
         db.close()
+
+
+
+def test_legacy_totp_backfill_dry_run_apply_and_idempotency():
+    from scripts.migrate_totp_secrets import migrate
+
+    email = f"2fa-backfill-{uuid4().hex}@clinic.app"
+    legacy_secret = pyotp.random_base32()
+    legacy_pending = pyotp.random_base32()
+    db = SessionLocal()
+    try:
+        user = User(
+            email=email,
+            hashed_password=hash_password("Strong123!"),
+            full_name="TOTP Backfill Test",
+            role="admin",
+            is_active=True,
+        )
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+        row = TwoFactorSecret(
+            user_id=user.id,
+            secret=legacy_secret,
+            pending_secret=legacy_pending,
+            enabled=True,
+            backup_codes="[]",
+            pending_backup_codes="[]",
+        )
+        db.add(row)
+        db.commit()
+        row_id = row.id
+
+        dry_legacy, _dry_encrypted, _dry_scanned = migrate(
+            apply=False, batch_size=1
+        )
+        db.expire_all()
+        unchanged = db.get(TwoFactorSecret, row_id)
+        assert unchanged.secret == legacy_secret
+        assert unchanged.pending_secret == legacy_pending
+        assert dry_legacy >= 2
+
+        applied_legacy, _applied_encrypted, _applied_scanned = migrate(
+            apply=True, batch_size=1
+        )
+        db.expire_all()
+        encrypted = db.get(TwoFactorSecret, row_id)
+        assert encrypted.secret.startswith("fernet:v1:")
+        assert encrypted.pending_secret.startswith("fernet:v1:")
+        assert totp_service.get_plain_secret(db, encrypted) == legacy_pending
+        assert applied_legacy >= 2
+
+        second_legacy, _second_encrypted, _second_scanned = migrate(
+            apply=True, batch_size=1
+        )
+        assert second_legacy == 0
+    finally:
+        db.close()
