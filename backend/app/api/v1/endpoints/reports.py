@@ -121,7 +121,7 @@ def doctor_dashboard(
         db.query(func.count(func.distinct(Appointment.patient_id)))
         .filter(
             Appointment.doctor_id == doctor.id,
-            Appointment.tenant_id == me.tenant_id,
+            Appointment.tenant_id.in_(ids),
         )
         .scalar()
     ) or 0
@@ -131,7 +131,7 @@ def doctor_dashboard(
         .join(Appointment, Appointment.doctor_id == Doctor.id)
         .filter(
             Appointment.doctor_id == doctor.id,
-            Appointment.tenant_id == me.tenant_id,
+            Appointment.tenant_id.in_(ids),
             Appointment.status == AppointmentStatus.COMPLETED.value,
             Appointment.starts_at >= month_start_dt,
         )
@@ -161,7 +161,7 @@ def occupancy(
     out: list[OccupancyReport] = []
     doctors = (
         db.query(Doctor)
-        .filter(Doctor.tenant_id == me.tenant_id)
+        .filter(Doctor.tenant_id.in_(ids))
         .options(joinedload(Doctor.user), joinedload(Doctor.schedules))
         .all()
     )
@@ -220,12 +220,12 @@ def cancellations(
     for d in doctors:
         total = db.query(func.count(Appointment.id)).filter(
             Appointment.doctor_id == d.id,
-            Appointment.tenant_id == me.tenant_id,
+            Appointment.tenant_id.in_(ids),
             Appointment.starts_at.between(from_dt, to_dt),
         ).scalar() or 0
         cancelled = db.query(func.count(Appointment.id)).filter(
             Appointment.doctor_id == d.id,
-            Appointment.tenant_id == me.tenant_id,
+            Appointment.tenant_id.in_(ids),
             Appointment.status == AppointmentStatus.CANCELLED.value,
             Appointment.starts_at.between(from_dt, to_dt),
         ).scalar() or 0
@@ -260,7 +260,7 @@ def revenue(
     for d in doctors:
         completed = db.query(func.count(Appointment.id)).filter(
             Appointment.doctor_id == d.id,
-            Appointment.tenant_id == me.tenant_id,
+            Appointment.tenant_id.in_(ids),
             Appointment.status == AppointmentStatus.COMPLETED.value,
             Appointment.starts_at.between(from_dt, to_dt),
         ).scalar() or 0
