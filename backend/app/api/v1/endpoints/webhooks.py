@@ -100,7 +100,7 @@ async def stripe_webhook(
         log.exception("stripe_signature_invalid", error=str(exc))
         raise HTTPException(400, "Invalid signature") from exc
 
-    if event["type"] == "checkout.session.completed":
+    if event["type"] in ("checkout.session.completed", "checkout.session.async_payment_succeeded"):
         obj = event["data"]["object"]
         meta = obj.get("metadata", {}) or {}
         payment_id = meta.get("payment_id")
