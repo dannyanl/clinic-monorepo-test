@@ -48,6 +48,53 @@ jobs:
         run: pytest -q
 
 
+  postgres-2fa-integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: clinic
+          POSTGRES_PASSWORD: clinic
+          POSTGRES_DB: clinic_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U clinic -d clinic_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      DATABASE_URL: postgresql+psycopg2://clinic:clinic@localhost:5432/clinic_test
+      ENVIRONMENT: test
+      SECRET_KEY: test-only-secret-key-for-ci
+      FIRST_ADMIN_EMAIL: admin@clinic.app
+      FIRST_ADMIN_PASSWORD: Admin1234!
+      TOTP_ENCRYPTION_KEY: MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/requirements-dev.txt
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements-dev.txt
+
+      - name: Apply production Alembic migrations to PostgreSQL
+        run: alembic upgrade head
+
+      - name: Test PostgreSQL TOTP row locking and migration state
+        run: pytest -q tests/test_two_factor_postgres.py
+
+
   frontend-checks:
     runs-on: ubuntu-latest
     defaults:
