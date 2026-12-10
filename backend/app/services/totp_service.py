@@ -32,18 +32,17 @@ def _encrypt_secret(secret: str) -> str:
 def _decrypt_secret(db: Session, row: TwoFactorSecret) -> str:
     stored = row.secret
     if stored.startswith(_ENCRYPTED_PREFIX):
-        token = stored[len(_ENCRYPTED_PREFIX):].encode("ascii")
         try:
+            token = stored[len(_ENCRYPTED_PREFIX):].encode("ascii")
             return _fernet().decrypt(token).decode("utf-8")
-        except (InvalidToken, UnicodeDecodeError, ValueError) as exc:
+        except (InvalidToken, UnicodeEncodeError, UnicodeDecodeError, ValueError) as exc:
             raise RuntimeError("Stored TOTP secret cannot be decrypted") from exc
 
     # Lazy migration preserves existing authenticators and does not require
     # plaintext secrets to be reset when the encryption key is introduced.
     plaintext = stored
     row.secret = _encrypt_secret(plaintext)
-    db.commit()
-    db.refresh(row)
+    db.flush()
     return plaintext
 
 
@@ -67,6 +66,8 @@ def get_setup(db: Session, user: User) -> tuple[TwoFactorSecret | None, str | No
     uri = pyotp.TOTP(secret).provisioning_uri(
         name=user.email, issuer_name=settings.TWO_FA_ISSUER
     )
+    # Persist a legacy-secret upgrade even though this is a read endpoint.
+    db.commit()
     return row, uri
 
 
