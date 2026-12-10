@@ -330,10 +330,10 @@ def create_series(payload: AppointmentSeriesCreate, request: Request,
         raise HTTPException(400, "Invalid appointment type") from exc
 
     interval_days = {"weekly": 7, "biweekly": 14, "monthly": 30}[payload.recurrence]
-    minutes = _resolve_duration(doctor, starts.weekday(), appt_type)
-    occurrences: list[tuple[datetime, datetime]] = []
+    occurrences: list[tuple[datetime, datetime, int]] = []
     for index in range(payload.occurrences):
         occurrence_start = starts + timedelta(days=interval_days * index)
+        minutes = _resolve_duration(doctor, occurrence_start.weekday(), appt_type)
         occurrence_end = occurrence_start + timedelta(minutes=minutes)
         _validate_booking_window(db, doctor, occurrence_start, occurrence_end)
         if _has_overlap(db, doctor.id, occurrence_start, occurrence_end):
@@ -341,7 +341,7 @@ def create_series(payload: AppointmentSeriesCreate, request: Request,
                 409,
                 f"Recurring appointment conflicts with an existing booking on {occurrence_start.date().isoformat()}",
             )
-        occurrences.append((occurrence_start, occurrence_end))
+        occurrences.append((occurrence_start, occurrence_end, minutes))
 
     series = AppointmentSeries(
         doctor_id=doctor.id,
@@ -356,7 +356,7 @@ def create_series(payload: AppointmentSeriesCreate, request: Request,
     db.flush()
 
     created: list[Appointment] = []
-    for occurrence_start, occurrence_end in occurrences:
+    for occurrence_start, occurrence_end, minutes in occurrences:
         tele_url = None
         is_telemedicine = payload.is_telemedicine or appt_type == AppointmentType.TELEMEDICINE
         if is_telemedicine:
