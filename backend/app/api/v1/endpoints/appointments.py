@@ -387,6 +387,8 @@ def update_appointment(appt_id: int, payload: AppointmentUpdate,
         if not a.doctor or a.doctor.user_id != user.id:
             raise HTTPException(403, "Doctors may only modify their own appointments")
 
+    if "status" in data and data["status"] is None:
+        raise HTTPException(400, "Appointment status cannot be null")
     if "status" in data and data["status"] is not None:
         try:
             new_status = AppointmentStatus(data["status"])
@@ -418,6 +420,8 @@ def update_appointment(appt_id: int, payload: AppointmentUpdate,
             raise HTTPException(403, "Receptionists cannot complete or close appointments")
         data["status"] = new_status.value
 
+    if any(key in data and data[key] is None for key in ("starts_at", "appointment_type")):
+        raise HTTPException(400, "Appointment time and type cannot be null")
     if "starts_at" in data or "appointment_type" in data:
         locked_doctor = _lock_doctor_for_booking(db, a.doctor_id, load_details=True)
         if locked_doctor is None:
@@ -438,6 +442,7 @@ def update_appointment(appt_id: int, payload: AppointmentUpdate,
         a.appointment_type = appt_type.value
         a.duration_minutes = minutes
 
+    previous_status = a.status
     for key in ("reason", "notes"):
         if key in data:
             setattr(a, key, data[key])
@@ -447,7 +452,10 @@ def update_appointment(appt_id: int, payload: AppointmentUpdate,
     db.commit()
     db.refresh(a)
 
-    if data.get("status") == AppointmentStatus.CANCELLED.value:
+    if (
+        data.get("status") == AppointmentStatus.CANCELLED.value
+        and previous_status != AppointmentStatus.CANCELLED.value
+    ):
         background.add_task(
             send_appointment_cancellation,
             a.patient.user.email, a.patient.user.full_name,
