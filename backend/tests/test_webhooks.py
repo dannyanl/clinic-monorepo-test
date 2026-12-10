@@ -169,3 +169,39 @@ def test_mercadopago_signature_is_bound_to_request_id_and_data_id(monkeypatch):
         )
 
     assert exc.value.status_code == 401
+
+
+
+def test_webhook_event_is_persisted_and_duplicate_is_ignored():
+    from app.database.database import SessionLocal
+    from app.models import PaymentProvider, WebhookEvent
+    from app.api.v1.endpoints.webhooks import _claim_event
+
+    db = SessionLocal()
+    try:
+        assert _claim_event(db, PaymentProvider.STRIPE, "evt-idempotency-test", "checkout.session.completed")
+        db.commit()
+        assert not _claim_event(db, PaymentProvider.STRIPE, "evt-idempotency-test", "checkout.session.completed")
+        assert db.query(WebhookEvent).filter(
+            WebhookEvent.provider == "stripe",
+            WebhookEvent.event_id == "evt-idempotency-test",
+        ).count() == 1
+    finally:
+        db.close()
+
+
+def test_payment_state_machine_rejects_regression():
+    from app.api.v1.endpoints.webhooks import _transition
+    from app.models import Payment, PaymentStatus
+
+    payment = Payment(status=PaymentStatus.PENDING.value)
+    assert _transition(payment, PaymentStatus.PAID)
+    assert payment.status == PaymentStatus.PAID.value
+    assert _transition(payment, PaymentStatus.REFUNDED)
+    assert payment.status == PaymentStatus.REFUNDED.value
+    assert not _transition(payment, PaymentStatus.PAID)
+    assert payment.status == PaymentStatus.REFUNDED.value
+
+    failed = Payment(status=PaymentStatus.FAILED.value)
+    assert not _transition(failed, PaymentStatus.PAID)
+    assert failed.status == PaymentStatus.FAILED.value
