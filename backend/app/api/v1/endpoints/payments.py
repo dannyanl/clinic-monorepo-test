@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Request
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.api.v1.dependencies.auth import get_current_active_user, require_permission
@@ -42,11 +43,14 @@ def _provider_is_configured(provider: PaymentProvider) -> bool:
 def start_payment(payload: PaymentCreate, request: Request,
                   user: User = Depends(get_current_active_user),
                   db: Session = Depends(get_db)):
-    # Lock the appointment so concurrent payment attempts serialize before the
-    # unique payments.appointment_id constraint is reached.
-    appt = db.query(Appointment).filter(
-        Appointment.id == payload.appointment_id,
-    ).with_for_update().first()
+    # Use an advisory lock so payment creation serializes without conflicting
+    # with the payment row's foreign-key lock on appointments.
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(
+            text("SELECT pg_advisory_xact_lock(hashtext('clinix:appointment-payment'), :appointment_id)"),
+            {"appointment_id": int(payload.appointment_id)},
+        )
+    appt = db.get(Appointment, payload.appointment_id)
     if not appt:
         raise HTTPException(404, "Appointment not found")
     if not _can_access_appointment(user, appt, db):
