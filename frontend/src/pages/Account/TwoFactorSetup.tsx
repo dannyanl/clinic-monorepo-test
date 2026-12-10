@@ -26,11 +26,16 @@ export default function TwoFactorSetup() {
         if (!currentCode) throw e;
         r = await twoFactor.setup(currentCode.replace(/\D/g, "").slice(0, 6));
       }
-      setData(r);
+      // The API's otpauth URI is the enrollment source; do not rely on the
+      // database field, which now contains ciphertext rather than plaintext.
+      const uri = new URL(r.otpauth_url);
+      const manualSecret = uri.searchParams.get("secret") || "";
+      if (!manualSecret) throw new Error("No se recibió la clave de configuración TOTP");
+      setData({ ...r, secret: manualSecret });
       setBackupSaved(false);
       setStep("scan");
     } catch (e: any) {
-      setErr(e?.response?.data?.detail || "No se pudo iniciar la configuración");
+      setErr(e?.response?.data?.detail || e?.message || "No se pudo iniciar la configuración");
     } finally { setBusy(false); }
   }
 
