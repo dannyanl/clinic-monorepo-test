@@ -4,7 +4,8 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel
-from sqlalchemy import or_\nfrom sqlalchemy.orm import Session
+from sqlalchemy import or_
+from sqlalchemy.orm import Session
 
 from app.api.v1.dependencies.auth import (
     get_current_active_user,
