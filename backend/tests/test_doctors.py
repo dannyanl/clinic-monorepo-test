@@ -267,3 +267,17 @@ class TestDoctorAbsences:
             },
         )
         assert absence.status_code == 409
+
+
+class TestDoctorTelemedicinePreference:
+    def test_doctor_can_enable_telemedicine(self, client, admin_token):
+        doctor = _create_doctor(client, admin_token)
+        doctor_id = doctor.json()["id"]
+        assert doctor.json()["accepts_telemedicine"] is False
+        updated = client.patch(
+            f"/api/v1/doctors/{doctor_id}",
+            headers=_auth_header(admin_token),
+            json={"accepts_telemedicine": True},
+        )
+        assert updated.status_code == 200, updated.text
+        assert updated.json()["accepts_telemedicine"] is True
