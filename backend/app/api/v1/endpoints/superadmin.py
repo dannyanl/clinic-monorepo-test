@@ -221,6 +221,8 @@ def suspend_tenant(tid: int, db: Session = Depends(get_db)):
     t = db.get(Tenant, tid)
     if not t:
         raise HTTPException(404, "Tenant not found")
+    if t.status == "deletion_pending":
+        raise HTTPException(409, "Clinic is pending deletion; restore it first")
     if t.status == "suspended":
         raise HTTPException(400, "Tenant is already suspended")
     t.status = "suspended"
