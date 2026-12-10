@@ -83,7 +83,10 @@ def list_items(
 ):
     q = db.query(InventoryItem)
     # Empty scope must never fall back to a global inventory listing.
-    q = q.filter(InventoryItem.tenant_id.in_(tenant_scope_ids(user, db)))
+    q = q.filter(
+        InventoryItem.tenant_id.in_(tenant_scope_ids(user, db)),
+        InventoryItem.is_active.is_(True),
+    )
     if medication_type and medication_type in MEDICATION_TYPES:
         q = q.filter(InventoryItem.medication_type == medication_type)
     rows = q.order_by(InventoryItem.name).all()
@@ -129,7 +132,9 @@ def update_item(item_id: int, payload: ItemUpdate, request: Request,
                 db: Session = Depends(get_db),
                 user: User = Depends(get_current_active_user)):
     item = db.query(InventoryItem).filter(
-        InventoryItem.id == item_id, InventoryItem.tenant_id.in_(tenant_scope_ids(user, db))
+        InventoryItem.id == item_id,
+        InventoryItem.tenant_id.in_(tenant_scope_ids(user, db)),
+        InventoryItem.is_active.is_(True),
     ).first()
     if not item:
         raise HTTPException(404, "Item not found")
@@ -157,6 +162,7 @@ def movement(item_id: int, payload: MovementIn, request: Request,
     item = db.query(InventoryItem).filter(
         InventoryItem.id == item_id,
         InventoryItem.tenant_id.in_(scopes),
+        InventoryItem.is_active.is_(True),
     ).first()
     if not item:
         raise HTTPException(404, "Item not found")
@@ -256,7 +262,7 @@ def delete_item(item_id: int, request: Request,
     ).first()
     if not item:
         raise HTTPException(404, "Item not found")
-    db.delete(item)
+    item.is_active = False
     db.commit()
-    log_activity(db, user_id=user.id, action="inventory.delete",
+    log_activity(db, user_id=user.id, action="inventory.archive",
                  entity="inventory_item", entity_id=item_id, request=request)
