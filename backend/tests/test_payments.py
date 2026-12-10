@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 from app.database.database import SessionLocal
-from app.models import Appointment, Payment
+from app.models import Appointment, AppointmentStatus, Payment
 
 
 def _auth(token: str) -> dict:
@@ -118,6 +118,83 @@ def test_staff_cannot_manually_settle_online_provider_payment(client, admin_toke
     )
     assert response.status_code == 409
     assert "Only manual payments" in response.json()["detail"]
+
+    db = SessionLocal()
+    try:
+        stored = db.get(Payment, payment_id)
+        assert stored.status == "pending"
+    finally:
+        db.close()
+
+
+
+def test_doctor_can_only_read_payments_for_own_appointments(client, admin_token):
+    own_appointment_id = _appointment(client, admin_token)
+    other_appointment_id = _appointment(client, admin_token)
+
+    db = SessionLocal()
+    try:
+        own_appointment = db.get(Appointment, own_appointment_id)
+        doctor_email = own_appointment.doctor.user.email
+        other_payment = Payment(
+            appointment_id=other_appointment_id,
+            amount=Decimal("125.00"),
+            currency="USD",
+            provider="manual",
+            status="pending",
+        )
+        db.add(other_payment)
+        db.commit()
+    finally:
+        db.close()
+
+    login = client.post("/api/v1/auth/login", json={
+        "email": doctor_email,
+        "password": "SecurePass123!",
+    })
+    assert login.status_code == 200, login.text
+    doctor_headers = _auth(login.json()["access_token"])
+
+    own = client.get(
+        f"/api/v1/payments/appointment/{own_appointment_id}",
+        headers=doctor_headers,
+    )
+    assert own.status_code == 404  # no payment exists for the doctor's own appointment
+
+    other = client.get(
+        f"/api/v1/payments/appointment/{other_appointment_id}",
+        headers=doctor_headers,
+    )
+    assert other.status_code == 403
+
+
+def test_cancelled_appointment_payment_cannot_be_manually_settled(client, admin_token):
+    appointment_id = _appointment(client, admin_token, "90.00")
+    db = SessionLocal()
+    try:
+        payment = Payment(
+            appointment_id=appointment_id,
+            amount=Decimal("90.00"),
+            currency="USD",
+            provider="manual",
+            status="pending",
+        )
+        db.add(payment)
+        db.commit()
+        db.refresh(payment)
+        payment_id = payment.id
+        appointment = db.get(Appointment, appointment_id)
+        appointment.status = AppointmentStatus.CANCELLED.value
+        db.commit()
+    finally:
+        db.close()
+
+    response = client.post(
+        f"/api/v1/payments/{payment_id}/mark-paid",
+        headers=_auth(admin_token),
+    )
+    assert response.status_code == 409
+    assert "cancelled appointment" in response.json()["detail"]
 
     db = SessionLocal()
     try:
