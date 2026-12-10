@@ -46,17 +46,19 @@ def setup(
     db: Session, user: User, current_code: str | None = None
 ) -> tuple[TwoFactorSecret, str, list[str]]:
     row = db.query(TwoFactorSecret).filter(TwoFactorSecret.user_id == user.id).first()
-    if row and row.enabled:
+    was_enabled = bool(row and row.enabled)
+    if was_enabled:
         if not current_code or not verify_totp_code(db, user, current_code):
             raise ValueError("Current authenticator code is required to rotate 2FA")
-        user.two_factor_enabled = False
 
     secret = pyotp.random_base32()
     backup_codes = issue_plain_backup_codes()
     hashed = [bcrypt.hash(code) for code in backup_codes]
     if row:
         row.secret = secret
-        row.enabled = False
+        # Keep the factor enabled while rotating an already-enabled authenticator.
+        # This prevents a password-only login window before the new factor is confirmed.
+        row.enabled = was_enabled
         row.backup_codes = json.dumps(hashed)
         row.confirmed_at = None
     else:
@@ -65,6 +67,8 @@ def setup(
             backup_codes=json.dumps(hashed)
         )
         db.add(row)
+    if was_enabled:
+        user.two_factor_enabled = True
     db.commit()
     db.refresh(row)
     uri = pyotp.TOTP(secret).provisioning_uri(
