@@ -157,9 +157,13 @@ def register_patient(request: Request, payload: PatientRegisterRequest,
 @limiter.limit("10/hour")
 def register_admin(request: Request, payload: AdminRegisterRequest,
                    background: BackgroundTasks, db: Session = Depends(get_db)):
-    """Clinic owner registration — creates user + tenant in one step.
-    In production, gate this behind a payment check. Here we allow it freely for demo.
-    """
+    """Clinic owner registration — available only when explicitly enabled."""
+    if not settings.ALLOW_PUBLIC_CLINIC_REGISTRATION:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Public clinic registration is currently disabled",
+        )
+
     if db.query(User).filter(User.email == payload.email).first():
         raise HTTPException(status.HTTP_409_CONFLICT, "Email already registered")
 
