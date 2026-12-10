@@ -80,17 +80,19 @@ async def upload(
         if total > max_bytes:
             await file.close()
             raise HTTPException(413, f"Max upload size is {settings.MAX_UPLOAD_MB}MB")
-    await file.close()
     if total == 0:
+        await file.close()
         raise HTTPException(400, "Uploaded file is empty")
 
     file.file.seek(0)
     header = file.file.read(16)
     file.file.seek(0)
     if not _valid_file_signature(file.content_type, header):
+        await file.close()
         raise HTTPException(415, "File content does not match its declared type")
 
     storage_path, size = save_upload(file, subdir=f"patient_{patient_id}")
+    await file.close()
     att = Attachment(
         patient_id=patient_id, record_id=record_id,
         filename=file.filename or "file", content_type=file.content_type,
