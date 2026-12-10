@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.api.v1.dependencies.auth import get_current_active_user, require_permission
 from app.config.settings import settings
 from app.core.audit import log_activity
-from app.core.tenant_guard import tenant_scope_ids
+from app.core.tenant_guard import block_superadmin_phi, tenant_scope_ids
 from app.database.database import get_db
 from app.models import Patient, PatientDocument, User
 
@@ -160,15 +160,26 @@ def delete_document(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_active_user),
 ):
+    # Patient documents contain PHI; platform superadmins must never access them.
+    block_superadmin_phi(user)
+
     doc = db.get(PatientDocument, doc_id)
     if not doc:
         raise HTTPException(404, "Document not found")
+
+    patient = db.query(Patient).filter(Patient.id == doc.patient_id).first()
+    if not patient or patient.tenant_id != doc.tenant_id:
+        # Reject inconsistent ownership records rather than deleting ambiguous PHI.
+        raise HTTPException(404, "Document not found")
+
     if user.role == "patient":
-        p = db.query(Patient).filter(Patient.user_id == user.id, Patient.id == doc.patient_id).first()
-        if not p:
+        if patient.user_id != user.id or patient.tenant_id != user.tenant_id:
             raise HTTPException(403, "Cannot delete this document")
-    elif user.tenant_id and doc.tenant_id != user.tenant_id:
-        raise HTTPException(403, "Access denied")
+    else:
+        require_permission("medical_records", "delete", "admin", "doctor", "receptionist")(user, db)
+        allowed_tenants = tenant_scope_ids(user, db)
+        if not allowed_tenants or doc.tenant_id not in allowed_tenants:
+            raise HTTPException(403, "Access denied")
 
     if os.path.exists(doc.file_path):
         os.remove(doc.file_path)
