@@ -78,7 +78,7 @@ def test_medical_record_cannot_be_linked_to_another_doctors_appointment(client, 
     })
     assert appointment.status_code == 201, appointment.text
 
-    response = client.post("/api/v1/ehr", headers=_headers(admin_token), json={
+    response = client.post("/api/v1/medical-records", headers=_headers(admin_token), json={
         "patient_id": patient_id,
         "doctor_id": doctor_b,
         "appointment_id": appointment.json()["id"],
@@ -94,7 +94,7 @@ def test_doctor_cannot_edit_another_doctors_medical_record(client, admin_token):
     doctor_b, email_b = _create_doctor(client, admin_token, suffix + "b")
     patient_id = _create_patient(client, admin_token, suffix)
 
-    record = client.post("/api/v1/ehr", headers=_headers(admin_token), json={
+    record = client.post("/api/v1/medical-records", headers=_headers(admin_token), json={
         "patient_id": patient_id,
         "doctor_id": doctor_a,
         "diagnosis": "Original diagnosis",
@@ -109,7 +109,7 @@ def test_doctor_cannot_edit_another_doctors_medical_record(client, admin_token):
     doctor_headers = _headers(login.json()["access_token"])
 
     response = client.patch(
-        f"/api/v1/ehr/{record.json()['id']}",
+        f"/api/v1/medical-records/{record.json()['id']}",
         headers=doctor_headers,
         json={"diagnosis": "Unauthorized edit"},
     )
