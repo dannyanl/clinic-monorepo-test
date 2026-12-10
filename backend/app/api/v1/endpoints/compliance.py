@@ -10,6 +10,7 @@ from app.api.v1.dependencies.auth import (
     get_current_active_user,
     require_permission,
 )
+from app.core.tenant_guard import tenant_scope_ids
 from app.database.database import get_db
 from app.models import (
     DataExportRequest,
@@ -43,11 +44,16 @@ def active_policies(db: Session = Depends(get_db)):
 
 @router.post("/policies", status_code=201,
             dependencies=[Depends(require_permission("admin", "write", "admin"))])
-def create_policy(payload: PolicyIn, db: Session = Depends(get_db)):
-    db.query(PrivacyPolicy).filter(PrivacyPolicy.kind == payload.kind,
-                                   PrivacyPolicy.active == "true")\
-        .update({PrivacyPolicy.active: "false"})
-    obj = PrivacyPolicy(**payload.model_dump())
+def create_policy(payload: PolicyIn, user: User = Depends(get_current_active_user),
+                  db: Session = Depends(get_db)):
+    # Policies are clinic-scoped; changing one clinic must not deactivate
+    # another clinic's active policy.
+    db.query(PrivacyPolicy).filter(
+        PrivacyPolicy.kind == payload.kind,
+        PrivacyPolicy.active == "true",
+        PrivacyPolicy.tenant_id == user.tenant_id,
+    ).update({PrivacyPolicy.active: "false"})
+    obj = PrivacyPolicy(**payload.model_dump(), tenant_id=user.tenant_id)
     db.add(obj); db.commit(); db.refresh(obj)
     return {"id": obj.id}
 
@@ -82,8 +88,14 @@ def my_pending_policies(user: User = Depends(get_current_active_user),
 @router.get("/phi-access-logs",
             dependencies=[Depends(require_permission("admin", "read", "admin"))])
 def phi_logs(db: Session = Depends(get_db),
+             user: User = Depends(get_current_active_user),
              patient_id: int | None = None, limit: int = 200):
-    q = db.query(PHIAccessLog).order_by(PHIAccessLog.created_at.desc())
+    # Always scope audit records to the caller's clinic/network. Empty scope
+    # yields no records rather than accidentally exposing the global table.
+    scope = tenant_scope_ids(user, db)
+    q = db.query(PHIAccessLog).filter(
+        PHIAccessLog.tenant_id.in_(scope)
+    ).order_by(PHIAccessLog.created_at.desc())
     if patient_id:
         q = q.filter(PHIAccessLog.patient_id == patient_id)
     rows = q.limit(min(limit, 1000)).all()
@@ -172,16 +184,23 @@ def my_data_export(user: User = Depends(get_current_active_user),
 
 @router.get("/data-requests",
            dependencies=[Depends(require_permission("admin", "read", "admin"))])
-def list_requests(db: Session = Depends(get_db)):
-    rows = db.query(DataExportRequest).order_by(DataExportRequest.created_at.desc()).all()
+def list_requests(db: Session = Depends(get_db),
+                  user: User = Depends(get_current_active_user)):
+    rows = db.query(DataExportRequest).filter(
+        DataExportRequest.tenant_id.in_(tenant_scope_ids(user, db))
+    ).order_by(DataExportRequest.created_at.desc()).all()
     return [{"id": r.id, "user_id": r.user_id, "kind": r.kind, "status": r.status,
              "created_at": r.created_at, "resolved_at": r.resolved_at} for r in rows]
 
 
 @router.post("/data-requests/{rid}/resolve",
            dependencies=[Depends(require_permission("admin", "write", "admin"))])
-def resolve_request(rid: int, db: Session = Depends(get_db)):
-    r = db.get(DataExportRequest, rid)
+def resolve_request(rid: int, db: Session = Depends(get_db),
+                    user: User = Depends(get_current_active_user)):
+    r = db.query(DataExportRequest).filter(
+        DataExportRequest.id == rid,
+        DataExportRequest.tenant_id.in_(tenant_scope_ids(user, db)),
+    ).first()
     if not r:
         raise HTTPException(404, "Not found")
     if r.kind == "delete":
