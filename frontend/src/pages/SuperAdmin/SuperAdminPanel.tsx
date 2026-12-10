@@ -75,7 +75,7 @@ export default function SuperAdminPanel() {
   });
 
   const requestDeletion = useMutation({
-    mutationFn: (id: number) => requestTenantDeletion(id),
+    mutationFn: ({ id, reason }: { id: number; reason?: string }) => requestTenantDeletion(id, reason),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["all-tenants", "superadmin-stats"] }),
     onError: (e: any) => alert(e?.response?.data?.detail || t("common.error")),
   });
@@ -188,7 +188,12 @@ export default function SuperAdminPanel() {
                       )}
                       <button className="btn-danger btn-sm flex items-center gap-1.5"
                         disabled={requestDeletion.isPending}
-                        onClick={() => window.confirm("Solicitar la eliminación de esta clínica? Sus datos médicos y de auditoría se conservarán; se bloqueará el acceso y podrá restaurarse.") && requestDeletion.mutate(ten.id)}>
+                        onClick={() => {
+                          if (window.confirm("Solicitar la baja de esta clínica? Sus datos médicos y de auditoría se conservarán; se bloqueará el acceso y podrá restaurarse.")) {
+                            const reason = window.prompt("Motivo de la baja (opcional):") ?? "";
+                            requestDeletion.mutate({ id: ten.id, reason });
+                          }
+                        }}>
                         <Trash2 className="w-3.5 h-3.5" /> Solicitar baja
                       </button>
                     </>
