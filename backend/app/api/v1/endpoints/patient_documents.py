@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.api.v1.dependencies.auth import get_current_active_user, require_permission
 from app.config.settings import settings
 from app.core.audit import log_activity
+from app.core.phi_audit import log_phi
 from app.core.tenant_guard import block_superadmin_phi, tenant_scope_ids
 from app.database.database import get_db
 from app.models import Patient, PatientDocument, User
@@ -57,6 +58,8 @@ async def upload_document(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_active_user),
 ):
+    # Patient documents contain PHI; platform superadmins must never access them.
+    block_superadmin_phi(user)
     # Verify access: patient can only upload for themselves
     if user.role == "patient":
         p = db.query(Patient).filter(Patient.user_id == user.id, Patient.id == patient_id).first()
@@ -92,8 +95,8 @@ async def upload_document(
     if document_date:
         try:
             doc_dt = datetime.fromisoformat(document_date)
-        except ValueError:
-            pass
+        except ValueError as exc:
+            raise HTTPException(400, "Invalid document_date") from exc
 
     doc = PatientDocument(
         patient_id=patient_id,
@@ -124,11 +127,13 @@ def list_documents(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_active_user),
 ):
+    block_superadmin_phi(user)
     if user.role == "patient":
         p = db.query(Patient).filter(Patient.user_id == user.id, Patient.id == patient_id).first()
         if not p:
             raise HTTPException(403, "Access denied")
     else:
+        require_permission("medical_records", "read", "admin", "doctor", "receptionist")(user, db)
         p = db.query(Patient).filter(
             Patient.id == patient_id, Patient.tenant_id.in_(tenant_scope_ids(user, db))
         ).first()
@@ -137,10 +142,20 @@ def list_documents(
 
     docs = (
         db.query(PatientDocument)
-        .filter(PatientDocument.patient_id == patient_id)
+        .filter(
+            PatientDocument.patient_id == patient_id,
+            PatientDocument.tenant_id == p.tenant_id,
+        )
         .order_by(PatientDocument.created_at.desc())
         .all()
     )
+    try:
+        log_phi(
+            db, user_id=user.id, patient_id=patient_id, action="view",
+            resource="patient_document_list", tenant_id=p.tenant_id,
+        )
+    except Exception:
+        pass
     return [
         DocumentOut(
             id=d.id, patient_id=d.patient_id, title=d.title,
