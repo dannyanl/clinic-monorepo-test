@@ -109,15 +109,19 @@ def check_network_access(user, target_tenant_id: int, db) -> bool:
         return False  # superadmin cannot access PHI even through network
     if not user.tenant_id or not target_tenant_id:
         return False
-    if user.tenant_id == target_tenant_id:
-        return True
-    # Only clinic admins may cross clinic boundaries within their network.
-    if user.role != "admin":
-        return False
     from app.models import Tenant
     my_tenant = db.get(Tenant, user.tenant_id)
     target_tenant = db.get(Tenant, target_tenant_id)
-    if not my_tenant or not target_tenant:
+    if (
+        not my_tenant or not target_tenant
+        or my_tenant.status != "active"
+        or target_tenant.status != "active"
+    ):
+        return False
+    if user.tenant_id == target_tenant_id:
+        return True
+    # Only clinic admins may cross active clinic boundaries within their network.
+    if user.role != "admin":
         return False
     if my_tenant.network_id and my_tenant.network_id == target_tenant.network_id:
         return True
