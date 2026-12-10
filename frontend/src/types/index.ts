@@ -107,7 +107,9 @@ export interface Schedule {
 
 export interface Absence {
   id: number;
-  date: string;
+  doctor_id: number;
+  start_date: string;
+  end_date: string;
   reason?: string | null;
 }
 
@@ -145,7 +147,7 @@ export interface Appointment {
   patient_name?: string | null;
   is_telemedicine?: boolean;
   telemedicine_url?: string | null;
-  series_id?: string | null;
+  series_id?: number | null;
 }
 
 export interface AppointmentSlot {
