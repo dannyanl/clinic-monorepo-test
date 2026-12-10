@@ -27,8 +27,8 @@ def get_tenant(request: Request, db: Session = Depends(get_db)) -> Optional[Tena
 def require_tenant(t: Optional[Tenant] = Depends(get_tenant)) -> Tenant:
     if not t:
         raise HTTPException(404, "Tenant not found")
-    if t.status == "suspended":
-        raise HTTPException(403, "Tenant suspended")
+    if t.status != "active":
+        raise HTTPException(403, "Tenant is not active")
     return t
 
 
@@ -60,6 +60,11 @@ def get_current_user(
     token_tid = payload.get("tid")
     if token_tid is not None and user.tenant_id is not None and int(token_tid) != user.tenant_id:
         raise cred_exc
+    # Block tenant users immediately when their clinic is suspended or pending deletion.
+    if user.role != Role.SUPERADMIN and user.tenant_id is not None:
+        tenant = db.get(Tenant, user.tenant_id)
+        if not tenant or tenant.status != "active":
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Clinic is not active")
     # Superadmin has no tenant and can access any context — skip isolation check.
     if user.role == Role.SUPERADMIN:
         request.state.tenant_id = None
