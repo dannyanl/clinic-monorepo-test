@@ -48,7 +48,7 @@ export default function DoctorsList() {
 
   function openCreate() { setForm(blank); setErr(null); setEditing(null); setModalOpen(true); }
   function openEdit(d: Doctor) {
-    setForm({ email: d.email, full_name: d.full_name, phone: d.phone ?? "", password: "", specialty_id: String(d.specialty.id), license_number: d.license_number, bio: d.bio ?? "", consultation_fee: String(d.consultation_fee) });
+    setForm({ email: d.email ?? "", full_name: d.full_name, phone: d.phone ?? "", password: "", specialty_id: String(d.specialty.id), license_number: d.license_number ?? "", bio: d.bio ?? "", consultation_fee: String(d.consultation_fee) });
     setErr(null); setEditing(d); setModalOpen(true);
   }
   const f = (k: keyof F) => (e: React.ChangeEvent<any>) => setForm((p) => ({ ...p, [k]: e.target.value }));
@@ -95,7 +95,7 @@ export default function DoctorsList() {
             {d.bio && <p className="text-sm text-ink-600 line-clamp-2">{d.bio}</p>}
             <div className="flex items-center justify-between text-sm border-t border-ink-100 pt-2">
               <span className="font-semibold">$ {Number(d.consultation_fee).toFixed(2)} {t("doctors.fee")}</span>
-              <span className="text-xs text-ink-400">{t("doctors.license")}: {d.license_number}</span>
+              {d.license_number && <span className="text-xs text-ink-400">{t("doctors.license")}: {d.license_number}</span>}
             </div>
             <Link to={`/doctors/${d.id}`} className="btn-secondary btn-sm justify-center">{t("doctors.viewProfile")} <ChevronRight className="w-3.5 h-3.5" /></Link>
           </div>
