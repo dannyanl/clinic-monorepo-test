@@ -7,6 +7,7 @@ export type AppointmentType =
   | "follow_up"
   | "emergency"
   | "telemedicine"
+  | "lab"
   | "study"
   | "break";
 
@@ -30,6 +31,7 @@ export const APPOINTMENT_TYPE_LABEL: Record<AppointmentType, string> = {
   follow_up: "Control",
   emergency: "Urgencia",
   telemedicine: "Telemedicina",
+  lab: "Estudio",
   study: "Estudio",
   break: "Pausa",
 };
@@ -41,6 +43,7 @@ export const APPOINTMENT_TYPE_ICON: Record<AppointmentType, string> = {
   follow_up: "📋",
   emergency: "🚨",
   telemedicine: "📹",
+  lab: "🔬",
   study: "🔬",
   break: "☕",
 };
