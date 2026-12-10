@@ -44,6 +44,7 @@ export default function AppointmentBooking() {
   function setType(t: AppointmentType) {
     setApptType(t);
     setIsTelemedicine(t === "telemedicine");
+    if (t === "telemedicine") setDoctorId("");
   }
 
   const specialties = useQuery({ queryKey: ["specialties"], queryFn: listSpecialties });
@@ -125,13 +126,18 @@ export default function AppointmentBooking() {
             <label className="label">Doctor *</label>
             <select className="select" value={doctorId} onChange={(e) => setDoctorId(e.target.value)}>
               <option value="">Seleccionar doctor…</option>
-              {(doctors.data ?? []).map((d) => (
+              {(doctors.data ?? [])
+                .filter((d) => apptType !== "telemedicine" || d.accepts_telemedicine)
+                .map((d) => (
                 <option key={d.id} value={d.id}>
                   {d.full_name} — {d.specialty.name}
                   {d.accepts_telemedicine ? " 📹" : ""}
                 </option>
               ))}
             </select>
+            {apptType === "telemedicine" && !(doctors.data ?? []).some((d) => d.accepts_telemedicine) && (
+              <p className="text-xs text-amber-700 mt-1">No hay doctores habilitados para telemedicina en esta especialidad.</p>
+            )}
           </div>
           <div>
             <label className="label">Día del turno *</label>
