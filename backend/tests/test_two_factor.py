@@ -29,6 +29,7 @@ def test_setup_does_not_rotate_enabled_secret_without_current_totp(client):
         user = _staff_user(db, "2fa-rotate-protected@clinic.app")
         row, _, _backup_codes = totp_service.setup(db, user)
         assert totp_service.confirm(db, user, pyotp.TOTP(row.secret).now())
+        assert row.confirmed_at is not None
         original_secret = row.secret
 
         with pytest.raises(ValueError):
