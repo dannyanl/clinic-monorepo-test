@@ -127,8 +127,7 @@ def create_item(payload: ItemIn, request: Request,
         raise HTTPException(409, "SKU already exists for this clinic")
     obj = InventoryItem(**payload.model_dump(), tenant_id=user.tenant_id)
     db.add(obj)
-    db.commit()
-    db.refresh(obj)
+    db.flush()
     if obj.stock > 0:
         db.add(InventoryMovement(
             item_id=obj.id,
@@ -138,7 +137,8 @@ def create_item(payload: ItemIn, request: Request,
             movement_type="adjustment",
             user_id=user.id,
         ))
-        db.commit()
+    db.commit()
+    db.refresh(obj)
     log_activity(db, user_id=user.id, action="inventory.create",
                  entity="inventory_item", entity_id=obj.id,
                  metadata={"sku": obj.sku, "name": obj.name}, request=request)
