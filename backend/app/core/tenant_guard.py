@@ -28,8 +28,9 @@ def assert_own_tenant(user, obj_tenant_id: int | None, db) -> None:
     """
     if user.role == "superadmin":
         raise HTTPException(status.HTTP_403_FORBIDDEN, PHI_MSG)
+    # PHI records without an owning clinic must never become globally visible.
     if obj_tenant_id is None:
-        return
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Access denied: record has no clinic")
     scoped = tenant_scope_ids(user, db)
     if obj_tenant_id not in scoped:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Access denied: wrong clinic")
@@ -53,9 +54,15 @@ def tenant_scope_ids(user, db) -> set[int]:
     ids = {user.tenant_id}
     my_tenant = db.get(Tenant, user.tenant_id)
     if my_tenant and my_tenant.network_id:
+        # Query scalar IDs, not SQLAlchemy Row objects; the scope is later
+        # compared as integers and passed to SQL IN clauses.
         ids.update(
             db.query(Tenant.id)
-            .filter(Tenant.network_id == my_tenant.network_id, Tenant.status == "active")
+            .filter(
+                Tenant.network_id == my_tenant.network_id,
+                Tenant.status == "active",
+            )
+            .scalars()
             .all()
         )
     return ids
@@ -98,11 +105,15 @@ def check_network_access(user, target_tenant_id: int, db) -> bool:
       - both clinics share the same network_id (admin owns a network of clinics)
     Superadmin can NEVER access PHI data through network access.
     """
-    if user.role == "superadmin":
+    if not user or user.role == "superadmin":
         return False  # superadmin cannot access PHI even through network
+    if not user.tenant_id or not target_tenant_id:
+        return False
     if user.tenant_id == target_tenant_id:
         return True
-    # Check if both tenants share the same TenantNetwork
+    # Only clinic admins may cross clinic boundaries within their network.
+    if user.role != "admin":
+        return False
     from app.models import Tenant
     my_tenant = db.get(Tenant, user.tenant_id)
     target_tenant = db.get(Tenant, target_tenant_id)
