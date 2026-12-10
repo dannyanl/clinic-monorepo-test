@@ -56,15 +56,15 @@ def tenant_scope_ids(user, db) -> set[int]:
     if my_tenant and my_tenant.network_id:
         # Query scalar IDs, not SQLAlchemy Row objects; the scope is later
         # compared as integers and passed to SQL IN clauses.
-        ids.update(
+        network_ids = (
             db.query(Tenant.id)
             .filter(
                 Tenant.network_id == my_tenant.network_id,
                 Tenant.status == "active",
             )
-            .scalars()
             .all()
         )
+        ids.update(row[0] for row in network_ids)
     return ids
 
 
