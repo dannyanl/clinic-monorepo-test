@@ -9,7 +9,7 @@ from app.api.v1.dependencies.auth import get_current_active_user, require_permis
 from app.config.settings import settings
 from app.core.audit import log_activity
 from app.core.permissions import Role
-from app.core.tenant_guard import block_superadmin_phi, tenant_scope_ids
+from app.core.tenant_guard import assert_own_tenant, block_superadmin_phi, tenant_scope_ids
 from app.database.database import get_db
 from app.models import (
     Absence,
@@ -73,9 +73,8 @@ def _patient_for_user(user: User, db: Session, override_id: int | None) -> Patie
     p = db.get(Patient, override_id)
     if not p:
         raise HTTPException(404, "Patient not found")
-    # Staff must be in same clinic as patient
-    if user.tenant_id and p.tenant_id and user.tenant_id != p.tenant_id:
-        raise HTTPException(403, "Patient belongs to a different clinic")
+    # Staff may access only their clinic or an active clinic in their network.
+    assert_own_tenant(user, p.tenant_id, db)
     return p
 
 
@@ -134,9 +133,8 @@ def slots(
     doctor = db.get(Doctor, doctor_id, options=[joinedload(Doctor.schedules)])
     if not doctor:
         raise HTTPException(404, "Doctor not found")
-    # Tenant isolation: only allow viewing slots for doctors in same clinic
-    if me.role != "superadmin" and me.tenant_id and doctor.tenant_id and me.tenant_id != doctor.tenant_id:
-        raise HTTPException(403, "Access denied: wrong clinic")
+    block_superadmin_phi(me)
+    assert_own_tenant(me, doctor.tenant_id, db)
 
     target_date = datetime.fromisoformat(day).date()
     weekday = target_date.weekday()
@@ -202,9 +200,7 @@ def create_appointment(payload: AppointmentCreate, request: Request,
                     options=[joinedload(Doctor.user), joinedload(Doctor.schedules)])
     if not doctor:
         raise HTTPException(404, "Doctor not found")
-    # Doctor must be in same clinic
-    if user.tenant_id and doctor.tenant_id and user.tenant_id != doctor.tenant_id:
-        raise HTTPException(403, "Doctor belongs to a different clinic")
+    assert_own_tenant(user, doctor.tenant_id, db)
 
     patient = _patient_for_user(user, db, payload.patient_id)
     starts = payload.starts_at if payload.starts_at.tzinfo else payload.starts_at.replace(tzinfo=timezone.utc)
@@ -235,7 +231,7 @@ def create_appointment(payload: AppointmentCreate, request: Request,
         reason=payload.reason,
         is_telemedicine=is_tele,
         telemedicine_url=tele_url,
-        tenant_id=user.tenant_id,
+        tenant_id=doctor.tenant_id,
     )
     db.add(appt); db.commit()
     db.refresh(appt)
@@ -265,8 +261,7 @@ def create_series(payload: AppointmentSeriesCreate, request: Request,
     doctor = db.get(Doctor, payload.doctor_id, options=[joinedload(Doctor.schedules)])
     if not doctor:
         raise HTTPException(404, "Doctor not found")
-    if user.tenant_id and doctor.tenant_id and user.tenant_id != doctor.tenant_id:
-        raise HTTPException(403, "Doctor belongs to a different clinic")
+    assert_own_tenant(user, doctor.tenant_id, db)
     patient = _patient_for_user(user, db, payload.patient_id)
     series = AppointmentSeries(
         doctor_id=doctor.id, patient_id=patient.id,
@@ -292,7 +287,7 @@ def create_series(payload: AppointmentSeriesCreate, request: Request,
                 series_id=series.id, starts_at=starts, ends_at=ends,
                 reason=payload.reason, status=AppointmentStatus.PENDING.value,
                 appointment_type=appt_type, duration_minutes=minutes,
-                tenant_id=user.tenant_id,
+                tenant_id=doctor.tenant_id,
             )
             db.add(a); created.append(a)
         cur_date += timedelta(days=7)
@@ -337,9 +332,8 @@ def list_appointments(
             return []
         q = q.filter(Appointment.doctor_id == d.id)
     else:
-        # admin / receptionist / etc — strict tenant filter
-        if user.tenant_id:
-            q = q.filter(Appointment.tenant_id.in_(tenant_scope_ids(user, db)))
+        # Staff queries are always scoped; an empty scope must return no rows.
+        q = q.filter(Appointment.tenant_id.in_(tenant_scope_ids(user, db)))
 
     if status:
         q = q.filter(Appointment.status == status)
@@ -367,9 +361,7 @@ def update_appointment(appt_id: int, payload: AppointmentUpdate,
     ])
     if not a:
         raise HTTPException(404, "Not found")
-    # Tenant isolation
-    if user.tenant_id and a.tenant_id and user.tenant_id != a.tenant_id:
-        raise HTTPException(403, "Access denied: wrong clinic")
+    assert_own_tenant(user, a.tenant_id, db)
     if user.role == "patient":
         p = db.query(Patient).filter(Patient.user_id == user.id).first()
         if not p or p.id != a.patient_id:
@@ -417,8 +409,7 @@ def check_in(appt_id: int, request: Request,
     ])
     if not a:
         raise HTTPException(404, "Not found")
-    if user.tenant_id and a.tenant_id and user.tenant_id != a.tenant_id:
-        raise HTTPException(403, "Access denied: wrong clinic")
+    assert_own_tenant(user, a.tenant_id, db)
     a.status = AppointmentStatus.CHECKED_IN.value
     db.commit(); db.refresh(a)
     log_activity(db, user_id=user.id, action="appointment.check_in",
@@ -436,8 +427,7 @@ def delete_appointment(appt_id: int, request: Request,
     a = db.get(Appointment, appt_id)
     if not a:
         raise HTTPException(404, "Not found")
-    if user.tenant_id and a.tenant_id and user.tenant_id != a.tenant_id:
-        raise HTTPException(403, "Access denied: wrong clinic")
+    assert_own_tenant(user, a.tenant_id, db)
     if user.role == "patient":
         p = db.query(Patient).filter(Patient.user_id == user.id).first()
         if not p or p.id != a.patient_id:
