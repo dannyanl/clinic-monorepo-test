@@ -484,6 +484,7 @@ def update_appointment(appt_id: int, payload: AppointmentUpdate,
             raise HTTPException(400, "Invalid appointment type") from exc
         minutes = _resolve_duration(locked_doctor, starts.weekday(), appt_type)
         ends = starts + timedelta(minutes=minutes)
+        _validate_booking_window(db, locked_doctor, starts, ends, a.location_id)
         if _has_overlap(db, a.doctor_id, starts, ends, exclude_id=a.id):
             raise HTTPException(409, "Slot already taken")
         a.starts_at, a.ends_at = starts, ends
