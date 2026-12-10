@@ -1,10 +1,10 @@
 import json
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel
-from sqlalchemy.orm import Session
+from sqlalchemy import or_\nfrom sqlalchemy.orm import Session
 
 from app.api.v1.dependencies.auth import (
     get_current_active_user,
@@ -36,8 +36,12 @@ class AcceptIn(BaseModel):
 
 
 @router.get("/policies/active")
-def active_policies(db: Session = Depends(get_db)):
-    rows = db.query(PrivacyPolicy).filter(PrivacyPolicy.active == "true").all()
+def active_policies(user: User = Depends(get_current_active_user),
+                    db: Session = Depends(get_db)):
+    rows = db.query(PrivacyPolicy).filter(
+        PrivacyPolicy.active == "true",
+        or_(PrivacyPolicy.tenant_id.is_(None), PrivacyPolicy.tenant_id == user.tenant_id),
+    ).all()
     return [{"id": r.id, "kind": r.kind, "version": r.version,
              "content": r.content, "effective_at": r.effective_at} for r in rows]
 
@@ -46,6 +50,8 @@ def active_policies(db: Session = Depends(get_db)):
             dependencies=[Depends(require_permission("admin", "write", "admin"))])
 def create_policy(payload: PolicyIn, user: User = Depends(get_current_active_user),
                   db: Session = Depends(get_db)):
+    if not user.tenant_id:
+        raise HTTPException(403, "Clinic membership required")
     # Policies are clinic-scoped; changing one clinic must not deactivate
     # another clinic's active policy.
     db.query(PrivacyPolicy).filter(
@@ -63,7 +69,7 @@ def accept_policy(payload: AcceptIn, request: Request,
                   user: User = Depends(get_current_active_user),
                   db: Session = Depends(get_db)):
     pol = db.get(PrivacyPolicy, payload.policy_id)
-    if not pol:
+    if not pol or pol.active != "true" or pol.tenant_id not in (None, user.tenant_id):
         raise HTTPException(404, "Not found")
     db.add(PolicyAcceptance(
         user_id=user.id, policy_id=pol.id,
@@ -79,7 +85,10 @@ def my_pending_policies(user: User = Depends(get_current_active_user),
                         db: Session = Depends(get_db)):
     accepted_ids = {a.policy_id for a in
                     db.query(PolicyAcceptance).filter(PolicyAcceptance.user_id == user.id).all()}
-    rows = db.query(PrivacyPolicy).filter(PrivacyPolicy.active == "true").all()
+    rows = db.query(PrivacyPolicy).filter(
+        PrivacyPolicy.active == "true",
+        or_(PrivacyPolicy.tenant_id.is_(None), PrivacyPolicy.tenant_id == user.tenant_id),
+    ).all()
     return [{"id": r.id, "kind": r.kind, "version": r.version}
             for r in rows if r.id not in accepted_ids]
 
@@ -89,7 +98,7 @@ def my_pending_policies(user: User = Depends(get_current_active_user),
             dependencies=[Depends(require_permission("admin", "read", "admin"))])
 def phi_logs(db: Session = Depends(get_db),
              user: User = Depends(get_current_active_user),
-             patient_id: int | None = None, limit: int = 200):
+             patient_id: int | None = None, limit: int = Query(200, ge=1, le=1000)):
     # Always scope audit records to the caller's clinic/network. Empty scope
     # yields no records rather than accidentally exposing the global table.
     scope = tenant_scope_ids(user, db)
@@ -98,7 +107,7 @@ def phi_logs(db: Session = Depends(get_db),
     ).order_by(PHIAccessLog.created_at.desc())
     if patient_id:
         q = q.filter(PHIAccessLog.patient_id == patient_id)
-    rows = q.limit(min(limit, 1000)).all()
+    rows = q.limit(limit).all()
     return [{"id": r.id, "user_id": r.user_id, "patient_id": r.patient_id,
              "action": r.action, "resource": r.resource, "resource_id": r.resource_id,
              "purpose": r.purpose, "ip": r.ip, "created_at": r.created_at} for r in rows]
