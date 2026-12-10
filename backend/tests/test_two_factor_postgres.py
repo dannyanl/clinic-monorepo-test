@@ -11,6 +11,7 @@ from uuid import uuid4
 import pyotp
 import pytest
 from sqlalchemy import inspect, text
+from passlib.hash import bcrypt
 
 from app.database.database import SessionLocal
 from app.models import TwoFactorSecret, User
@@ -94,6 +95,6 @@ def test_recovery_code_can_only_be_consumed_once_under_concurrency():
         import json
         remaining = json.loads(row.backup_codes or "[]")
         assert len(remaining) == 7
-        assert all(not __import__("passlib").hash.bcrypt.verify(recovery_code, h) for h in remaining)
+        assert all(not bcrypt.verify(recovery_code, hashed) for hashed in remaining)
     finally:
         db.close()
