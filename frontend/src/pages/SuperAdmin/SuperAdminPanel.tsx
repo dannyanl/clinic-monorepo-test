@@ -2,14 +2,14 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Building2, Plus, CheckCircle, XCircle, Edit3, Users, BarChart3,
-  Globe, Zap, AlertTriangle, TrendingUp, DollarSign
+  Globe, Zap, AlertTriangle, TrendingUp, DollarSign, Trash2, RotateCcw
 } from "lucide-react";
 import { Spinner } from "../../components/ui/Spinner";
 import Modal from "../../components/ui/Modal";
 import {
   listAllTenants, createTenant, updateTenantAdmin,
   suspendTenant, activateTenant, getSuperAdminStats,
-  type SuperAdminStats,
+  type SuperAdminStats, requestTenantDeletion, restoreTenant,
 } from "../../services/superadmin";
 import type { Tenant } from "../../types";
 import { useI18n } from "../../i18n";
@@ -70,6 +70,18 @@ export default function SuperAdminPanel() {
 
   const activate = useMutation({
     mutationFn: activateTenant,
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["all-tenants", "superadmin-stats"] }),
+    onError: (e: any) => alert(e?.response?.data?.detail || t("common.error")),
+  });
+
+  const requestDeletion = useMutation({
+    mutationFn: (id: number) => requestTenantDeletion(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["all-tenants", "superadmin-stats"] }),
+    onError: (e: any) => alert(e?.response?.data?.detail || t("common.error")),
+  });
+
+  const restore = useMutation({
+    mutationFn: restoreTenant,
     onSuccess: () => qc.invalidateQueries({ queryKey: ["all-tenants", "superadmin-stats"] }),
     onError: (e: any) => alert(e?.response?.data?.detail || t("common.error")),
   });
@@ -136,9 +148,11 @@ export default function SuperAdminPanel() {
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-extrabold text-lg">{ten.name}</span>
                     <span className="badge badge-blue capitalize">{ten.plan}</span>
-                    {ten.is_active
-                      ? <span className="flex items-center gap-1 text-emerald-600 text-xs font-semibold"><CheckCircle className="w-3.5 h-3.5" /> {t("superadmin.active")}</span>
-                      : <span className="flex items-center gap-1 text-rose-600 text-xs font-semibold"><XCircle className="w-3.5 h-3.5" /> {t("superadmin.inactive")}</span>}
+                    {ten.status === "deletion_pending"
+                      ? <span className="text-amber-700 text-xs font-semibold">Eliminación pendiente</span>
+                      : ten.is_active
+                        ? <span className="flex items-center gap-1 text-emerald-600 text-xs font-semibold"><CheckCircle className="w-3.5 h-3.5" /> {t("superadmin.active")}</span>
+                        : <span className="flex items-center gap-1 text-rose-600 text-xs font-semibold"><XCircle className="w-3.5 h-3.5" /> {t("superadmin.inactive")}</span>}
                   </div>
                   <div className="flex flex-wrap gap-x-4 gap-y-1 mt-1 text-xs text-ink-500">
                     <span className="font-mono">{ten.subdomain}.clinix.app</span>
@@ -152,18 +166,32 @@ export default function SuperAdminPanel() {
                     </div>
                   )}
                 </div>
-                <div className="flex gap-2 flex-shrink-0">
-                  <button className="btn-secondary btn-sm" onClick={() => openEdit(ten)}><Edit3 className="w-3.5 h-3.5" /></button>
-                  {ten.is_active ? (
-                    <button className="btn-danger btn-sm flex items-center gap-1.5" disabled={suspend.isPending}
-                      onClick={() => window.confirm(t("superadmin.suspendMsg", { name: ten.name })) && suspend.mutate(ten.id)}>
-                      <AlertTriangle className="w-3.5 h-3.5" /> {t("superadmin.deactivateTitle")}
+                <div className="flex gap-2 flex-shrink-0 flex-wrap">
+                  {ten.status === "deletion_pending" ? (
+                    <button className="btn-secondary btn-sm flex items-center gap-1.5 text-emerald-700 border-emerald-300"
+                      disabled={restore.isPending} onClick={() => window.confirm("¿Restaurar esta clínica y permitir nuevamente el acceso?") && restore.mutate(ten.id)}>
+                      <RotateCcw className="w-3.5 h-3.5" /> Restaurar
                     </button>
                   ) : (
-                    <button className="btn-secondary btn-sm flex items-center gap-1.5 text-emerald-700 border-emerald-300"
-                      disabled={activate.isPending} onClick={() => activate.mutate(ten.id)}>
-                      <CheckCircle className="w-3.5 h-3.5" /> {t("superadmin.activateAction")}
-                    </button>
+                    <>
+                      <button className="btn-secondary btn-sm" onClick={() => openEdit(ten)}><Edit3 className="w-3.5 h-3.5" /></button>
+                      {ten.is_active ? (
+                        <button className="btn-danger btn-sm flex items-center gap-1.5" disabled={suspend.isPending}
+                          onClick={() => window.confirm(t("superadmin.suspendMsg", { name: ten.name })) && suspend.mutate(ten.id)}>
+                          <AlertTriangle className="w-3.5 h-3.5" /> {t("superadmin.deactivateTitle")}
+                        </button>
+                      ) : (
+                        <button className="btn-secondary btn-sm flex items-center gap-1.5 text-emerald-700 border-emerald-300"
+                          disabled={activate.isPending} onClick={() => activate.mutate(ten.id)}>
+                          <CheckCircle className="w-3.5 h-3.5" /> {t("superadmin.activateAction")}
+                        </button>
+                      )}
+                      <button className="btn-danger btn-sm flex items-center gap-1.5"
+                        disabled={requestDeletion.isPending}
+                        onClick={() => window.confirm("Solicitar la eliminación de esta clínica? Sus datos médicos y de auditoría se conservarán; se bloqueará el acceso y podrá restaurarse.") && requestDeletion.mutate(ten.id)}>
+                        <Trash2 className="w-3.5 h-3.5" /> Solicitar baja
+                      </button>
+                    </>
                   )}
                 </div>
               </div>
