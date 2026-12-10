@@ -354,10 +354,14 @@ class TestRecurringAppointments:
         assert response.status_code == 409
         history = client.get("/api/v1/appointments", headers=_auth_header(admin_token))
         assert history.status_code == 200
-        matching = [
-            item for item in history.json()
-            if item["doctor_id"] == doctor_id
-            and datetime.fromisoformat(item["starts_at"]) >= starts
-            and datetime.fromisoformat(item["starts_at"]) < starts + timedelta(days=21)
-        ]
+        matching = []
+        for item in history.json():
+            item_start = datetime.fromisoformat(item["starts_at"])
+            if item_start.tzinfo is None:
+                item_start = item_start.replace(tzinfo=UTC)
+            if (
+                item["doctor_id"] == doctor_id
+                and starts <= item_start < starts + timedelta(days=21)
+            ):
+                matching.append(item)
         assert len(matching) == 1
