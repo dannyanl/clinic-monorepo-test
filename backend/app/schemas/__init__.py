@@ -4,7 +4,7 @@ from .auth import (
 )
 from .user import UserOut, UserUpdate, UserCreate, UserMeOut, ClinicRolePermissionOut
 from .specialty import SpecialtyOut, SpecialtyCreate, SpecialtyUpdate
-from .doctor import DoctorOut, DoctorCreate, DoctorUpdate
+from .doctor import DoctorOut, DoctorDirectoryOut, DoctorCreate, DoctorUpdate
 from .patient import PatientOut, PatientCreate, PatientUpdate
 from .schedule import ScheduleOut, ScheduleCreate, AbsenceOut, AbsenceCreate
 from .appointment import (
