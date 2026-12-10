@@ -459,3 +459,44 @@ class TestAppointmentDetail:
             headers=_auth_header(admin_token),
         )
         assert response.status_code == 404
+
+
+class TestTelemedicineBooking:
+    def test_telemedicine_requires_doctor_acceptance(self, client, admin_token):
+        doctor_id, patient_id = _seed(client, admin_token)
+        now = datetime.now(UTC)
+        days_ahead = (0 - now.weekday()) % 7
+        if days_ahead == 0 and now.hour >= 10:
+            days_ahead = 7
+        starts = (now + timedelta(days=days_ahead)).replace(
+            hour=10, minute=0, second=0, microsecond=0,
+        )
+        payload = {
+            "doctor_id": doctor_id,
+            "patient_id": patient_id,
+            "starts_at": starts.isoformat(),
+            "appointment_type": "telemedicine",
+            "is_telemedicine": True,
+        }
+        rejected = client.post(
+            "/api/v1/appointments",
+            headers=_auth_header(admin_token),
+            json=payload,
+        )
+        assert rejected.status_code == 409
+        assert "does not accept telemedicine" in rejected.json()["detail"]
+
+        enabled = client.patch(
+            f"/api/v1/doctors/{doctor_id}",
+            headers=_auth_header(admin_token),
+            json={"accepts_telemedicine": True},
+        )
+        assert enabled.status_code == 200, enabled.text
+        accepted = client.post(
+            "/api/v1/appointments",
+            headers=_auth_header(admin_token),
+            json=payload,
+        )
+        assert accepted.status_code == 201, accepted.text
+        assert accepted.json()["is_telemedicine"] is True
+        assert accepted.json()["telemedicine_url"]
