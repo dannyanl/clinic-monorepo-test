@@ -226,7 +226,7 @@ export default function MySchedulePage() {
                   {a.reason && <span className="text-amber-700 text-sm ml-2">· {a.reason}</span>}
                 </div>
                 <div className={`text-xs font-semibold px-2 py-0.5 rounded-lg ${new Date(a.end_date + "T23:59:59") < new Date() ? "bg-ink-100 text-ink-400" : "bg-amber-100 text-amber-700"}`}>
-                  {new Date(a.date) < new Date() ? "Pasado" : "Próximo"}
+                  {new Date(a.end_date + "T23:59:59") < new Date() ? "Pasado" : "Próximo"}
                 </div>
               </div>
             ))}
