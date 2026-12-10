@@ -32,7 +32,7 @@ def resolve_tenant(request: Request, db: Session) -> Optional[Tenant]:
     host = (request.headers.get("host") or "").split(":")[0].lower()
     tenant: Optional[Tenant] = None
     if slug:
-        tenant = db.query(Tenant).filter(Tenant.slug == slug).first()
+        tenant = db.query(Tenant).filter(Tenant.slug == slug, Tenant.status == "active").first()
     if not tenant and host:
-        tenant = db.query(Tenant).filter(Tenant.custom_domain == host).first()
+        tenant = db.query(Tenant).filter(Tenant.custom_domain == host, Tenant.status == "active").first()
     return tenant
