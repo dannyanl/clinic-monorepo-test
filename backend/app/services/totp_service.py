@@ -6,7 +6,16 @@ from passlib.hash import bcrypt
 from sqlalchemy.orm import Session
 
 from app.config.settings import settings
+from app.core.security import now_utc
 from app.models import TwoFactorSecret, User
+
+
+def is_enabled(db: Session, user: User) -> bool:
+    """Treat the persisted factor as authoritative even if the user flag is stale."""
+    return db.query(TwoFactorSecret.id).filter(
+        TwoFactorSecret.user_id == user.id,
+        TwoFactorSecret.enabled.is_(True),
+    ).first() is not None
 
 
 def get_setup(db: Session, user: User) -> tuple[TwoFactorSecret | None, str | None]:
@@ -40,7 +49,6 @@ def setup(
     if row and row.enabled:
         if not current_code or not verify_totp_code(db, user, current_code):
             raise ValueError("Current authenticator code is required to rotate 2FA")
-        # The previous factor is no longer valid once its secret is rotated.
         user.two_factor_enabled = False
 
     secret = pyotp.random_base32()
@@ -72,6 +80,7 @@ def confirm(db: Session, user: User, code: str) -> bool:
     if not pyotp.TOTP(row.secret).verify(code, valid_window=1):
         return False
     row.enabled = True
+    row.confirmed_at = now_utc()
     user.two_factor_enabled = True
     db.commit()
     return True
