@@ -1,4 +1,4 @@
-from sqlalchemy import Column, ForeignKey, Integer, Numeric, String, Text
+from sqlalchemy import Boolean, Column, ForeignKey, Integer, Numeric, String, Text
 from sqlalchemy.orm import relationship
 
 from app.database.database import Base
@@ -18,6 +18,7 @@ class Doctor(Base):
     bio = Column(Text)
     consultation_fee = Column(Numeric(10, 2), nullable=False, default=0)
     consultation_currency = Column(String(8), nullable=False, server_default="USD")
+    accepts_telemedicine = Column(Boolean, nullable=False, default=False, server_default="false")
 
     user = relationship("User", back_populates="doctor")
     specialty = relationship("Specialty", back_populates="doctors")
