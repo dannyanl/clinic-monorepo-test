@@ -12,7 +12,7 @@ def _clinic_and_admin():
     db.add(tenant)
     db.flush()
     admin = User(
-        email=f"delete-admin-{suffix}@clinic.test",
+        email=f"delete-admin-{suffix}@clinic.app",
         full_name="Clinic Admin",
         hashed_password=hash_password("ClinicAdmin123!"),
         role="admin",
