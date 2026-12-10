@@ -5,7 +5,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.api.v1.dependencies.auth import get_current_active_user, require_permission
+from app.api.v1.dependencies.auth import get_current_active_user, require_superadmin
 from app.core.permissions import Role
 from app.core.security import hash_password
 from app.database.database import get_db
@@ -90,7 +90,7 @@ def _to_out(t: Tenant, stats: dict | None = None) -> SuperAdminTenantOut:
 
 
 @router.get("/stats", response_model=SuperAdminStats,
-            dependencies=[Depends(require_permission("admin", "read", Role.SUPERADMIN))])
+            dependencies=[Depends(require_superadmin)])
 def get_stats(db: Session = Depends(get_db)):
     today = datetime.now(timezone.utc).date()
     start_today = datetime.combine(today, datetime.min.time()).replace(tzinfo=timezone.utc)
@@ -131,7 +131,7 @@ def get_stats(db: Session = Depends(get_db)):
 
 
 @router.get("/tenants", response_model=list[SuperAdminTenantOut],
-            dependencies=[Depends(require_permission("admin", "read", Role.SUPERADMIN))])
+            dependencies=[Depends(require_superadmin)])
 def list_tenants(db: Session = Depends(get_db)):
     tenants = db.query(Tenant).order_by(Tenant.created_at.desc()).all()
     result = []
@@ -162,7 +162,7 @@ def list_tenants(db: Session = Depends(get_db)):
 
 
 @router.post("/tenants", response_model=SuperAdminTenantOut, status_code=201,
-             dependencies=[Depends(require_permission("admin", "write", Role.SUPERADMIN))])
+             dependencies=[Depends(require_superadmin)])
 def create_tenant(payload: TenantCreateSA, db: Session = Depends(get_db)):
     if db.query(Tenant).filter(Tenant.slug == payload.subdomain).first():
         raise HTTPException(409, "Subdomain already in use")
@@ -195,7 +195,7 @@ def create_tenant(payload: TenantCreateSA, db: Session = Depends(get_db)):
 
 
 @router.patch("/tenants/{tid}", response_model=SuperAdminTenantOut,
-              dependencies=[Depends(require_permission("admin", "write", Role.SUPERADMIN))])
+              dependencies=[Depends(require_superadmin)])
 def update_tenant(tid: int, payload: TenantUpdateSA, db: Session = Depends(get_db)):
     t = db.get(Tenant, tid)
     if not t:
@@ -216,7 +216,7 @@ def update_tenant(tid: int, payload: TenantUpdateSA, db: Session = Depends(get_d
 
 
 @router.post("/tenants/{tid}/suspend", response_model=SuperAdminTenantOut,
-             dependencies=[Depends(require_permission("admin", "write", Role.SUPERADMIN))])
+             dependencies=[Depends(require_superadmin)])
 def suspend_tenant(tid: int, db: Session = Depends(get_db)):
     t = db.get(Tenant, tid)
     if not t:
@@ -232,7 +232,7 @@ def suspend_tenant(tid: int, db: Session = Depends(get_db)):
 
 
 @router.post("/tenants/{tid}/activate", response_model=SuperAdminTenantOut,
-             dependencies=[Depends(require_permission("admin", "write", Role.SUPERADMIN))])
+             dependencies=[Depends(require_superadmin)])
 def activate_tenant(tid: int, db: Session = Depends(get_db)):
     t = db.get(Tenant, tid)
     if not t:
@@ -246,7 +246,7 @@ def activate_tenant(tid: int, db: Session = Depends(get_db)):
 
 
 @router.delete("/tenants/{tid}", status_code=204,
-               dependencies=[Depends(require_permission("admin", "delete", Role.SUPERADMIN))])
+               dependencies=[Depends(require_superadmin)])
 def delete_tenant(
     tid: int,
     reason: str | None = Query(default=None, max_length=500),
@@ -267,7 +267,7 @@ def delete_tenant(
 
 
 @router.post("/tenants/{tid}/restore", response_model=SuperAdminTenantOut,
-             dependencies=[Depends(require_permission("admin", "write", Role.SUPERADMIN))])
+             dependencies=[Depends(require_superadmin)])
 def restore_tenant(tid: int, db: Session = Depends(get_db)):
     """Restore a clinic previously marked as pending deletion."""
     t = db.query(Tenant).filter(Tenant.id == tid).with_for_update().first()
