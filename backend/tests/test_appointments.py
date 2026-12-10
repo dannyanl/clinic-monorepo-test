@@ -167,7 +167,11 @@ class TestAppointmentDelete:
 class TestAppointmentAuthorization:
     def test_invalid_status_is_rejected(self, client, admin_token):
         doctor_id, patient_id = _seed(client, admin_token)
-        starts = datetime.now(UTC) + timedelta(days=8)
+        now = datetime.now(UTC)
+        days_ahead = (0 - now.weekday()) % 7
+        if days_ahead == 0 and now.hour >= 10:
+            days_ahead = 7
+        starts = (now + timedelta(days=days_ahead)).replace(hour=10, minute=0, second=0, microsecond=0)
         created = client.post("/api/v1/appointments", headers=_auth_header(admin_token), json={
             "doctor_id": doctor_id,
             "patient_id": patient_id,
@@ -206,7 +210,17 @@ class TestAppointmentAuthorization:
             "password": "SecurePass123!",
         })
         assert patient.status_code == 201, patient.text
-        starts = datetime.now(UTC) + timedelta(days=9)
+        now = datetime.now(UTC)
+        days_ahead = (0 - now.weekday()) % 7
+        if days_ahead == 0 and now.hour >= 11:
+            days_ahead = 7
+        starts = (now + timedelta(days=days_ahead)).replace(hour=11, minute=0, second=0, microsecond=0)
+        schedule = client.post(
+            f"/api/v1/doctors/{doctor.json()['id']}/schedules",
+            headers=_auth_header(admin_token),
+            json={"weekday": starts.weekday(), "start_time": "09:00", "end_time": "17:00", "slot_minutes": 30},
+        )
+        assert schedule.status_code == 201, schedule.text
         created = client.post("/api/v1/appointments", headers=_auth_header(admin_token), json={
             "doctor_id": doctor.json()["id"],
             "patient_id": patient.json()["id"],
