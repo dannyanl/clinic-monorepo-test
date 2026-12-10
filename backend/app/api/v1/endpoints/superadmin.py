@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta, timezone
 import json
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, EmailStr
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -251,10 +251,10 @@ def activate_tenant(tid: int, db: Session = Depends(get_db)):
                dependencies=[Depends(require_superadmin)])
 def delete_tenant(
     tid: int,
+    request: Request,
     reason: str | None = Query(default=None, max_length=500),
     db: Session = Depends(get_db),
     actor: User = Depends(get_current_active_user),
-    request: Request = None,
 ):
     """Request clinic deletion without physically deleting clinical or audit data."""
     t = db.query(Tenant).filter(Tenant.id == tid).with_for_update().first()
@@ -282,9 +282,9 @@ def delete_tenant(
              dependencies=[Depends(require_superadmin)])
 def restore_tenant(
     tid: int,
+    request: Request,
     db: Session = Depends(get_db),
     actor: User = Depends(get_current_active_user),
-    request: Request = None,
 ):
     """Restore a clinic previously marked as pending deletion."""
     t = db.query(Tenant).filter(Tenant.id == tid).with_for_update().first()
