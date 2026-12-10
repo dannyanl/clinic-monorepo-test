@@ -365,3 +365,64 @@ class TestRecurringAppointments:
             ):
                 matching.append(item)
         assert len(matching) == 1
+
+
+class TestAppointmentCheckInAndDeletion:
+    def test_check_in_requires_confirmed_status(self, client, admin_token):
+        doctor_id, patient_id = _seed(client, admin_token)
+        now = datetime.now(UTC)
+        days_ahead = (0 - now.weekday()) % 7
+        if days_ahead == 0 and now.hour >= 10:
+            days_ahead = 7
+        starts = (now + timedelta(days=days_ahead)).replace(
+            hour=10, minute=0, second=0, microsecond=0,
+        )
+        created = client.post("/api/v1/appointments", headers=_auth_header(admin_token), json={
+            "doctor_id": doctor_id, "patient_id": patient_id,
+            "starts_at": starts.isoformat(),
+        })
+        assert created.status_code == 201, created.text
+        response = client.post(
+            f"/api/v1/appointments/{created.json()['id']}/check-in",
+            headers=_auth_header(admin_token),
+        )
+        assert response.status_code == 409
+
+    def test_completed_appointment_cannot_be_deleted(self, client, admin_token):
+        doctor_id, patient_id = _seed(client, admin_token)
+        now = datetime.now(UTC)
+        days_ahead = (0 - now.weekday()) % 7
+        if days_ahead == 0 and now.hour >= 12:
+            days_ahead = 7
+        starts = (now + timedelta(days=days_ahead)).replace(
+            hour=12, minute=0, second=0, microsecond=0,
+        )
+        created = client.post("/api/v1/appointments", headers=_auth_header(admin_token), json={
+            "doctor_id": doctor_id, "patient_id": patient_id,
+            "starts_at": starts.isoformat(),
+        })
+        assert created.status_code == 201, created.text
+        appointment_id = created.json()["id"]
+        confirmed = client.patch(
+            f"/api/v1/appointments/{appointment_id}",
+            headers=_auth_header(admin_token),
+            json={"status": "confirmed"},
+        )
+        assert confirmed.status_code == 200, confirmed.text
+        completed = client.patch(
+            f"/api/v1/appointments/{appointment_id}",
+            headers=_auth_header(admin_token),
+            json={"status": "completed"},
+        )
+        assert completed.status_code == 200, completed.text
+
+        deleted = client.delete(
+            f"/api/v1/appointments/{appointment_id}",
+            headers=_auth_header(admin_token),
+        )
+        assert deleted.status_code == 409
+        detail = client.get(
+            "/api/v1/appointments",
+            headers=_auth_header(admin_token),
+        )
+        assert any(item["id"] == appointment_id for item in detail.json())
