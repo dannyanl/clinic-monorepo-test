@@ -117,6 +117,25 @@ def test_records_without_tenant_are_denied():
         db.close()
 
 
+def test_network_access_denied_when_either_clinic_is_suspended():
+    db = SessionLocal()
+    try:
+        network = TenantNetwork(name=f"Network {_suffix()}")
+        db.add(network)
+        db.flush()
+        own = _tenant(db, network_id=network.id)
+        suspended_peer = _tenant(db, network_id=network.id, status="suspended")
+        admin = _user(db, own.id, "admin")
+        db.commit()
+
+        assert check_network_access(admin, suspended_peer.id, db) is False
+        own.status = "suspended"
+        db.commit()
+        assert check_network_access(admin, own.id, db) is False
+    finally:
+        db.close()
+
+
 def test_users_without_tenant_have_no_network_access():
     db = SessionLocal()
     try:
