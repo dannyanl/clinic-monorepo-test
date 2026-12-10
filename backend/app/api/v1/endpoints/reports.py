@@ -2,7 +2,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import func
+from sqlalchemy import case, func
 from sqlalchemy.orm import Session, joinedload
 
 from app.api.v1.dependencies.auth import get_current_active_user, require_permission
@@ -252,10 +252,10 @@ def cancellations(
         db.query(
             func.count(Appointment.id),
             func.coalesce(func.sum(
-                func.case((Appointment.status == AppointmentStatus.CANCELLED.value, 1), else_=0)
+                case((Appointment.status == AppointmentStatus.CANCELLED.value, 1), else_=0)
             ), 0),
             func.coalesce(func.sum(
-                func.case((Appointment.status == AppointmentStatus.NO_SHOW.value, 1), else_=0)
+                case((Appointment.status == AppointmentStatus.NO_SHOW.value, 1), else_=0)
             ), 0),
         )
         .filter(
