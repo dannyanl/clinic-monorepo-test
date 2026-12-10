@@ -71,6 +71,7 @@ export default function MySchedulePage() {
     mutationFn: () => updateDoctor(doctorId!, {
       bio: profile.bio || undefined,
       consultation_fee: profile.consultation_fee ? Number(profile.consultation_fee) : undefined,
+      accepts_telemedicine: profile.accepts_telemedicine,
     }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["my-doctor-profile"] }); setEditModal(false); },
     onError: (e: any) => setErr(e?.response?.data?.detail ?? "Error al actualizar perfil"),
