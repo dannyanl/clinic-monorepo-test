@@ -136,6 +136,13 @@ def test_doctor_can_only_read_payments_for_own_appointments(client, admin_token)
     try:
         own_appointment = db.get(Appointment, own_appointment_id)
         doctor_email = own_appointment.doctor.user.email
+        own_payment = Payment(
+            appointment_id=own_appointment_id,
+            amount=Decimal("125.00"),
+            currency="USD",
+            provider="manual",
+            status="pending",
+        )
         other_payment = Payment(
             appointment_id=other_appointment_id,
             amount=Decimal("125.00"),
@@ -143,7 +150,7 @@ def test_doctor_can_only_read_payments_for_own_appointments(client, admin_token)
             provider="manual",
             status="pending",
         )
-        db.add(other_payment)
+        db.add_all([own_payment, other_payment])
         db.commit()
     finally:
         db.close()
@@ -159,7 +166,7 @@ def test_doctor_can_only_read_payments_for_own_appointments(client, admin_token)
         f"/api/v1/payments/appointment/{own_appointment_id}",
         headers=doctor_headers,
     )
-    assert own.status_code == 404  # no payment exists for the doctor's own appointment
+    assert own.status_code == 200, own.text
 
     other = client.get(
         f"/api/v1/payments/appointment/{other_appointment_id}",
