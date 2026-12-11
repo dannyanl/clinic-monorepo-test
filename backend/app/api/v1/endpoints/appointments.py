@@ -64,7 +64,10 @@ def _serialize(a: Appointment) -> AppointmentOut:
 
 def _patient_for_user(user: User, db: Session, override_id: int | None) -> Patient:
     if user.role == "patient":
-        p = db.query(Patient).filter(Patient.user_id == user.id).first()
+        p = db.query(Patient).filter(
+            Patient.user_id == user.id,
+            Patient.tenant_id == user.tenant_id,
+        ).first()
         if not p:
             raise HTTPException(404, "Patient profile missing")
         return p
