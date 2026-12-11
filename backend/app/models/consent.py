@@ -18,8 +18,9 @@ class ConsentSignature(Base):
     __tablename__ = "consent_signatures"
     __table_args__ = (
         Index(
-            "ix_consent_signature_patient_template_version",
+            "uq_consent_signature_patient_template_version",
             "patient_id", "template_id", "template_version",
+            unique=True,
         ),
     )
 
