@@ -202,3 +202,14 @@ class TestRoleIsolation:
             clinic_role_id=7, tenant_id=1, role="admin",
         )
         assert get_role_permission_map(admin, FakeDB()) == {}
+
+    def test_last_active_admin_cannot_disable_themselves(self, client, admin_token):
+        users = client.get("/api/v1/users/", headers=_auth_headers(admin_token))
+        assert users.status_code == 200, users.text
+        admin = next(user for user in users.json() if user["role"] == "admin")
+        response = client.patch(
+            f"/api/v1/users/{admin['id']}",
+            json={"is_active": False},
+            headers=_auth_headers(admin_token),
+        )
+        assert response.status_code == 409, response.text
