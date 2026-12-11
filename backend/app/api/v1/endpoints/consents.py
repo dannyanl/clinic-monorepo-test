@@ -121,17 +121,18 @@ def sign(payload: SignIn, request: Request,
     )
     try:
         db.add(sig)
-        db.commit()
+        # Flush assigns the signature ID without committing it. log_phi() commits
+        # both the signature and its PHI audit event in the same transaction.
+        db.flush()
+        log_phi(
+            db, user_id=user.id, patient_id=p.id, action="edit",
+            resource="consent_signature", resource_id=sig.id,
+            tenant_id=p.tenant_id, request=request,
+        )
         db.refresh(sig)
     except IntegrityError as exc:
         db.rollback()
         raise HTTPException(409, "This consent version has already been signed") from exc
-
-    log_phi(
-        db, user_id=user.id, patient_id=p.id, action="edit",
-        resource="consent_signature", resource_id=sig.id,
-        tenant_id=p.tenant_id, request=request,
-    )
     return {"id": sig.id, "template_id": t.id, "template_version": t.version,
             "signed_at": sig.signed_at}
 
