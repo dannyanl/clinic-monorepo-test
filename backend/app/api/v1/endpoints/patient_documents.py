@@ -52,11 +52,10 @@ def _valid_file_signature(mime_type: str, header: bytes) -> bool:
     if mime_type == "image/webp":
         return len(header) >= 12 and header[:4] == b"RIFF" and header[8:12] == b"WEBP"
     if mime_type == "application/msword":
-        return header.startswith(b"\xd0\\xcf\\x11\xe0\xa1\xb1\x1a\xe1")
+        return header.startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1")
     if mime_type == "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
-        return header.startswith(b"PK\x03\\x04")
+        return header.startswith(b"PK\x03\x04")
     return False
-
 
 def _patient_for_request(user: User, patient_id: int, db: Session) -> Patient:
     if user.role == "superadmin":
