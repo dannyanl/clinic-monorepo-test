@@ -100,7 +100,7 @@ def _patient_for_request(
 
 def _safe_upload_name(filename: str | None) -> str:
     # Strip both POSIX and Windows path components; never persist a client path.
-    name = (filename or "document").replace("\\\\", "/").split("/")[-1].strip()
+    name = (filename or "document").replace("\\", "/").split("/")[-1].strip()
     if not name or name in {".", ".."}:
         name = "document"
     return name[:255]
