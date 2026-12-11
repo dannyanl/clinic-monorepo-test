@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.api.v1.dependencies.auth import get_current_active_user, require_permission
 from app.core.permissions import Role
 from app.core.security import hash_password
+from app.core.phi_audit import log_phi, log_phi_batch
 from app.core.tenant_guard import assert_own_tenant, block_superadmin_phi, tenant_scope_ids
 from app.database.database import get_db
 from app.models import Appointment, Doctor, Patient, User
@@ -50,7 +51,15 @@ def list_patients(
     query = query.filter(Patient.tenant_id.in_(tenant_scope_ids(me, db)))
     if q:
         query = query.join(User).filter(User.full_name.ilike(f"%{q}%"))
-    return [_to_out(p) for p in query.all()]
+    patients = query.all()
+    log_phi_batch(
+        db, user_id=me.id, action="read", resource="patient",
+        accesses=[
+            {"patient_id": patient.id, "tenant_id": patient.tenant_id, "resource_id": patient.id}
+            for patient in patients
+        ],
+    )
+    return [_to_out(p) for p in patients]
 
 
 @router.get("/me", response_model=PatientOut)
@@ -62,6 +71,8 @@ def get_me_patient(db: Session = Depends(get_db), me: User = Depends(get_current
     ).first()
     if not p:
         raise HTTPException(404, "Not a patient")
+    log_phi(db, user_id=me.id, patient_id=p.id, action="read",
+            resource="patient", resource_id=p.id, tenant_id=p.tenant_id)
     return _to_out(p)
 
 
@@ -75,6 +86,8 @@ def get_patient(patient_id: int, db: Session = Depends(get_db),
     if not p:
         raise HTTPException(404, "Not found")
     _guard_patient(p, me, db)
+    log_phi(db, user_id=me.id, patient_id=p.id, action="read",
+            resource="patient", resource_id=p.id, tenant_id=p.tenant_id)
     return _to_out(p)
 
 
@@ -97,7 +110,11 @@ def create_patient(payload: PatientCreate, db: Session = Depends(get_db),
         dni=payload.dni, birth_date=payload.birth_date,
         blood_type=payload.blood_type, allergies=payload.allergies, notes=payload.notes,
     )
-    db.add(p); db.commit(); db.refresh(p)
+    db.add(p)
+    db.flush()
+    log_phi(db, user_id=me.id, patient_id=p.id, action="create",
+            resource="patient", resource_id=p.id, tenant_id=p.tenant_id)
+    db.refresh(p)
     return _to_out(p)
 
 
@@ -119,7 +136,9 @@ def update_patient(patient_id: int, payload: PatientUpdate, db: Session = Depend
             setattr(p.user, k, data.pop(k))
     for k, v in data.items():
         setattr(p, k, v)
-    db.commit(); db.refresh(p)
+    log_phi(db, user_id=me.id, patient_id=p.id, action="update",
+            resource="patient", resource_id=p.id, tenant_id=p.tenant_id)
+    db.refresh(p)
     return _to_out(p)
 
 
@@ -145,6 +164,17 @@ def patient_history(patient_id: int, db: Session = Depends(get_db),
         history_query = history_query.filter(Appointment.doctor_id == doctor.id)
     items = history_query.order_by(Appointment.starts_at.desc()).all()
     out = []
+    log_phi(
+        db, user_id=me.id, patient_id=p.id, action="read",
+        resource="patient_history", resource_id=p.id, tenant_id=p.tenant_id,
+    )
+    log_phi_batch(
+        db, user_id=me.id, action="read", resource="appointment",
+        accesses=[
+            {"patient_id": item.patient_id, "tenant_id": item.tenant_id, "resource_id": item.id}
+            for item in items
+        ],
+    )
     for a in items:
         out.append(AppointmentOut(
             id=a.id, doctor_id=a.doctor_id, patient_id=a.patient_id,
@@ -171,4 +201,5 @@ def delete_patient(patient_id: int, db: Session = Depends(get_db),
     if p.user:
         p.user.deleted_at = now
         p.user.is_active = False
-    db.commit()
+    log_phi(db, user_id=me.id, patient_id=p.id, action="delete",
+            resource="patient", resource_id=p.id, tenant_id=p.tenant_id)
