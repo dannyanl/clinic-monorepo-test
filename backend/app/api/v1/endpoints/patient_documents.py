@@ -57,7 +57,9 @@ def _valid_file_signature(mime_type: str, header: bytes) -> bool:
         return header.startswith(b"PK\x03\x04")
     return False
 
-def _patient_for_request(user: User, patient_id: int, db: Session) -> Patient:
+def _patient_for_request(
+    user: User, patient_id: int, db: Session, *, action: str = "read"
+) -> Patient:
     if user.role == "superadmin":
         block_superadmin_phi(user)
 
@@ -72,7 +74,7 @@ def _patient_for_request(user: User, patient_id: int, db: Session) -> Patient:
         return patient
 
     require_permission(
-        "medical_records", "read", "admin", "doctor"
+        "medical_records", action, "admin", "doctor"
     )(user, db)
     patient = db.query(Patient).filter(
         Patient.id == patient_id,
@@ -139,7 +141,7 @@ async def upload_document(
         except ValueError as exc:
             raise HTTPException(422, "Invalid document_date") from exc
 
-    patient = _patient_for_request(user, patient_id, db)
+    patient = _patient_for_request(user, patient_id, db, action="write")
     mime_type = file.content_type or ""
     if mime_type not in _ALLOWED_MIME:
         raise HTTPException(415, "File type is not allowed")
