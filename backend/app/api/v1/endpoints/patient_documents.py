@@ -4,6 +4,7 @@ from datetime import datetime
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session
 
@@ -13,6 +14,7 @@ from app.core.phi_audit import log_phi
 from app.core.tenant_guard import block_superadmin_phi, tenant_scope_ids
 from app.database.database import get_db
 from app.models import Doctor, MedicalRecord, Patient, PatientDocument, User
+from app.services.storage_service import open_for_download
 
 router = APIRouter()
 
@@ -256,6 +258,44 @@ def list_documents(
         )
         for doc in docs
     ]
+
+
+@router.get("/{doc_id}/download")
+def download_document(
+    doc_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_active_user),
+):
+    block_superadmin_phi(user)
+    doc = db.get(PatientDocument, doc_id)
+    if not doc:
+        raise HTTPException(404, "Document not found")
+
+    patient = db.query(Patient).filter(
+        Patient.id == doc.patient_id,
+        Patient.tenant_id == doc.tenant_id,
+    ).first()
+    if not patient:
+        raise HTTPException(404, "Document not found")
+    _patient_for_request(user, patient.id, db, action="read")
+
+    try:
+        stored_path = open_for_download(doc.file_path)
+    except (FileNotFoundError, PermissionError, ValueError):
+        raise HTTPException(404, "Document file not found")
+
+    log_phi(
+        db, user_id=user.id, patient_id=patient.id, action="download",
+        resource="patient_document", resource_id=doc.id,
+        tenant_id=patient.tenant_id, request=request,
+    )
+    return FileResponse(
+        stored_path,
+        filename=_safe_upload_name(doc.file_name),
+        media_type=doc.mime_type or "application/octet-stream",
+        content_disposition_type="attachment",
+    )
 
 
 @router.delete("/{doc_id}", status_code=204)
