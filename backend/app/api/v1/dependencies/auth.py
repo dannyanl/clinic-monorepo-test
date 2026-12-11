@@ -117,7 +117,9 @@ def get_role_permission_map(user: User, db: Session) -> dict[str, dict[str, bool
       - {} when no granular role applies (legacy base-role authorisation).
     """
     role = None
-    if user.clinic_role_id:
+    # Granular clinic roles are staff overrides only. Never let an assigned
+    # clinic role elevate a patient or replace platform/clinic admin controls.
+    if user.role in SYSTEM_ROLE_KEYS and user.clinic_role_id:
         role = db.get(ClinicRole, user.clinic_role_id)
         # Never honor a role assignment that points into another tenant.
         if role and role.tenant_id != user.tenant_id:
