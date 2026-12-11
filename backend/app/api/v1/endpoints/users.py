@@ -77,6 +77,8 @@ def update_user(
     # A clinic role is always bound to the target user's own clinic, not merely
     # any clinic in the acting admin's network scope.
     if "clinic_role_id" in data and data["clinic_role_id"] is not None:
+        if user.role not in {"doctor", "receptionist", "nurse", "pharmacist"}:
+            raise HTTPException(400, "Clinic roles can only be assigned to eligible staff")
         role = db.get(ClinicRole, data["clinic_role_id"])
         if not role or role.tenant_id != user.tenant_id:
             raise HTTPException(400, "Clinic role must belong to the user's clinic")
