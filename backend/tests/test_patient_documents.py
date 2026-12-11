@@ -281,3 +281,34 @@ def test_patient_document_upload_rejects_mime_spoof_and_invalid_date(
     finally:
         client.app.dependency_overrides.pop(get_current_active_user, None)
         db.close()
+
+
+
+def test_admin_can_download_document_in_own_tenant(client, tmp_path, monkeypatch):
+    from app.config.settings import settings
+
+    monkeypatch.setattr(settings, "UPLOAD_DIR", str(tmp_path))
+    db = SessionLocal()
+    tenant = _tenant(db)
+    admin = User(
+        email=f"download-admin-{uuid.uuid4().hex}@test.local",
+        hashed_password="not-used",
+        full_name="Clinic admin",
+        role="admin",
+        tenant_id=tenant.id,
+    )
+    db.add(admin)
+    db.commit()
+    doc, path = _seed_document(db, tmp_path, tenant.id)
+    path.write_bytes(b"%PDF-1.7\nprivate test document")
+    client.app.dependency_overrides[get_current_active_user] = lambda: admin
+    try:
+        response = client.get(
+            f"/api/v1/patient-documents/{doc.id}/download"
+        )
+        assert response.status_code == 200, response.text
+        assert response.content == b"%PDF-1.7\nprivate test document"
+        assert "attachment" in response.headers.get("content-disposition", "")
+    finally:
+        client.app.dependency_overrides.pop(get_current_active_user, None)
+        db.close()
