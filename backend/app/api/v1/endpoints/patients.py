@@ -6,7 +6,7 @@ from app.core.permissions import Role
 from app.core.security import hash_password
 from app.core.tenant_guard import assert_own_tenant, block_superadmin_phi, tenant_scope_ids
 from app.database.database import get_db
-from app.models import Appointment, Patient, User
+from app.models import Appointment, Doctor, Patient, User
 from app.schemas import AppointmentOut, PatientCreate, PatientOut, PatientUpdate
 
 router = APIRouter()
@@ -133,12 +133,17 @@ def patient_history(patient_id: int, db: Session = Depends(get_db),
     if not p:
         raise HTTPException(404, "Not found")
     _guard_patient(p, me, db)
-    items = (
-        db.query(Appointment)
-        .filter(Appointment.patient_id == patient_id)
-        .order_by(Appointment.starts_at.desc())
-        .all()
+    history_query = db.query(Appointment).filter(
+        Appointment.patient_id == patient_id,
+        Appointment.tenant_id.in_(tenant_scope_ids(me, db)),
+        Appointment.deleted_at.is_(None),
     )
+    if me.role == Role.DOCTOR:
+        doctor = db.query(Doctor).filter(Doctor.user_id == me.id).first()
+        if not doctor:
+            return []
+        history_query = history_query.filter(Appointment.doctor_id == doctor.id)
+    items = history_query.order_by(Appointment.starts_at.desc()).all()
     out = []
     for a in items:
         out.append(AppointmentOut(
