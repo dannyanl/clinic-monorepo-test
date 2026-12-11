@@ -101,7 +101,6 @@ def sign(payload: SignIn, request: Request,
         raise HTTPException(404, "Active consent template not found")
 
     # Serialize same-patient/same-template/same-version signing on PostgreSQL.
-    # This prevents duplicate submissions racing each other on the production DB.
     if db.bind and db.bind.dialect.name == "postgresql":
         lock_key = f"clinix:consent:{p.id}:{t.id}:{t.version}"
         db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:lock_key))"), {"lock_key": lock_key})
@@ -147,7 +146,7 @@ def my_consents(request: Request, user: User = Depends(get_current_active_user),
         return []
     sigs = db.query(ConsentSignature).filter(
         ConsentSignature.patient_id == p.id
-    ).order_by(ConsentSignature.signed_at.desc()).all()
+    ).order_by(ConsentSignature.signed_at.desc(), ConsentSignature.id.desc()).all()
     log_phi(
         db, user_id=user.id, patient_id=p.id, action="view",
         resource="consent_signatures", tenant_id=p.tenant_id, request=request,
