@@ -114,3 +114,36 @@ def test_doctor_cannot_edit_another_doctors_medical_record(client, admin_token):
         json={"diagnosis": "Unauthorized edit"},
     )
     assert response.status_code == 403
+
+
+
+def test_doctor_can_only_read_own_patient_records(client, admin_token):
+    suffix = uuid4().hex[:10]
+    doctor_a, _ = _create_doctor(client, admin_token, suffix + "a")
+    _, email_b = _create_doctor(client, admin_token, suffix + "b")
+    patient_id = _create_patient(client, admin_token, suffix)
+
+    record = client.post("/api/v1/medical-records", headers=_headers(admin_token), json={
+        "patient_id": patient_id,
+        "doctor_id": doctor_a,
+        "diagnosis": "Private diagnosis",
+    })
+    assert record.status_code == 201, record.text
+
+    login = client.post("/api/v1/auth/login", json={
+        "email": email_b,
+        "password": "SecurePass123!",
+    })
+    assert login.status_code == 200, login.text
+    doctor_headers = _headers(login.json()["access_token"])
+
+    listing = client.get(
+        f"/api/v1/medical-records/patient/{patient_id}", headers=doctor_headers,
+    )
+    assert listing.status_code == 200, listing.text
+    assert listing.json() == []
+
+    detail = client.get(
+        f"/api/v1/medical-records/{record.json()['id']}", headers=doctor_headers,
+    )
+    assert detail.status_code == 404, detail.text
