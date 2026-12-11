@@ -1,6 +1,10 @@
 """Tests for the unified role model: custom roles, base-role overrides and
 granular-overrides-allowlist authorisation semantics."""
 
+from types import SimpleNamespace
+
+from app.api.v1.dependencies.auth import get_role_permission_map
+
 
 def _login(client, email, password):
     r = client.post(
@@ -133,3 +137,32 @@ class TestBaseRoleOverrides:
         # Pharmacist base role is not in the dashboard allowlist -> 403 without override.
         r = client.get("/api/v1/reports/dashboard", headers=_auth_headers(token))
         assert r.status_code == 403, r.text
+
+
+class TestRoleIsolation:
+    def test_tenant_admin_cannot_promote_user_to_admin(self, client, admin_token):
+        member = _create_staff(client, admin_token, email="promotion-target@test.app")
+        r = client.patch(
+            f"/api/v1/users/{member['id']}",
+            json={"role": "admin"},
+            headers=_auth_headers(admin_token),
+        )
+        assert r.status_code == 403, r.text
+
+    def test_assigned_role_from_another_tenant_is_ignored(self):
+        permission = SimpleNamespace(
+            resource="reports", can_read=True, can_write=True,
+            can_delete=True, can_export=True,
+        )
+        foreign_role = SimpleNamespace(
+            tenant_id=99, is_active=True, permissions=[permission],
+        )
+
+        class FakeDB:
+            def get(self, model, role_id):
+                return foreign_role
+
+        user = SimpleNamespace(
+            clinic_role_id=7, tenant_id=1, role="doctor",
+        )
+        assert get_role_permission_map(user, FakeDB()) == {}
