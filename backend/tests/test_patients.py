@@ -142,3 +142,25 @@ class TestPatientDelete:
     def test_delete_nonexistent(self, client, admin_token):
         r = client.delete("/api/v1/patients/99999", headers=_auth_header(admin_token))
         assert r.status_code == 404
+
+
+class TestPatientPHIAudit:
+    def test_patient_creation_writes_phi_access_event(self, client, admin_token):
+        from app.database.database import SessionLocal
+        from app.models import PHIAccessLog
+
+        created = _create_patient(client, admin_token)
+        assert created.status_code == 201, created.text
+        patient_id = created.json()["id"]
+
+        db = SessionLocal()
+        try:
+            event = db.query(PHIAccessLog).filter(
+                PHIAccessLog.patient_id == patient_id,
+                PHIAccessLog.resource == "patient",
+                PHIAccessLog.resource_id == patient_id,
+                PHIAccessLog.action == "create",
+            ).first()
+            assert event is not None
+        finally:
+            db.close()
