@@ -12,7 +12,7 @@ from app.config.settings import settings
 from app.core.phi_audit import log_phi
 from app.core.tenant_guard import block_superadmin_phi, tenant_scope_ids
 from app.database.database import get_db
-from app.models import Patient, PatientDocument, User
+from app.models import Doctor, MedicalRecord, Patient, PatientDocument, User
 
 router = APIRouter()
 
@@ -72,7 +72,7 @@ def _patient_for_request(user: User, patient_id: int, db: Session) -> Patient:
         return patient
 
     require_permission(
-        "medical_records", "read", "admin", "doctor", "receptionist"
+        "medical_records", "read", "admin", "doctor"
     )(user, db)
     patient = db.query(Patient).filter(
         Patient.id == patient_id,
@@ -80,6 +80,17 @@ def _patient_for_request(user: User, patient_id: int, db: Session) -> Patient:
     ).first()
     if not patient:
         raise HTTPException(404, "Patient not found")
+
+    if user.role == "doctor":
+        doctor = db.query(Doctor).filter(Doctor.user_id == user.id).first()
+        if not doctor:
+            raise HTTPException(403, "Doctor profile required")
+        has_record = db.query(MedicalRecord.id).filter(
+            MedicalRecord.patient_id == patient.id,
+            MedicalRecord.doctor_id == doctor.id,
+        ).first()
+        if not has_record:
+            raise HTTPException(403, "Access denied to this patient's documents")
     return patient
 
 
