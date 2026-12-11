@@ -65,11 +65,13 @@ def test_postgres_migrations_reached_pending_totp_rotation_head():
         }
         assert {"secret", "pending_secret", "backup_codes", "pending_backup_codes"} <= columns
 
-        consent_columns = {
-            column["name"]
+        consent_column_info = {
+            column["name"]: column
             for column in inspect(db.get_bind()).get_columns("consent_signatures")
         }
-        assert "template_version" in consent_columns
+        assert "template_version" in consent_column_info
+        # Existing signatures cannot be assigned a historical version reliably.
+        assert consent_column_info["template_version"]["nullable"] is True
     finally:
         db.close()
 
