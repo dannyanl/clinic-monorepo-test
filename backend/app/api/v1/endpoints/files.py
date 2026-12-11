@@ -141,7 +141,13 @@ async def upload(
     )
     try:
         db.add(att)
-        db.commit()
+        db.flush()
+        # Commit the attachment and its PHI audit event atomically.
+        log_phi(
+            db, user_id=user.id, patient_id=patient_id, action="edit",
+            resource="attachment_upload", resource_id=att.id,
+            tenant_id=patient.tenant_id, request=request,
+        )
         db.refresh(att)
     except Exception:
         db.rollback()
@@ -151,11 +157,6 @@ async def upload(
             pass
         raise
 
-    log_phi(
-        db, user_id=user.id, patient_id=patient_id, action="edit",
-        resource="attachment_upload", resource_id=att.id,
-        tenant_id=patient.tenant_id, request=request,
-    )
     return att
 
 
