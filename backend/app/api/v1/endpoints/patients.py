@@ -25,7 +25,7 @@ def _guard_patient(p: Patient, user: User, db: Session) -> None:
     if user.role == Role.SUPERADMIN:
         block_superadmin_phi(user)
     if user.role == Role.PATIENT:
-        if p.user_id != user.id:
+        if p.user_id != user.id or p.tenant_id != user.tenant_id:
             raise HTTPException(403, "Forbidden")
     else:
         # Staff must be in same clinic chain
@@ -56,7 +56,10 @@ def list_patients(
 @router.get("/me", response_model=PatientOut)
 def get_me_patient(db: Session = Depends(get_db), me: User = Depends(get_current_active_user)):
     block_superadmin_phi(me)
-    p = db.query(Patient).options(joinedload(Patient.user)).filter(Patient.user_id == me.id).first()
+    p = db.query(Patient).options(joinedload(Patient.user)).filter(
+        Patient.user_id == me.id,
+        Patient.tenant_id == me.tenant_id,
+    ).first()
     if not p:
         raise HTTPException(404, "Not a patient")
     return _to_out(p)
@@ -109,6 +112,8 @@ def update_patient(patient_id: int, payload: PatientUpdate, db: Session = Depend
         raise HTTPException(404, "Not found")
     _guard_patient(p, me, db)
     data = payload.model_dump(exclude_unset=True)
+    if me.role == Role.PATIENT and set(data) - {"full_name", "phone"}:
+        raise HTTPException(403, "Patients may only update their contact details")
     for k in ("full_name", "phone"):
         if k in data:
             setattr(p.user, k, data.pop(k))
