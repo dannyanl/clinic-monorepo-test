@@ -114,7 +114,15 @@ def sign(payload: SignIn, request: Request,
     p = db.query(Patient).filter(Patient.user_id == user.id).first()
     if not p:
         raise HTTPException(403, "Patient required")
-    t = db.get(ConsentTemplate, payload.template_id)
+
+    # Lock the template row first so signing cannot race a concurrent version update.
+    # Under READ COMMITTED, a waiter reads the committed version after the updater.
+    t = (
+        db.query(ConsentTemplate)
+        .filter(ConsentTemplate.id == payload.template_id)
+        .with_for_update()
+        .first()
+    )
     if not t or t.active != "active":
         raise HTTPException(404, "Active consent template not found")
 
@@ -139,8 +147,7 @@ def sign(payload: SignIn, request: Request,
     )
     try:
         db.add(sig)
-        # Flush assigns the signature ID without committing it. log_phi() commits
-        # both the signature and its PHI audit event in the same transaction.
+        # log_phi commits the signature and PHI audit event in one transaction.
         db.flush()
         log_phi(
             db, user_id=user.id, patient_id=p.id, action="edit",
