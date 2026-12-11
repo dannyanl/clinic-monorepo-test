@@ -57,7 +57,7 @@ def test_postgres_migrations_reached_pending_totp_rotation_head():
         revision = db.execute(
             text("SELECT version_num FROM alembic_version")
         ).scalar_one()
-        assert revision == "0018_consent_version"
+        assert revision == "0019_unique_consent_signatures"
 
         columns = {
             column["name"]
