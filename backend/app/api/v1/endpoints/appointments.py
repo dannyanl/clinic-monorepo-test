@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.api.v1.dependencies.auth import get_current_active_user, require_permission
 from app.config.settings import settings
 from app.core.audit import log_activity
+from app.core.phi_audit import log_phi, log_phi_batch
 from app.core.permissions import Role
 from app.core.tenant_guard import assert_own_tenant, block_superadmin_phi, tenant_scope_ids
 from app.database.database import get_db
@@ -304,7 +305,13 @@ def create_appointment(payload: AppointmentCreate, request: Request,
         telemedicine_url=tele_url,
         tenant_id=doctor.tenant_id,
     )
-    db.add(appt); db.commit()
+    db.add(appt)
+    db.flush()
+    log_phi(
+        db, user_id=user.id, patient_id=patient.id,
+        action="create", resource="appointment", resource_id=appt.id,
+        tenant_id=appt.tenant_id, request=request,
+    )
     db.refresh(appt)
     a = db.get(Appointment, appt.id, options=[
         joinedload(Appointment.doctor).joinedload(Doctor.user),
@@ -400,7 +407,18 @@ def create_series(payload: AppointmentSeriesCreate, request: Request,
         db.add(appointment)
         created.append(appointment)
 
-    db.commit()
+    db.flush()
+    log_phi_batch(
+        db,
+        user_id=user.id,
+        action="create",
+        resource="appointment",
+        request=request,
+        accesses=[
+            {"patient_id": patient.id, "tenant_id": doctor.tenant_id, "resource_id": item.id}
+            for item in created
+        ],
+    )
     log_activity(
         db, user_id=user.id, action="appointment.series_create",
         entity="series", entity_id=series.id, request=request,
@@ -452,6 +470,16 @@ def list_appointments(
 
     rows = q.order_by(Appointment.starts_at.desc())\
         .offset((page - 1) * page_size).limit(page_size).all()
+    log_phi_batch(
+        db,
+        user_id=user.id,
+        action="read",
+        resource="appointment",
+        accesses=[
+            {"patient_id": item.patient_id, "tenant_id": item.tenant_id, "resource_id": item.id}
+            for item in rows
+        ],
+    )
     return [_serialize(a) for a in rows]
 
 
@@ -486,6 +514,11 @@ def get_appointment(
     appointment = query.first()
     if not appointment:
         raise HTTPException(404, "Appointment not found")
+    log_phi(
+        db, user_id=user.id, patient_id=appointment.patient_id,
+        action="read", resource="appointment", resource_id=appointment.id,
+        tenant_id=appointment.tenant_id,
+    )
     return _serialize(appointment)
 
 
@@ -603,7 +636,11 @@ def update_appointment(appt_id: int, payload: AppointmentUpdate,
     if "status" in data and data["status"] is not None:
         a.status = data["status"]
 
-    db.commit()
+    log_phi(
+        db, user_id=user.id, patient_id=a.patient_id,
+        action="update", resource="appointment", resource_id=a.id,
+        tenant_id=a.tenant_id, request=request,
+    )
     db.refresh(a)
 
     if (
@@ -642,7 +679,11 @@ def check_in(appt_id: int, request: Request,
     if a.status != AppointmentStatus.CONFIRMED.value:
         raise HTTPException(409, "Only confirmed appointments can be checked in")
     a.status = AppointmentStatus.CHECKED_IN.value
-    db.commit()
+    log_phi(
+        db, user_id=user.id, patient_id=a.patient_id,
+        action="update", resource="appointment", resource_id=a.id,
+        tenant_id=a.tenant_id, request=request,
+    )
     db.refresh(a)
     log_activity(db, user_id=user.id, action="appointment.check_in",
                  entity="appointment", entity_id=a.id, request=request)
@@ -683,7 +724,11 @@ def delete_appointment(appt_id: int, request: Request, background: BackgroundTas
     # Staff deletion is a soft hide, but never physically removes the record.
     if user.role != "patient":
         a.deleted_at = datetime.now(timezone.utc)
-    db.commit()
+    log_phi(
+        db, user_id=user.id, patient_id=a.patient_id,
+        action="delete", resource="appointment", resource_id=a.id,
+        tenant_id=a.tenant_id, request=request,
+    )
     background.add_task(
         send_appointment_cancellation,
         a.patient.user.email, a.patient.user.full_name,
