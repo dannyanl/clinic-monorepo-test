@@ -258,6 +258,8 @@ def create_appointment(payload: AppointmentCreate, request: Request,
     assert_own_tenant(user, doctor.tenant_id, db)
 
     patient = _patient_for_user(user, db, payload.patient_id)
+    if patient.tenant_id != doctor.tenant_id:
+        raise HTTPException(403, "Patient and doctor must belong to the same clinic")
     starts = (
         payload.starts_at.astimezone(timezone.utc)
         if payload.starts_at.tzinfo
@@ -332,6 +334,8 @@ def create_series(payload: AppointmentSeriesCreate, request: Request,
         raise HTTPException(404, "Doctor not found")
     assert_own_tenant(user, doctor.tenant_id, db)
     patient = _patient_for_user(user, db, payload.patient_id)
+    if patient.tenant_id != doctor.tenant_id:
+        raise HTTPException(403, "Patient and doctor must belong to the same clinic")
 
     starts = (
         payload.starts_at.astimezone(timezone.utc)
@@ -469,7 +473,7 @@ def get_appointment(
         joinedload(Appointment.patient).joinedload(Patient.user),
     )
     if user.role == "patient":
-        patient = db.query(Patient).filter(Patient.user_id == user.id).first()
+        patient = db.query(Patient).filter(Patient.user_id == user.id, Patient.tenant_id == user.tenant_id).first()
         if not patient:
             raise HTTPException(404, "Appointment not found")
         query = query.filter(Appointment.patient_id == patient.id)
@@ -506,7 +510,7 @@ def update_appointment(appt_id: int, payload: AppointmentUpdate,
         raise HTTPException(400, "No appointment changes supplied")
 
     if user.role == "patient":
-        patient = db.query(Patient).filter(Patient.user_id == user.id).first()
+        patient = db.query(Patient).filter(Patient.user_id == user.id, Patient.tenant_id == user.tenant_id).first()
         if not patient or patient.id != a.patient_id:
             raise HTTPException(403, "Forbidden")
         if set(data) != {"status"} or data.get("status") != AppointmentStatus.CANCELLED.value:
@@ -661,7 +665,7 @@ def delete_appointment(appt_id: int, request: Request, background: BackgroundTas
     assert_own_tenant(user, a.tenant_id, db)
 
     if user.role == "patient":
-        patient = db.query(Patient).filter(Patient.user_id == user.id).first()
+        patient = db.query(Patient).filter(Patient.user_id == user.id, Patient.tenant_id == user.tenant_id).first()
         if not patient or patient.id != a.patient_id:
             raise HTTPException(403, "Forbidden")
     if user.role == "doctor" and (not a.doctor or a.doctor.user_id != user.id):
