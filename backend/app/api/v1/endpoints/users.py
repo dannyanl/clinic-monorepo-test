@@ -62,6 +62,18 @@ def update_user(
     if me.role == Role.ADMIN and user.tenant_id not in tenant_scope_ids(me, db):
         raise HTTPException(403, "Forbidden")
     data = payload.model_dump(exclude_unset=True)
+    if user.role == Role.ADMIN and (
+        data.get("role") not in (None, Role.ADMIN)
+        or data.get("is_active") is False
+    ):
+        active_admins = db.query(User).filter(
+            User.tenant_id == user.tenant_id,
+            User.role == Role.ADMIN,
+            User.is_active.is_(True),
+            User.deleted_at.is_(None),
+        ).count()
+        if active_admins <= 1:
+            raise HTTPException(409, "Cannot disable or demote the clinic's last active administrator")
     if me.role not in _ADMIN_ROLES:
         data.pop("role", None)
         data.pop("is_active", None)
