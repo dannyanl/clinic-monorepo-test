@@ -1,5 +1,8 @@
 from uuid import uuid4
 
+from app.database.database import SessionLocal
+from app.models import PHIAccessLog
+
 
 def _headers(token):
     return {"Authorization": f"Bearer {token}"}
@@ -40,6 +43,17 @@ def test_consent_signatures_preserve_version_and_reject_duplicate(client, admin_
     assert signed.status_code == 201, signed.text
     assert signed.json()["template_version"] == 1
 
+    audit_db = SessionLocal()
+    try:
+        audit_event = audit_db.query(PHIAccessLog).filter(
+            PHIAccessLog.resource == "consent_signature",
+            PHIAccessLog.resource_id == signed.json()["id"],
+            PHIAccessLog.action == "edit",
+        ).one_or_none()
+        assert audit_event is not None
+    finally:
+        audit_db.close()
+
     duplicate = client.post("/api/v1/consents/sign", headers=patient_headers, json={
         "template_id": template_id,
         "signature_text": "Patient signed again",
@@ -65,6 +79,18 @@ def test_consent_signatures_preserve_version_and_reject_duplicate(client, admin_
     })
     assert signed_v2.status_code == 201, signed_v2.text
     assert signed_v2.json()["template_version"] == 2
+
+    stale_update = client.put(
+        f"/api/v1/consents/templates/{template_id}",
+        headers=_headers(admin_token),
+        json={
+            "code": f"privacy-{suffix}",
+            "title": "Stale update",
+            "body": "Stale terms",
+            "version": 2,
+        },
+    )
+    assert stale_update.status_code == 409
 
     history = client.get("/api/v1/consents/me", headers=patient_headers)
     assert history.status_code == 200, history.text
