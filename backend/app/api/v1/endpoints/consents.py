@@ -63,9 +63,13 @@ def create_template(payload: TemplateIn, db: Session = Depends(get_db)):
     if db.query(ConsentTemplate).filter(ConsentTemplate.code == payload.code).first():
         raise HTTPException(409, "Template exists; create a new version instead")
     t = ConsentTemplate(**payload.model_dump())
-    db.add(t)
-    db.commit()
-    db.refresh(t)
+    try:
+        db.add(t)
+        db.commit()
+        db.refresh(t)
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409, "Template code already exists") from exc
     return {"id": t.id, "version": t.version}
 
 
