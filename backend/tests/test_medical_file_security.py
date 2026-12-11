@@ -1,5 +1,3 @@
-from pathlib import Path
-
 import pytest
 from fastapi import UploadFile
 from starlette.datastructures import Headers
@@ -13,11 +11,11 @@ from app.services.storage_service import open_for_download, save_upload
     ("mime", "header"),
     [
         ("application/pdf", b"%PDF-1.7"),
-        ("image/jpeg", b"\\xff\\xd8\\xff"),
-        ("image/png", b"\\x89PNG\\r\\n\\x1a\\n"),
+        ("image/jpeg", b"\xff\xd8\xff"),
+        ("image/png", b"\x89PNG\r\n\x1a\n"),
         ("image/webp", b"RIFF0000WEBP"),
-        ("application/msword", b"\\xd0\\xcf\\x11\\xe0\\xa1\\xb1\\x1a\\xe1"),
-        ("application/vnd.openxmlformats-officedocument.wordprocessingml.document", b"PK\\x03\\x04"),
+        ("application/msword", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"),
+        ("application/vnd.openxmlformats-officedocument.wordprocessingml.document", b"PK\x03\x04"),
         ("text/plain", b"plain text"),
     ],
 )
@@ -30,11 +28,11 @@ def test_accepts_matching_file_signatures(mime, header):
     [
         ("application/pdf", b"not a pdf"),
         ("image/jpeg", b"plain text"),
-        ("image/png", b"\\x89PNG"),
+        ("image/png", b"\x89PNG"),
         ("image/webp", b"RIFF0000NOPE"),
-        ("application/msword", b"PK\\x03\\x04"),
+        ("application/msword", b"PK\x03\x04"),
         ("application/vnd.openxmlformats-officedocument.wordprocessingml.document", b"not zip"),
-        ("text/plain", b"binary\\x00data"),
+        ("text/plain", b"binary\x00data"),
     ],
 )
 def test_rejects_mismatched_file_signatures(mime, header):
