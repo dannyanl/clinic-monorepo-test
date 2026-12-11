@@ -430,7 +430,7 @@ def list_appointments(
         joinedload(Appointment.patient).joinedload(Patient.user),
     )
     if user.role == "patient":
-        p = db.query(Patient).filter(Patient.user_id == user.id).first()
+        p = db.query(Patient).filter(Patient.user_id == user.id, Patient.tenant_id == user.tenant_id).first()
         if not p:
             return []
         q = q.filter(Appointment.patient_id == p.id)
@@ -497,7 +497,7 @@ def update_appointment(appt_id: int, payload: AppointmentUpdate,
         joinedload(Appointment.doctor).joinedload(Doctor.user),
         joinedload(Appointment.patient).joinedload(Patient.user),
     ])
-    if not a:
+    if not a or a.deleted_at is not None:
         raise HTTPException(404, "Not found")
     assert_own_tenant(user, a.tenant_id, db)
 
@@ -612,7 +612,8 @@ def update_appointment(appt_id: int, payload: AppointmentUpdate,
             a.starts_at.strftime("%d/%m/%Y %H:%M"), a.patient.user_id,
         )
     log_activity(db, user_id=user.id, action="appointment.update",
-                 entity="appointment", entity_id=a.id, request=request, metadata=data)
+                 entity="appointment", entity_id=a.id, request=request,
+                 metadata={"changed_fields": sorted(data.keys())})
     return _serialize(a)
 
 
