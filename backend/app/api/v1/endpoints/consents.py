@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import text
+from sqlalchemy import text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -79,12 +79,26 @@ def update_template_version(tid: int, payload: TemplateIn, db: Session = Depends
         raise HTTPException(422, "Template code is immutable")
     if payload.version != template.version + 1:
         raise HTTPException(409, "Template version must increase by exactly one")
-    template.title = payload.title
-    template.body = payload.body
-    template.version = payload.version
+    current_version = template.version
+    result = db.execute(
+        update(ConsentTemplate)
+        .where(
+            ConsentTemplate.id == tid,
+            ConsentTemplate.active == "active",
+            ConsentTemplate.version == current_version,
+        )
+        .values(
+            title=payload.title,
+            body=payload.body,
+            version=payload.version,
+        )
+        .execution_options(synchronize_session=False)
+    )
+    if result.rowcount != 1:
+        db.rollback()
+        raise HTTPException(409, "Template was updated concurrently; reload and retry")
     db.commit()
-    db.refresh(template)
-    return {"id": template.id, "version": template.version}
+    return {"id": tid, "version": payload.version}
 
 
 @router.post("/sign", status_code=201,
