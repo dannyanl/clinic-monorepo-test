@@ -5,6 +5,7 @@ from pathlib import Path
 from app.api.v1.dependencies.auth import get_current_active_user
 from app.database.database import SessionLocal
 from app.models import Patient, PatientDocument, Tenant, User
+from app.api.v1.endpoints.patient_documents import _safe_upload_name
 
 
 def _seed_document(db, tmp_path, tenant_id):
@@ -314,3 +315,9 @@ def test_admin_can_download_document_in_own_tenant(client, tmp_path, monkeypatch
     finally:
         client.app.dependency_overrides.pop(get_current_active_user, None)
         db.close()
+
+
+
+def test_safe_upload_name_strips_windows_path_components():
+    assert _safe_upload_name(r"C:\\fakepath\\..\\medical.pdf") == "medical.pdf"
+    assert _safe_upload_name("../../medical.pdf") == "medical.pdf"
