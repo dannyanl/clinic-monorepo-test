@@ -72,6 +72,13 @@ def test_postgres_migrations_reached_pending_totp_rotation_head():
         assert "template_version" in consent_column_info
         # Existing signatures cannot be assigned a historical version reliably.
         assert consent_column_info["template_version"]["nullable"] is True
+
+        consent_indexes = inspect(db.get_bind()).get_indexes("consent_signatures")
+        assert any(
+            index["name"] == "uq_consent_signature_patient_template_version"
+            and index.get("unique") is True
+            for index in consent_indexes
+        )
     finally:
         db.close()
 
