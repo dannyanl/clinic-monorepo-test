@@ -111,6 +111,22 @@ class TestPatientUpdate:
                          headers=_auth_header(admin_token))
         assert r.status_code == 404
 
+    def test_patient_cannot_edit_clinical_fields(self, client, admin_token):
+        email = f"self-{uuid.uuid4().hex[:8]}@test.com"
+        created = _create_patient(client, admin_token, email=email)
+        assert created.status_code == 201, created.text
+        login = client.post("/api/v1/auth/login", json={
+            "email": email, "password": "SecurePass123!",
+        })
+        assert login.status_code == 200, login.text
+        token = login.json()["access_token"]
+        r = client.patch(
+            f"/api/v1/patients/{created.json()['id']}",
+            json={"allergies": "Penicillin", "blood_type": "O+"},
+            headers=_auth_header(token),
+        )
+        assert r.status_code == 403, r.text
+
 
 class TestPatientDelete:
     def test_soft_delete(self, client, admin_token):
