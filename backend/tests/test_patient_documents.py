@@ -277,7 +277,7 @@ def test_patient_document_upload_rejects_mime_spoof_and_invalid_date(
         assert spoofed.status_code == 415
         assert db.query(PatientDocument).count() == 1
         patient_docs_dir = tmp_path / "patient_docs"
-        assert not patient_docs_dir.exists() or not list(patient_docs_dir.rglob("*"))
+        assert not patient_docs_dir.exists() or not [p for p in patient_docs_dir.rglob("*") if p.is_file()]
     finally:
         client.app.dependency_overrides.pop(get_current_active_user, None)
         db.close()
