@@ -1,5 +1,6 @@
 """Tenant-isolation tests for patient document deletion."""
 import uuid
+from pathlib import Path
 
 from app.api.v1.dependencies.auth import get_current_active_user
 from app.database.database import SessionLocal
@@ -120,7 +121,9 @@ def test_superadmin_cannot_delete_patient_document(client, tmp_path):
         db.close()
 
 
-def test_admin_can_delete_document_in_own_tenant(client, tmp_path):
+def test_admin_can_delete_document_in_own_tenant(client, tmp_path, monkeypatch):
+    from app.config.settings import settings
+    monkeypatch.setattr(settings, "UPLOAD_DIR", str(tmp_path))
     db = SessionLocal()
     tenant = _tenant(db)
     admin = User(
@@ -191,6 +194,90 @@ def test_admin_can_list_patient_documents_only_in_own_tenant(client, tmp_path):
 
         foreign = client.get(f"/api/v1/patient-documents/patient/{foreign_doc.patient_id}")
         assert foreign.status_code == 404
+    finally:
+        client.app.dependency_overrides.pop(get_current_active_user, None)
+        db.close()
+
+
+
+def test_patient_document_upload_is_bounded_and_sanitizes_filename(
+    client, tmp_path, monkeypatch
+):
+    from app.config.settings import settings
+
+    monkeypatch.setattr(settings, "UPLOAD_DIR", str(tmp_path))
+    db = SessionLocal()
+    tenant = _tenant(db)
+    admin = User(
+        email=f"upload-admin-{uuid.uuid4().hex}@test.local",
+        hashed_password="not-used",
+        full_name="Clinic admin",
+        role="admin",
+        tenant_id=tenant.id,
+    )
+    db.add(admin)
+    db.commit()
+    seeded, _ = _seed_document(db, tmp_path, tenant.id)
+    client.app.dependency_overrides[get_current_active_user] = lambda: admin
+    try:
+        payload = b"%PDF-1.7\nvalid test payload"
+        response = client.post(
+            "/api/v1/patient-documents",
+            data={"patient_id": str(seeded.patient_id), "title": "Lab result"},
+            files={"file": ("../../lab-result.pdf", payload, "application/pdf")},
+        )
+        assert response.status_code == 201, response.text
+        saved = db.get(PatientDocument, response.json()["id"])
+        assert saved is not None
+        assert saved.file_name == "lab-result.pdf"
+        assert saved.file_size == len(payload)
+        assert Path(saved.file_path).is_file()
+        assert Path(saved.file_path).resolve().is_relative_to(tmp_path.resolve())
+    finally:
+        client.app.dependency_overrides.pop(get_current_active_user, None)
+        db.close()
+
+
+def test_patient_document_upload_rejects_mime_spoof_and_invalid_date(
+    client, tmp_path, monkeypatch
+):
+    from app.config.settings import settings
+
+    monkeypatch.setattr(settings, "UPLOAD_DIR", str(tmp_path))
+    db = SessionLocal()
+    tenant = _tenant(db)
+    admin = User(
+        email=f"upload-guard-{uuid.uuid4().hex}@test.local",
+        hashed_password="not-used",
+        full_name="Clinic admin",
+        role="admin",
+        tenant_id=tenant.id,
+    )
+    db.add(admin)
+    db.commit()
+    seeded, _ = _seed_document(db, tmp_path, tenant.id)
+    client.app.dependency_overrides[get_current_active_user] = lambda: admin
+    try:
+        bad_date = client.post(
+            "/api/v1/patient-documents",
+            data={
+                "patient_id": str(seeded.patient_id),
+                "title": "Invalid date",
+                "document_date": "not-a-date",
+            },
+            files={"file": ("bad.pdf", b"%PDF-1.7\npayload", "application/pdf")},
+        )
+        assert bad_date.status_code == 422
+
+        spoofed = client.post(
+            "/api/v1/patient-documents",
+            data={"patient_id": str(seeded.patient_id), "title": "Spoofed"},
+            files={"file": ("spoof.pdf", b"not a PDF", "application/pdf")},
+        )
+        assert spoofed.status_code == 415
+        assert db.query(PatientDocument).count() == 1
+        patient_docs_dir = tmp_path / "patient_docs"
+        assert not patient_docs_dir.exists() or not list(patient_docs_dir.rglob("*"))
     finally:
         client.app.dependency_overrides.pop(get_current_active_user, None)
         db.close()
