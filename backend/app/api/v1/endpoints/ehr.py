@@ -42,7 +42,7 @@ def _assert_patient_access(patient_id: int, user: User, db: Session) -> Patient:
     if not p:
         raise HTTPException(404, "Patient not found")
     if user.role == "patient":
-        if p.user_id != user.id:
+        if p.user_id != user.id or p.tenant_id != user.tenant_id:
             raise HTTPException(403, "Forbidden")
     else:
         # Staff access follows the centralized clinic/network scope.
@@ -57,12 +57,15 @@ def list_for_patient(patient_id: int, db: Session = Depends(get_db),
                      user: User = Depends(get_current_active_user)):
     block_superadmin_phi(user)
     patient = _assert_patient_access(patient_id, user, db)
-    rows = (
-        db.query(MedicalRecord)
-        .filter(MedicalRecord.patient_id == patient_id)
-        .order_by(MedicalRecord.created_at.desc())
-        .all()
+    query = db.query(MedicalRecord).filter(
+        MedicalRecord.patient_id == patient_id
     )
+    if user.role == "doctor":
+        doctor = db.query(Doctor).filter(Doctor.user_id == user.id).first()
+        if not doctor:
+            raise HTTPException(403, "Doctor profile required")
+        query = query.filter(MedicalRecord.doctor_id == doctor.id)
+    rows = query.order_by(MedicalRecord.created_at.desc()).all()
     log_phi(
         db, user_id=user.id, patient_id=patient_id, action="view",
         resource="medical_record_list", tenant_id=patient.tenant_id,
@@ -103,12 +106,13 @@ def create_record(payload: MedicalRecordCreate, request: Request,
     db.add(rec); db.flush()
     for pr in payload.prescriptions:
         db.add(Prescription(record_id=rec.id, **pr.model_dump()))
-    db.commit(); db.refresh(rec)
+    # log_phi commits the record, prescriptions and audit event atomically.
     log_phi(
         db, user_id=user.id, patient_id=rec.patient_id, action="edit",
         resource="medical_record", resource_id=rec.id, request=request,
         tenant_id=patient.tenant_id,
     )
+    db.refresh(rec)
     log_activity(db, user_id=user.id, action="ehr.create", entity="medical_record",
                  entity_id=rec.id, request=request)
     return rec
@@ -138,12 +142,13 @@ def update_record(record_id: int, payload: MedicalRecordUpdate, request: Request
         db.query(Prescription).filter(Prescription.record_id == rec.id).delete()
         for pr in prescriptions:
             db.add(Prescription(record_id=rec.id, **pr))
-    db.commit(); db.refresh(rec)
+    # Commit the update and its PHI audit event in the same transaction.
     log_phi(
         db, user_id=user.id, patient_id=rec.patient_id, action="edit",
         resource="medical_record", resource_id=rec.id, request=request,
         tenant_id=patient.tenant_id,
     )
+    db.refresh(rec)
     log_activity(db, user_id=user.id, action="ehr.update", entity="medical_record",
                  entity_id=rec.id, request=request)
     return rec
@@ -159,6 +164,10 @@ def get_record(record_id: int, db: Session = Depends(get_db),
     if not rec:
         raise HTTPException(404, "Not found")
     patient = _assert_patient_access(rec.patient_id, user, db)
+    if user.role == "doctor":
+        doctor = db.query(Doctor).filter(Doctor.user_id == user.id).first()
+        if not doctor or doctor.id != rec.doctor_id:
+            raise HTTPException(404, "Medical record not found")
     log_phi(
         db, user_id=user.id, patient_id=rec.patient_id, action="view",
         resource="medical_record", resource_id=rec.id,
