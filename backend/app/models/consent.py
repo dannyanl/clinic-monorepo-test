@@ -25,7 +25,7 @@ class ConsentSignature(Base):
 
     id = Column(Integer, primary_key=True)
     template_id = Column(Integer, ForeignKey("consent_templates.id"), nullable=False)
-    template_version = Column(Integer, nullable=False, default=1, server_default="1")
+    template_version = Column(Integer, nullable=True)
     patient_id = Column(Integer, ForeignKey("patients.id", ondelete="CASCADE"), nullable=False)
     signed_at = Column(DateTime, server_default=func.now(), nullable=False)
     signature_text = Column(String(255), nullable=False)
