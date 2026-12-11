@@ -10,24 +10,12 @@ depends_on = None
 
 
 def upgrade() -> None:
+    # Legacy signatures only retained a text snapshot, not the exact
+    # template version. Keep their version NULL rather than mislabeling them
+    # with the template's current version at migration time.
     op.add_column(
         "consent_signatures",
         sa.Column("template_version", sa.Integer(), nullable=True),
-    )
-    op.execute(
-        "UPDATE consent_signatures "
-        "SET template_version = ("
-        "SELECT consent_templates.version "
-        "FROM consent_templates "
-        "WHERE consent_templates.id = consent_signatures.template_id"
-        ")"
-    )
-    op.alter_column(
-        "consent_signatures",
-        "template_version",
-        existing_type=sa.Integer(),
-        nullable=False,
-        server_default="1",
     )
     op.create_index(
         "ix_consent_signature_patient_template_version",
