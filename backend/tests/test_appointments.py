@@ -163,6 +163,31 @@ class TestAppointmentDelete:
         ids = [a["id"] for a in lr.json()]
         assert aid not in ids
 
+    def test_soft_deleted_appointment_cannot_be_updated(self, client, admin_token):
+        did, pid = _seed(client, admin_token)
+        now = datetime.now(UTC)
+        days_ahead = (0 - now.weekday()) % 7
+        if days_ahead == 0 and now.hour >= 16:
+            days_ahead = 7
+        target = (now + timedelta(days=days_ahead)).replace(
+            hour=16, minute=0, second=0, microsecond=0,
+        )
+        created = client.post("/api/v1/appointments", json={
+            "doctor_id": did, "patient_id": pid, "starts_at": target.isoformat(),
+        }, headers=_auth_header(admin_token))
+        assert created.status_code == 201, created.text
+        aid = created.json()["id"]
+        deleted = client.delete(
+            f"/api/v1/appointments/{aid}", headers=_auth_header(admin_token),
+        )
+        assert deleted.status_code == 204
+        updated = client.patch(
+            f"/api/v1/appointments/{aid}",
+            json={"reason": "Alteración posterior al borrado"},
+            headers=_auth_header(admin_token),
+        )
+        assert updated.status_code == 404
+
 
 class TestAppointmentAuthorization:
     def test_invalid_status_is_rejected(self, client, admin_token):
