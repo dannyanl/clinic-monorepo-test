@@ -319,5 +319,5 @@ def test_admin_can_download_document_in_own_tenant(client, tmp_path, monkeypatch
 
 
 def test_safe_upload_name_strips_windows_path_components():
-    assert _safe_upload_name(r"C:\\fakepath\\..\\medical.pdf") == "medical.pdf"
+    assert _safe_upload_name(r"C:\fakepath\..\medical.pdf") == "medical.pdf"
     assert _safe_upload_name("../../medical.pdf") == "medical.pdf"
