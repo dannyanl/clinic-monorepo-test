@@ -1,5 +1,4 @@
 """Patient-uploaded medical history documents with bounded, tenant-scoped storage."""
-import os
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -47,15 +46,15 @@ def _valid_file_signature(mime_type: str, header: bytes) -> bool:
     if mime_type == "application/pdf":
         return header.startswith(b"%PDF-")
     if mime_type == "image/jpeg":
-        return header.startswith(b"\\xff\\xd8\\xff")
+        return header.startswith(b"\xff\xd8\xff")
     if mime_type == "image/png":
-        return header.startswith(b"\\x89PNG\\r\\n\\x1a\\n")
+        return header.startswith(b"\x89PNG\r\n\x1a\n")
     if mime_type == "image/webp":
         return len(header) >= 12 and header[:4] == b"RIFF" and header[8:12] == b"WEBP"
     if mime_type == "application/msword":
-        return header.startswith(b"\\xd0\\xcf\\x11\\xe0\\xa1\\xb1\\x1a\\xe1")
+        return header.startswith(b"\xd0\\xcf\\x11\xe0\xa1\xb1\x1a\xe1")
     if mime_type == "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
-        return header.startswith(b"PK\\x03\\x04")
+        return header.startswith(b"PK\x03\\x04")
     return False
 
 
@@ -180,7 +179,6 @@ async def upload_document(
             resource="patient_document_upload", resource_id=doc.id,
             tenant_id=patient.tenant_id, request=request,
         )
-        db.refresh(doc)
         return {"id": doc.id, "title": doc.title, "file_name": doc.file_name}
     except HTTPException:
         db.rollback()
