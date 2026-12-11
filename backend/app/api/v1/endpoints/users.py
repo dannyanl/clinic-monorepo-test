@@ -69,9 +69,9 @@ def update_user(
     # Validate role changes against the system role allowlist. Tenant admins
     # may manage operational roles but cannot grant admin/platform privileges.
     if "role" in data:
-        allowed_roles = {Role.PATIENT, Role.DOCTOR, Role.RECEPTIONIST}
+        allowed_roles = {"patient", "doctor", "receptionist", "nurse", "pharmacist"}
         if me.role == Role.SUPERADMIN:
-            allowed_roles = set(Role)
+            allowed_roles = allowed_roles | {Role.ADMIN, Role.SUPERADMIN}
         if data["role"] not in allowed_roles:
             raise HTTPException(403, "You cannot assign this system role")
     # A clinic role is always bound to the target user's own clinic, not merely
