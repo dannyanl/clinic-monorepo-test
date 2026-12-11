@@ -22,7 +22,13 @@ def upgrade() -> None:
         "WHERE consent_templates.id = consent_signatures.template_id"
         ")"
     )
-    op.alter_column(\n        "consent_signatures", "template_version",\n        existing_type=sa.Integer(), nullable=False, server_default="1",\n    )
+    op.alter_column(
+        "consent_signatures",
+        "template_version",
+        existing_type=sa.Integer(),
+        nullable=False,
+        server_default="1",
+    )
     op.create_index(
         "ix_consent_signature_patient_template_version",
         "consent_signatures",
