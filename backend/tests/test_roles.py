@@ -166,3 +166,39 @@ class TestRoleIsolation:
             clinic_role_id=7, tenant_id=1, role="doctor",
         )
         assert get_role_permission_map(user, FakeDB()) == {}
+
+    def test_patient_cannot_receive_staff_permission_override(self):
+        permission = SimpleNamespace(
+            resource="reports", can_read=True, can_write=True,
+            can_delete=True, can_export=True,
+        )
+        assigned_role = SimpleNamespace(
+            tenant_id=1, is_active=True, permissions=[permission],
+        )
+
+        class FakeDB:
+            def get(self, model, role_id):
+                return assigned_role
+
+        patient = SimpleNamespace(
+            clinic_role_id=7, tenant_id=1, role="patient",
+        )
+        assert get_role_permission_map(patient, FakeDB()) == {}
+
+    def test_admin_uses_system_permissions_not_custom_staff_override(self):
+        permission = SimpleNamespace(
+            resource="admin", can_read=True, can_write=True,
+            can_delete=True, can_export=True,
+        )
+        assigned_role = SimpleNamespace(
+            tenant_id=1, is_active=True, permissions=[permission],
+        )
+
+        class FakeDB:
+            def get(self, model, role_id):
+                return assigned_role
+
+        admin = SimpleNamespace(
+            clinic_role_id=7, tenant_id=1, role="admin",
+        )
+        assert get_role_permission_map(admin, FakeDB()) == {}
