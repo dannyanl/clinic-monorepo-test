@@ -119,6 +119,9 @@ def get_role_permission_map(user: User, db: Session) -> dict[str, dict[str, bool
     role = None
     if user.clinic_role_id:
         role = db.get(ClinicRole, user.clinic_role_id)
+        # Never honor a role assignment that points into another tenant.
+        if role and role.tenant_id != user.tenant_id:
+            role = None
     elif user.role in SYSTEM_ROLE_KEYS and user.tenant_id is not None:
         role = db.query(ClinicRole).filter(
             ClinicRole.tenant_id == user.tenant_id,
