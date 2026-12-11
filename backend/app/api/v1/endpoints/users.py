@@ -66,14 +66,20 @@ def update_user(
         data.pop("role", None)
         data.pop("is_active", None)
         data.pop("clinic_role_id", None)
-    # Only superadmin can assign the superadmin role to another user.
-    if data.get("role") == Role.SUPERADMIN and me.role != Role.SUPERADMIN:
-        raise HTTPException(403, "Only superadmin can promote to superadmin")
-    # Clinic roles must belong to the same tenant scope before assignment.
+    # Validate role changes against the system role allowlist. Tenant admins
+    # may manage operational roles but cannot grant admin/platform privileges.
+    if "role" in data:
+        allowed_roles = {Role.PATIENT, Role.DOCTOR, Role.RECEPTIONIST}
+        if me.role == Role.SUPERADMIN:
+            allowed_roles = set(Role)
+        if data["role"] not in allowed_roles:
+            raise HTTPException(403, "You cannot assign this system role")
+    # A clinic role is always bound to the target user's own clinic, not merely
+    # any clinic in the acting admin's network scope.
     if "clinic_role_id" in data and data["clinic_role_id"] is not None:
         role = db.get(ClinicRole, data["clinic_role_id"])
-        if not role or role.tenant_id not in tenant_scope_ids(me, db):
-            raise HTTPException(400, "Clinic role not found in your clinic")
+        if not role or role.tenant_id != user.tenant_id:
+            raise HTTPException(400, "Clinic role must belong to the user's clinic")
     for k, v in data.items():
         setattr(user, k, v)
     db.commit()
