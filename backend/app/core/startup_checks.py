@@ -12,7 +12,7 @@ _INSECURE_SECRETS = {
     "clinix-dev-secret-key-change-in-production-please-use-random-string",
     "clinix-dev-signed-link-secret-different-from-secret-key-value",
 }
-_INSECURE_PASSWORDS = {"Admin1234!", "SuperAdmin1234!", "admin1234", "password", "123456", ""}
+_INSECURE_PASSWORDS = {"Admin1234!", "SuperAdmin1234!", "admin1234", "password", "123456", "CHANGE_ME_WITH_A_STRONG_PASSWORD", ""}
 _VALID_ENVIRONMENTS = {"development", "staging", "production", "prod", "test"}
 
 
