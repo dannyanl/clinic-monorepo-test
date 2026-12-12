@@ -410,7 +410,8 @@ def refresh(request: Request, payload: RefreshRequest, db: Session = Depends(get
 
 
 @router.post("/logout", status_code=204)
-def logout(payload: RefreshRequest, db: Session = Depends(get_db)):
+@limiter.limit("60/hour")
+def logout(request: Request, payload: RefreshRequest, db: Session = Depends(get_db)):
     try:
         data = decode_token(payload.refresh_token)
         if data.get("type") != "refresh":
@@ -419,11 +420,25 @@ def logout(payload: RefreshRequest, db: Session = Depends(get_db)):
         user_id = int(data.get("sub"))
     except Exception:
         return
+    user = db.query(User).filter(User.id == user_id).with_for_update().first()
     rt = db.query(RefreshToken).filter(
         RefreshToken.jti == jti, RefreshToken.user_id == user_id
     ).with_for_update().first()
-    if rt:
-        rt.revoked = True; db.commit()
+    if (
+        not user or not rt or rt.revoked
+        or _aware(rt.expires_at) < now_utc()
+        or data.get("tv", 0) != getattr(user, "token_version", 0)
+    ):
+        return
+    # Invalidate the access token too, not only the refresh token.
+    user.token_version = (user.token_version or 0) + 1
+    db.query(RefreshToken).filter(
+        RefreshToken.user_id == user.id,
+        RefreshToken.revoked.is_(False),
+    ).update({"revoked": True}, synchronize_session=False)
+    db.commit()
+    log_activity(db, user_id=user.id, action="user.logout",
+                 entity="user", entity_id=user.id, request=request)
 
 
 class PasswordChangeRequest(BaseModel):
