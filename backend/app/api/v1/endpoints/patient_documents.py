@@ -202,7 +202,8 @@ async def upload_document(
 
         if total == 0:
             raise HTTPException(400, "Uploaded file is empty")
-        if not validate_medical_upload(file.filename, mime_type, save_path.read_bytes()):\n            raise HTTPException(415, "File extension, media type, or file structure is invalid")
+        if not validate_medical_upload(file.filename, mime_type, save_path.read_bytes()):
+            raise HTTPException(415, "File extension, media type, or file structure is invalid")
 
         doc = PatientDocument(
             patient_id=patient.id,
