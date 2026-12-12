@@ -1,6 +1,5 @@
 import json
 import secrets
-from datetime import datetime, timezone
 
 import pyotp
 from cryptography.fernet import Fernet, InvalidToken
