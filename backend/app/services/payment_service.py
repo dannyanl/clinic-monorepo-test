@@ -84,7 +84,7 @@ def create_payment(db: Session, *, appointment_id: int, amount: Decimal,
 
             base_url = (
                 "https://api-m.sandbox.paypal.com"
-                if settings.ENVIRONMENT != "production"
+                if (settings.ENVIRONMENT or "").strip().lower() not in ("production", "prod")
                 else "https://api-m.paypal.com"
             )
             credentials = base64.b64encode(
