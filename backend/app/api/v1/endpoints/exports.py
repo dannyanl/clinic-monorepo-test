@@ -80,6 +80,7 @@ def appts_csv(request: Request, db: Session = Depends(get_db), user: User = Depe
     data = to_csv(HEADERS_APPTS, _appt_rows(db, user, from_date, to_date, request))
     return Response(data, media_type="text/csv", headers={
         "Content-Disposition": 'attachment; filename="appointments.csv"',
+        "Cache-Control": "no-store", "Pragma": "no-cache", "X-Content-Type-Options": "nosniff",
     })
 
 
@@ -89,7 +90,9 @@ def appts_xlsx(request: Request, db: Session = Depends(get_db), user: User = Dep
     data = to_xlsx(HEADERS_APPTS, _appt_rows(db, user, from_date, to_date, request), "Turnos")
     return Response(data,
                     media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    headers={"Content-Disposition": 'attachment; filename="appointments.xlsx"'})
+                    headers={"Content-Disposition": 'attachment; filename="appointments.xlsx"',
+                             "Cache-Control": "no-store", "Pragma": "no-cache",
+                             "X-Content-Type-Options": "nosniff"})
 
 
 @router.get("/appointments.pdf", dependencies=[Depends(require_permission("appointments", "export", "admin", "receptionist"))])
@@ -98,7 +101,9 @@ def appts_pdf(request: Request, db: Session = Depends(get_db), user: User = Depe
     rows = [[str(c) for c in r] for r in _appt_rows(db, user, from_date, to_date, request)]
     data = report_pdf(title="Listado de turnos", headers=HEADERS_APPTS, rows=rows)
     return Response(data, media_type="application/pdf",
-                    headers={"Content-Disposition": 'attachment; filename="appointments.pdf"'})
+                    headers={"Content-Disposition": 'attachment; filename="appointments.pdf"',
+                             "Cache-Control": "no-store", "Pragma": "no-cache",
+                             "X-Content-Type-Options": "nosniff"})
 
 
 @router.get("/patients.csv", dependencies=[Depends(require_permission("patients", "export", "admin"))])
@@ -121,11 +126,11 @@ def patients_csv(request: Request, db: Session = Depends(get_db),
         request=request,
         accesses=[
             {"patient_id": patient.id, "tenant_id": patient.tenant_id}
-            for patient in db.query(Patient).filter(
-                Patient.deleted_at.is_(None), Patient.tenant_id.in_(ids),
-            ).all()
+            for patient in patients
         ],
     )
     data = to_csv(["ID", "Nombre", "Email", "DNI", "Nacimiento", "Tel"], rows)
     return Response(data, media_type="text/csv",
-                    headers={"Content-Disposition": 'attachment; filename="patients.csv"'})
+                    headers={"Content-Disposition": 'attachment; filename="patients.csv"',
+                             "Cache-Control": "no-store", "Pragma": "no-cache",
+                             "X-Content-Type-Options": "nosniff"})
