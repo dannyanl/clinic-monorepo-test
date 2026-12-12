@@ -1,4 +1,4 @@
-from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, UniqueConstraint, func
+from sqlalchemy import CheckConstraint, Column, DateTime, ForeignKey, Integer, String, UniqueConstraint, func
 from app.database.database import Base
 
 
@@ -13,4 +13,8 @@ class TenantMembership(Base):
     created_by_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"))
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
     revoked_at = Column(DateTime(timezone=True))
-    __table_args__ = (UniqueConstraint("tenant_id", "user_id", name="uq_tenant_membership_tenant_user"),)
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "user_id", name="uq_tenant_membership_tenant_user"),
+        CheckConstraint("role IN ('doctor', 'receptionist', 'nurse', 'pharmacist')", name="ck_tenant_memberships_staff_role"),
+        CheckConstraint("status IN ('pending', 'active', 'revoked')", name="ck_tenant_memberships_status"),
+    )
