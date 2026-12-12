@@ -1,5 +1,6 @@
 """Tenant ownership regressions for physical clinic locations."""
 import uuid
+from datetime import time
 
 import pytest
 from fastapi import HTTPException
@@ -76,7 +77,7 @@ def test_location_delete_is_blocked_when_referenced_by_schedule_or_clinical_reco
         doctor.location_id = location.id
         db.add(Schedule(
             doctor_id=doctor.id, location_id=location.id, weekday=1,
-            start_time="09:00", end_time="17:00", slot_minutes=30,
+            start_time=time(9, 0), end_time=time(17, 0), slot_minutes=30,
         ))
         db.commit()
 
