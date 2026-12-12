@@ -30,7 +30,9 @@ def today(request: Request, user: User = Depends(get_current_active_user),
         Appointment.starts_at >= start, Appointment.starts_at < end,
         Appointment.tenant_id.in_(ids),
         Appointment.deleted_at.is_(None),
-        Appointment.patient.has(Patient.deleted_at.is_(None)),
+        Appointment.patient.has(
+            Patient.deleted_at.is_(None) & (Patient.tenant_id == Appointment.tenant_id)
+        ),
         Appointment.status.in_([
             AppointmentStatus.CONFIRMED.value, AppointmentStatus.CHECKED_IN.value,
             AppointmentStatus.PENDING.value,
