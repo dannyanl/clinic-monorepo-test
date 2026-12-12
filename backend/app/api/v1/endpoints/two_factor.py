@@ -57,6 +57,8 @@ def setup(
         raise HTTPException(403, str(exc)) from exc
     except RuntimeError as exc:
         raise HTTPException(503, "Authenticator encryption is not configured correctly") from exc
+    log_activity(db, user_id=user.id, action="user.two_factor_setup_started",
+                 entity="user", entity_id=user.id, request=request)
     buf = _qr_response(uri)
     return {
         "otpauth_url": uri,
