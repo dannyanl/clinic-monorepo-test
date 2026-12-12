@@ -51,6 +51,8 @@ def _doctor_for_user(user: User, db: Session) -> Doctor:
 
 def _authorize_patient(user: User, patient: Patient, db: Session, action: str,
                        *, record_id: int | None = None) -> None:
+    if patient.deleted_at is not None:
+        raise HTTPException(404, "Patient not found")
     if user.role == "superadmin":
         block_superadmin_phi(user)
     if user.role == "patient":
@@ -82,7 +84,7 @@ def _authorize_patient(user: User, patient: Patient, db: Session, action: str,
 
 
 def _safe_attachment_name(filename: str | None) -> str:
-    name = (filename or "file").replace("\\\\", "/").split("/")[-1].strip()
+    name = (filename or "file").replace("\\", "/").split("/")[-1].strip()
     return (name or "file")[:255]
 
 
