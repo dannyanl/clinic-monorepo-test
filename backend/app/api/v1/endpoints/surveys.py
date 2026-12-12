@@ -40,6 +40,7 @@ def answer(token: str, payload: AnswerIn, request: Request, db: Session = Depend
         Appointment.deleted_at.is_(None),
         Patient.tenant_id == Appointment.tenant_id,
         Patient.deleted_at.is_(None),
+        Patient.user.has(User.deleted_at.is_(None) & (User.tenant_id == Patient.tenant_id)),
     ).first()
     if not appointment or not appointment.patient or appointment.patient.deleted_at is not None:
         raise HTTPException(404, "Not found")
