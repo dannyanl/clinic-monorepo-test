@@ -205,10 +205,16 @@ def patient_history(patient_id: int, request: Request, db: Session = Depends(get
         Appointment.deleted_at.is_(None),
     )
     if me.role == Role.DOCTOR:
-        doctor = db.query(Doctor).filter(Doctor.user_id == me.id).first()
+        doctor = db.query(Doctor).filter(
+            Doctor.user_id == me.id,
+            Doctor.tenant_id == me.tenant_id,
+        ).first()
         if not doctor:
             return []
-        history_query = history_query.filter(Appointment.doctor_id == doctor.id)
+        history_query = history_query.filter(
+            Appointment.doctor_id == doctor.id,
+            Appointment.tenant_id == doctor.tenant_id,
+        )
     items = history_query.order_by(Appointment.starts_at.desc()).all()
     out = []
     log_phi(
