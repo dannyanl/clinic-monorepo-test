@@ -1,12 +1,12 @@
 """Require accepted invitations and restrict memberships to staff roles.
 
-Revision ID: 0027_membership_invitation_defaults
+Revision ID: 0027_membership_invites
 Revises: 0026_tenant_memberships
 """
 from alembic import op
 import sqlalchemy as sa
 
-revision = "0027_membership_invitation_defaults"
+revision = "0027_membership_invites"
 down_revision = "0026_tenant_memberships"
 branch_labels = None
 depends_on = None
