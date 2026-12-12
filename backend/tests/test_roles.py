@@ -278,3 +278,36 @@ def test_staff_endpoint_cannot_create_or_promote_clinic_admin(client, admin_toke
         json={"role": "admin"},
     )
     assert promote.status_code == 422, promote.text
+
+
+
+def test_changing_custom_clinic_role_invalidates_existing_sessions(client, admin_token):
+    first_role = _create_role(client, admin_token, "Role inicial", ROLE_NO_REPORTS)
+    second_role = _create_role(client, admin_token, "Role actualizado", ROLE_WITH_REPORTS)
+    member = _create_staff(
+        client, admin_token,
+        email="clinic-role-session-revocation@test.app",
+        clinic_role_id=first_role["id"],
+    )
+    login = client.post("/api/v1/auth/login", json={
+        "email": member["email"], "password": "Contrasena!123",
+    })
+    assert login.status_code == 200, login.text
+    access = login.json()["access_token"]
+    refresh = login.json()["refresh_token"]
+
+    changed = client.patch(
+        f"/api/v1/users/{member['id']}",
+        json={"clinic_role_id": second_role["id"]},
+        headers=_auth_headers(admin_token),
+    )
+    assert changed.status_code == 200, changed.text
+
+    stale_access = client.get(
+        "/api/v1/auth/me", headers=_auth_headers(access)
+    )
+    assert stale_access.status_code == 401
+    stale_refresh = client.post(
+        "/api/v1/auth/refresh", json={"refresh_token": refresh}
+    )
+    assert stale_refresh.status_code == 401
