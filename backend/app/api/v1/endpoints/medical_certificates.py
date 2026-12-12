@@ -49,6 +49,8 @@ def _load_cert(cert_id: int, db: Session, user: User) -> MedicalCertificate:
     if (
         not cert.patient or cert.patient.deleted_at is not None
         or cert.patient.tenant_id != cert.tenant_id
+        or not cert.patient.user or cert.patient.user.deleted_at is not None
+        or cert.patient.user.tenant_id != cert.patient.tenant_id
         or not cert.doctor or cert.doctor.tenant_id != cert.tenant_id
     ):
         raise HTTPException(404, "Certificate not found")
@@ -97,6 +99,7 @@ def list_certificates(
             MedicalCertificate.tenant_id.in_(tenant_scope_ids(me, db)),
             Patient.tenant_id == MedicalCertificate.tenant_id,
             Patient.deleted_at.is_(None),
+            Patient.user.has(User.deleted_at.is_(None) & (User.tenant_id == Patient.tenant_id)),
             Doctor.tenant_id == MedicalCertificate.tenant_id,
         )
     )
@@ -142,6 +145,7 @@ def create_certificate(
         Patient.id == payload.patient_id,
         Patient.deleted_at.is_(None),
         Patient.tenant_id == doc.tenant_id,
+        Patient.user.has(User.deleted_at.is_(None) & (User.tenant_id == Patient.tenant_id)),
     ).first()
     if not p:
         raise HTTPException(404, "Patient not found")
