@@ -63,6 +63,11 @@ def test_admin_scope_requires_explicit_membership_not_network_link():
         db.add(TenantMembership(tenant_id=peer.id, user_id=admin.id, role='admin', status='active'))
         db.commit()
         scope = tenant_scope_ids(admin, db)
+        assert scope == {own.id}
+        from app.models import TenantMembership
+        db.add(TenantMembership(tenant_id=peer.id, user_id=admin.id, role='admin', status='active'))
+        db.commit()
+        scope = tenant_scope_ids(admin, db)
         assert scope == {own.id, peer.id}
         assert all(isinstance(item, int) for item in scope)
         assert suspended.id not in scope
@@ -103,6 +108,10 @@ def test_admin_requires_membership_to_access_peer_clinic():
         admin = _user(db, own.id, "admin")
         db.commit()
 
+        assert check_network_access(admin, peer.id, db) is False
+        from app.models import TenantMembership
+        db.add(TenantMembership(tenant_id=peer.id, user_id=admin.id, role='admin', status='active'))
+        db.commit()
         assert check_network_access(admin, peer.id, db) is False
         from app.models import TenantMembership
         db.add(TenantMembership(tenant_id=peer.id, user_id=admin.id, role='admin', status='active'))

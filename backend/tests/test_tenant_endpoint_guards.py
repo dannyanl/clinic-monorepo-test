@@ -100,6 +100,13 @@ def test_ehr_and_appointments_require_explicit_membership_across_networks():
         from app.models import TenantMembership
         db.add(TenantMembership(tenant_id=peer.id, user_id=admin.id, role='admin', status='active'))
         db.commit()
+        with pytest.raises(HTTPException):
+            _assert_patient_access(patient.id, admin, db)
+        with pytest.raises(HTTPException):
+            _patient_for_user(admin, db, patient.id)
+        from app.models import TenantMembership
+        db.add(TenantMembership(tenant_id=peer.id, user_id=admin.id, role='admin', status='active'))
+        db.commit()
         assert _assert_patient_access(patient.id, admin, db).id == patient.id
         assert _patient_for_user(admin, db, patient.id).id == patient.id
     finally:
