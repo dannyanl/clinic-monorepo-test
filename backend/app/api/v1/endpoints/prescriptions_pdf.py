@@ -49,7 +49,10 @@ def record_pdf(record_id: int, request: Request, db: Session = Depends(get_db),
             raise HTTPException(404, "Patient not found")
         assert_own_tenant(user, p.tenant_id, db)
         if user.role == "doctor":
-            doctor = db.query(Doctor).filter(Doctor.user_id == user.id).first()
+            doctor = db.query(Doctor).filter(
+                Doctor.user_id == user.id,
+                Doctor.tenant_id == p.tenant_id,
+            ).first()
             if not doctor or doctor.id != rec.doctor_id:
                 raise HTTPException(404, "Medical record not found")
     if not rec.doctor or rec.doctor.tenant_id != p.tenant_id:
