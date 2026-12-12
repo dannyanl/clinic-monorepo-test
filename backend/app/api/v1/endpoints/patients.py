@@ -34,8 +34,25 @@ def _guard_patient(p: Patient, user: User, db: Session) -> None:
         if p.user_id != user.id or p.tenant_id != user.tenant_id:
             raise HTTPException(403, "Forbidden")
     else:
-        # Staff must be in same clinic chain
+        # Staff must be in same clinic chain.
         assert_own_tenant(user, p.tenant_id, db)
+        if user.role == Role.DOCTOR:
+            doctor = db.query(Doctor).filter(
+                Doctor.user_id == user.id, Doctor.tenant_id == user.tenant_id
+            ).first()
+            if not doctor:
+                raise HTTPException(404, "Patient not found")
+            has_record = db.query(MedicalRecord.id).filter(
+                MedicalRecord.patient_id == p.id, MedicalRecord.doctor_id == doctor.id
+            ).first()
+            has_appointment = db.query(Appointment.id).filter(
+                Appointment.patient_id == p.id,
+                Appointment.doctor_id == doctor.id,
+                Appointment.tenant_id == p.tenant_id,
+                Appointment.deleted_at.is_(None),
+            ).first()
+            if not has_record and not has_appointment:
+                raise HTTPException(404, "Patient not found")
 
 
 @router.get("/", response_model=list[PatientOut],
@@ -54,7 +71,27 @@ def list_patients(
         .filter(Patient.deleted_at.is_(None))
     )
     # Always apply the scope, including empty scope for unassigned staff.
-    query = query.filter(Patient.tenant_id.in_(tenant_scope_ids(me, db)))
+    query = query.filter(
+        Patient.tenant_id.in_(tenant_scope_ids(me, db)),
+        Patient.user.has(User.deleted_at.is_(None) & (User.tenant_id == Patient.tenant_id)),
+    )
+    if me.role == Role.DOCTOR:
+        doctor = db.query(Doctor).filter(
+            Doctor.user_id == me.id, Doctor.tenant_id == me.tenant_id
+        ).first()
+        if not doctor:
+            raise HTTPException(403, "Doctor profile required")
+        record_patients = db.query(MedicalRecord.patient_id).filter(
+            MedicalRecord.doctor_id == doctor.id
+        )
+        appointment_patients = db.query(Appointment.patient_id).filter(
+            Appointment.doctor_id == doctor.id,
+            Appointment.tenant_id == doctor.tenant_id,
+            Appointment.deleted_at.is_(None),
+        )
+        query = query.filter(
+            or_(Patient.id.in_(record_patients), Patient.id.in_(appointment_patients))
+        )
     if q:
         query = query.join(User).filter(User.full_name.ilike(f"%{q}%"))
     patients = query.all()
