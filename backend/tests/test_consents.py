@@ -239,3 +239,57 @@ def test_consent_templates_are_scoped_to_their_clinic(client):
         json={"template_id": template_id, "signature_text": "Not authorized"},
     )
     assert cross_tenant_sign.status_code == 404
+
+
+
+def test_consent_signature_rolls_back_when_phi_audit_write_fails(client, admin_token, monkeypatch):
+    suffix = uuid4().hex[:10]
+    template = client.post(
+        "/api/v1/consents/templates",
+        headers=_headers(admin_token),
+        json={
+            "code": f"audit-rollback-{suffix}",
+            "title": "Audit rollback consent",
+            "body": "Terms requiring an audit event",
+            "version": 1,
+        },
+    )
+    assert template.status_code == 201, template.text
+
+    patient = client.post("/api/v1/patients/", headers=_headers(admin_token), json={
+        "email": f"consent-audit-{suffix}@test.com",
+        "full_name": "Consent Audit Patient",
+        "password": "SecurePass123!",
+    })
+    assert patient.status_code == 201, patient.text
+    login = client.post("/api/v1/auth/login", json={
+        "email": f"consent-audit-{suffix}@test.com",
+        "password": "SecurePass123!",
+    })
+    assert login.status_code == 200, login.text
+
+    def fail_audit(*args, **kwargs):
+        raise RuntimeError("simulated PHI audit failure")
+
+    monkeypatch.setattr("app.api.v1.endpoints.consents.log_phi", fail_audit)
+    with pytest.raises(RuntimeError, match="simulated PHI audit failure"):
+        client.post(
+            "/api/v1/consents/sign",
+            headers=_headers(login.json()["access_token"]),
+            json={
+                "template_id": template.json()["id"],
+                "signature_text": "Patient signed",
+            },
+        )
+
+    db = SessionLocal()
+    try:
+        patient_row = db.query(Patient).filter(
+            Patient.user_id == patient.json()["id"]
+        ).one()
+        assert db.query(ConsentSignature).filter(
+            ConsentSignature.patient_id == patient_row.id,
+            ConsentSignature.template_id == template.json()["id"],
+        ).count() == 0
+    finally:
+        db.close()
