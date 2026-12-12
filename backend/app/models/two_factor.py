@@ -15,5 +15,7 @@ class TwoFactorSecret(Base):
     enabled = Column(Boolean, nullable=False, default=False)
     backup_codes = Column(Text)
     pending_backup_codes = Column(Text, nullable=True)
+    # Last accepted TOTP counter; prevents replay within the valid time window.
+    last_used_step = Column(Integer, nullable=True)
     created_at = Column(DateTime, server_default=func.now(), nullable=False)
     confirmed_at = Column(DateTime(timezone=True))
