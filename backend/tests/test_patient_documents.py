@@ -469,3 +469,47 @@ def test_patient_document_upload_does_not_trust_filename_extension(
     finally:
         client.app.dependency_overrides.pop(get_current_active_user, None)
         db.close()
+
+
+def test_patient_document_database_failure_rolls_back_and_removes_stored_file(
+    client, tmp_path, monkeypatch
+):
+    from app.api.v1.endpoints import patient_documents as patient_documents_endpoint
+    from app.config.settings import settings
+
+    monkeypatch.setattr(settings, "UPLOAD_DIR", str(tmp_path))
+    monkeypatch.setattr(
+        patient_documents_endpoint,
+        "log_phi",
+        lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("audit database failure")),
+    )
+    db = SessionLocal()
+    tenant = _tenant(db)
+    admin = User(
+        email=f"upload-db-error-{uuid.uuid4().hex}@example.com",
+        hashed_password="not-used",
+        full_name="Clinic admin",
+        role="admin",
+        tenant_id=tenant.id,
+    )
+    db.add(admin)
+    db.commit()
+    seeded, _ = _seed_document(db, tmp_path, tenant.id)
+    initial_count = db.query(PatientDocument).count()
+    client.app.dependency_overrides[get_current_active_user] = lambda: admin
+    try:
+        with pytest.raises(RuntimeError, match="audit database failure"):
+            client.post(
+                "/api/v1/patient-documents",
+                data={"patient_id": str(seeded.patient_id), "title": "Audit failure"},
+                files={"file": ("valid.pdf", b"%PDF-1.7\\npayload", "application/pdf")},
+            )
+        db.expire_all()
+        assert db.query(PatientDocument).count() == initial_count
+        patient_docs_dir = tmp_path / "patient_docs"
+        assert not patient_docs_dir.exists() or not [
+            item for item in patient_docs_dir.rglob("*") if item.is_file()
+        ]
+    finally:
+        client.app.dependency_overrides.pop(get_current_active_user, None)
+        db.close()
