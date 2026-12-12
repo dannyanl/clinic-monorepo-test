@@ -372,3 +372,72 @@ def test_refresh_token_is_single_use(client):
         "refresh_token": original_refresh,
     })
     assert replay.status_code == 401
+
+
+
+def test_totp_code_cannot_be_reused_in_the_same_time_step():
+    email = f"totp-replay-{uuid4().hex}@clinic.app"
+    db = SessionLocal()
+    try:
+        user = User(
+            email=email,
+            full_name="TOTP Replay Guard",
+            hashed_password=hash_password("Strong123!"),
+            role="admin",
+            is_active=True,
+        )
+        db.add(user)
+        db.flush()
+        secret = pyotp.random_base32()
+        db.add(TwoFactorSecret(
+            user_id=user.id,
+            secret=secret,
+            enabled=True,
+            backup_codes="[]",
+        ))
+        db.commit()
+
+        code = pyotp.TOTP(secret).now()
+        from app.services import totp_service
+
+        assert totp_service.verify_code(db, user, code) is True
+        assert totp_service.verify_code(db, user, code) is False
+    finally:
+        existing = db.query(User).filter(User.email == email).first()
+        if existing:
+            db.delete(existing)
+            db.commit()
+        db.close()
+
+
+def test_access_token_tenant_claim_must_match_current_user_tenant(client):
+    db = SessionLocal()
+    email = f"tenant-claim-{uuid4().hex}@clinic.app"
+    try:
+        from app.models import Tenant
+        tenant = Tenant(
+            slug=f"tenant-claim-{uuid4().hex[:12]}",
+            name="Tenant Claim Test",
+            status="active",
+        )
+        db.add(tenant)
+        db.flush()
+        user = User(
+            email=email,
+            full_name="Tenant Claim User",
+            hashed_password=hash_password("Strong123!"),
+            role="admin",
+            tenant_id=tenant.id,
+            is_active=True,
+        )
+        db.add(user)
+        db.commit()
+        token = create_access_token(user.id, user.role, tenant.id + 1000, 0)
+    finally:
+        db.close()
+
+    response = client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert response.status_code == 401
