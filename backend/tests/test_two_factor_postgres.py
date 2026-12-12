@@ -57,7 +57,7 @@ def test_postgres_migrations_reached_pending_totp_rotation_head():
         revision = db.execute(
             text("SELECT version_num FROM alembic_version")
         ).scalar_one()
-        assert revision == "0023_audit_retention"
+        assert revision == "0024_consent_signature_retention"
 
         columns = {
             column["name"]
@@ -395,5 +395,66 @@ def test_postgres_concurrent_inventory_movements_cannot_overdraw_stock():
     try:
         stored = db.get(InventoryItem, item_id)
         assert stored.stock == 3
+    finally:
+        db.close()
+
+
+def test_postgres_consent_signature_survives_physical_patient_deletion():
+    """Signed consent is legal evidence and must not cascade-delete with a patient."""
+    from app.models import ConsentSignature, ConsentTemplate
+
+    suffix = uuid4().hex
+    db = SessionLocal()
+    try:
+        user = User(
+            email=f"consent-retention-{suffix}@clinic.app",
+            hashed_password=hash_password("Strong123!"),
+            full_name="Consent Retention Patient",
+            role="patient",
+            is_active=True,
+        )
+        db.add(user)
+        db.flush()
+        patient = Patient(user_id=user.id)
+        template = ConsentTemplate(
+            code=f"RET-{suffix[:24]}",
+            title="Retention test",
+            body="Consent text retained for legal evidence.",
+            version=1,
+            active="active",
+        )
+        db.add_all([patient, template])
+        db.flush()
+
+        signature = ConsentSignature(
+            template_id=template.id,
+            template_version=1,
+            patient_id=patient.id,
+            signature_text="Patient signed",
+            snapshot=template.body,
+            snapshot_code=template.code,
+            snapshot_title=template.title,
+            snapshot_sha256="a" * 64,
+            signature_sha256="b" * 64,
+        )
+        db.add(signature)
+        db.commit()
+        patient_id = patient.id
+        signature_id = signature.id
+
+        consent_fks = inspect(db.get_bind()).get_foreign_keys("consent_signatures")
+        assert not any(
+            fk.get("constrained_columns") == ["patient_id"]
+            and fk.get("referred_table") == "patients"
+            for fk in consent_fks
+        )
+
+        db.execute(text("DELETE FROM patients WHERE id=:patient_id"), {"patient_id": patient_id})
+        db.commit()
+
+        retained = db.get(ConsentSignature, signature_id)
+        assert retained is not None
+        assert retained.patient_id == patient_id
+        assert retained.signature_sha256 == "b" * 64
     finally:
         db.close()
