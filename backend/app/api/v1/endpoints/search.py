@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy import or_
+from sqlalchemy import or_
 from sqlalchemy.orm import Session, joinedload
 
 from app.api.v1.dependencies.auth import get_current_active_user, require_permission
@@ -8,7 +9,7 @@ from app.core.rate_limit import limiter
 from app.core.phi_audit import log_phi_batch
 from app.core.tenant_guard import block_superadmin_phi, tenant_scope_ids
 from app.database.database import get_db
-from app.models import Doctor, Patient, User
+from app.models import Appointment, Doctor, MedicalRecord, Patient, User
 
 router = APIRouter()
 
