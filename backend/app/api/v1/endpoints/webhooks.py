@@ -32,7 +32,7 @@ def _audit_webhook_payment(db: Session, payment: Payment, request: Request) -> N
 def _paypal_api_base_url() -> str:
     return (
         "https://api-m.paypal.com"
-        if settings.ENVIRONMENT == "production"
+        if (settings.ENVIRONMENT or "").strip().lower() in ("production", "prod")
         else "https://api-m.sandbox.paypal.com"
     )
 
