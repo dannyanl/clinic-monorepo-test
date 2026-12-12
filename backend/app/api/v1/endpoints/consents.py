@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import text, update
+from sqlalchemy import or_, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -42,27 +42,50 @@ class SignIn(BaseModel):
 
 
 @router.get("/templates")
-def list_templates(db: Session = Depends(get_db)):
+def list_templates(
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_active_user),
+):
+    # Shared legacy templates remain readable; clinic templates are visible
+    # only inside their owning tenant.
+    query = db.query(ConsentTemplate).filter(ConsentTemplate.active == "active")
+    if user.role != "superadmin":
+        query = query.filter(or_(ConsentTemplate.tenant_id.is_(None), ConsentTemplate.tenant_id == user.tenant_id))
     return [
         {"id": t.id, "code": t.code, "title": t.title, "version": t.version}
-        for t in db.query(ConsentTemplate).filter(ConsentTemplate.active == "active").all()
+        for t in query.order_by(ConsentTemplate.id).all()
     ]
 
 
 @router.get("/templates/{tid}")
-def get_template(tid: int, db: Session = Depends(get_db)):
-    t = db.get(ConsentTemplate, tid)
-    if not t or t.active != "active":
+def get_template(
+    tid: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_active_user),
+):
+    query = db.query(ConsentTemplate).filter(
+        ConsentTemplate.id == tid, ConsentTemplate.active == "active"
+    )
+    if user.role != "superadmin":
+        query = query.filter(or_(ConsentTemplate.tenant_id.is_(None), ConsentTemplate.tenant_id == user.tenant_id))
+    t = query.first()
+    if not t:
         raise HTTPException(404, "Not found")
     return {"id": t.id, "code": t.code, "title": t.title, "body": t.body, "version": t.version}
 
 
 @router.post("/templates", status_code=201,
              dependencies=[Depends(require_permission("admin", "write", "admin"))])
-def create_template(payload: TemplateIn, db: Session = Depends(get_db)):
+def create_template(
+    payload: TemplateIn,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_active_user),
+):
+    if user.role != "superadmin" and user.tenant_id is None:
+        raise HTTPException(403, "A clinic administrator must belong to a clinic")
     if db.query(ConsentTemplate).filter(ConsentTemplate.code == payload.code).first():
         raise HTTPException(409, "Template exists; create a new version instead")
-    t = ConsentTemplate(**payload.model_dump())
+    t = ConsentTemplate(**payload.model_dump(), tenant_id=user.tenant_id)
     try:
         db.add(t)
         db.commit()
@@ -75,9 +98,19 @@ def create_template(payload: TemplateIn, db: Session = Depends(get_db)):
 
 @router.put("/templates/{tid}",
             dependencies=[Depends(require_permission("admin", "write", "admin"))])
-def update_template_version(tid: int, payload: TemplateIn, db: Session = Depends(get_db)):
+def update_template_version(
+    tid: int,
+    payload: TemplateIn,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_active_user),
+):
     template = db.get(ConsentTemplate, tid)
     if not template or template.active != "active":
+        raise HTTPException(404, "Active consent template not found")
+    if user.role == "superadmin":
+        if template.tenant_id is not None:
+            raise HTTPException(403, "Platform administrators may only update global templates")
+    elif template.tenant_id != user.tenant_id:
         raise HTTPException(404, "Active consent template not found")
     if payload.code != template.code:
         raise HTTPException(422, "Template code is immutable")
@@ -111,7 +144,11 @@ def sign(payload: SignIn, request: Request,
          user: User = Depends(get_current_active_user),
          db: Session = Depends(get_db)):
     block_superadmin_phi(user)
-    p = db.query(Patient).filter(Patient.user_id == user.id).first()
+    p = db.query(Patient).filter(
+        Patient.user_id == user.id,
+        Patient.tenant_id == user.tenant_id,
+        Patient.deleted_at.is_(None),
+    ).first()
     if not p:
         raise HTTPException(403, "Patient required")
 
@@ -119,7 +156,10 @@ def sign(payload: SignIn, request: Request,
     # Under READ COMMITTED, a waiter reads the committed version after the updater.
     t = (
         db.query(ConsentTemplate)
-        .filter(ConsentTemplate.id == payload.template_id)
+        .filter(
+            ConsentTemplate.id == payload.template_id,
+            or_(ConsentTemplate.tenant_id.is_(None), ConsentTemplate.tenant_id == p.tenant_id),
+        )
         .with_for_update()
         .first()
     )
