@@ -3,6 +3,17 @@ import uuid
 from pathlib import Path
 
 import pytest
+import io
+
+
+def _valid_pdf_bytes():
+    from pypdf import PdfWriter
+    writer = PdfWriter()
+    writer.add_blank_page(width=72, height=72)
+    output = io.BytesIO()
+    writer.write(output)
+    return output.getvalue()
+
 
 from app.api.v1.dependencies.auth import get_current_active_user
 from app.database.database import SessionLocal
