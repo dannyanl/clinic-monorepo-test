@@ -8,7 +8,7 @@ from app.api.v1.endpoints.locations import (
     create_location, delete_location, list_locations, update_location,
 )
 from app.database.database import SessionLocal
-from app.models import Appointment, Doctor, Location, Patient, Schedule, Tenant, User
+from app.models import Doctor, Location, Schedule, Specialty, Tenant, User
 from app.schemas.location import LocationCreate, LocationUpdate
 
 
@@ -60,13 +60,12 @@ def test_location_delete_is_blocked_when_referenced_by_schedule_or_clinical_reco
     try:
         tenant = _tenant(db)
         admin = _user(db, tenant.id)
-        patient_user = _user(db, tenant.id, "patient")
-        patient = Patient(user_id=patient_user.id, tenant_id=tenant.id)
-        db.add(patient)
+        specialty = Specialty(name=f"Specialty-{uuid.uuid4().hex[:8]}")
+        db.add(specialty)
         db.flush()
         doctor_user = _user(db, tenant.id, "doctor")
         doctor = Doctor(
-            user_id=doctor_user.id, tenant_id=tenant.id, specialty_id=1,
+            user_id=doctor_user.id, tenant_id=tenant.id, specialty_id=specialty.id,
             license_number="TEST-LIC", location_id=None,
         )
         db.add(doctor)
