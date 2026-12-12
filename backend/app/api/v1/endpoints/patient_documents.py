@@ -91,14 +91,35 @@ def _patient_for_request(
         doctor = db.query(Doctor).filter(Doctor.user_id == user.id).first()
         if not doctor:
             raise HTTPException(403, "Doctor profile required")
-        has_record = db.query(MedicalRecord.id).filter(
-            MedicalRecord.patient_id == patient.id,
-            MedicalRecord.doctor_id == doctor.id,
-            MedicalRecord.patient_id == patient.id,
-        ).first()
+        has_record = (
+            db.query(MedicalRecord.id)
+            .join(Doctor, MedicalRecord.doctor_id == Doctor.id)
+            .filter(
+                MedicalRecord.patient_id == patient.id,
+                MedicalRecord.doctor_id == doctor.id,
+                Doctor.tenant_id == patient.tenant_id,
+            )
+            .first()
+        )
         if not has_record:
             raise HTTPException(403, "Access denied to this patient's documents")
     return patient
+
+
+def _safe_document_directory(patient_id: int) -> Path:
+    root = Path(settings.UPLOAD_DIR).resolve()
+    candidate = root / "patient_docs" / str(patient_id)
+    try:
+        candidate.resolve().relative_to(root)
+    except ValueError as exc:
+        raise ValueError("Document directory escapes upload root") from exc
+    candidate.mkdir(parents=True, exist_ok=True)
+    resolved = candidate.resolve()
+    try:
+        resolved.relative_to(root)
+    except ValueError as exc:
+        raise ValueError("Document directory escapes upload root") from exc
+    return resolved
 
 
 def _safe_upload_name(filename: str | None) -> str:
@@ -152,13 +173,12 @@ async def upload_document(
         raise HTTPException(415, "File type is not allowed")
 
     max_bytes = settings.MAX_UPLOAD_MB * 1024 * 1024
-    save_dir = Path(settings.UPLOAD_DIR).resolve() / "patient_docs" / str(patient_id)
     save_path: Path | None = None
     total = 0
     header = b""
 
     try:
-        save_dir.mkdir(parents=True, exist_ok=True)
+        save_dir = _safe_document_directory(patient_id)
         save_path = save_dir / f"{uuid.uuid4().hex}"
         with save_path.open("xb") as target:
             while chunk := await file.read(_CHUNK_SIZE):
@@ -318,6 +338,7 @@ def delete_document(
     patient = db.query(Patient).filter(
         Patient.id == doc.patient_id,
         Patient.tenant_id == doc.tenant_id,
+        Patient.deleted_at.is_(None),
     ).first()
     if not patient:
         raise HTTPException(404, "Document not found")
