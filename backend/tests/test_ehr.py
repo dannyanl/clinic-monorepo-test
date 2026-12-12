@@ -147,3 +147,26 @@ def test_doctor_can_only_read_own_patient_records(client, admin_token):
         f"/api/v1/medical-records/{record.json()['id']}", headers=doctor_headers,
     )
     assert detail.status_code == 404, detail.text
+
+
+
+def test_attachment_cannot_be_linked_to_another_patients_record(client, admin_token):
+    suffix = uuid4().hex[:10]
+    patient_a = _create_patient(client, admin_token, suffix + "a")
+    patient_b = _create_patient(client, admin_token, suffix + "b")
+    doctor_id, _ = _create_doctor(client, admin_token, suffix + "d")
+
+    record_b = client.post(
+        "/api/v1/medical-records",
+        headers=_headers(admin_token),
+        json={"patient_id": patient_b, "doctor_id": doctor_id, "diagnosis": "Private"},
+    )
+    assert record_b.status_code == 201, record_b.text
+
+    response = client.post(
+        "/api/v1/files/upload",
+        headers=_headers(admin_token),
+        data={"patient_id": str(patient_a), "record_id": str(record_b.json()["id"])},
+        files={"file": ("record.pdf", b"%PDF-1.7\\nprivate", "application/pdf")},
+    )
+    assert response.status_code == 404, response.text
