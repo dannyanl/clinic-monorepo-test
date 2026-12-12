@@ -789,20 +789,29 @@ def test_clinic_registration_validates_timezone_currency_and_coordinates(client,
 
 def test_email_verification_resend_is_generic_and_invalidates_previous_token(client, monkeypatch):
     from app.config.settings import settings
-    from app.models import EmailVerificationToken, Tenant
-    from app.core.security import hash_opaque_token
+    from app.models import EmailVerificationToken, User
     from app.database.database import SessionLocal
-    import app.api.v1.endpoints.auth as auth_module
 
     monkeypatch.setattr(settings, "ALLOW_PUBLIC_CLINIC_REGISTRATION", True)
-    monkeypatch.setattr(auth_module, "new_random_token", lambda: "old-clinic-token")
-    client.post("/api/v1/auth/register/admin", json={
+    registered = client.post("/api/v1/auth/register/admin", json={
         "email": "resend-clinic@example.com",
         "password": "VeryStrongPassword123!",
         "full_name": "Clinic Owner",
         "clinic_name": "Resend Clinic",
     })
-    monkeypatch.setattr(auth_module, "new_random_token", lambda: "new-clinic-token")
+    assert registered.status_code == 202, registered.text
+
+    db = SessionLocal()
+    try:
+        user = db.query(User).filter(User.email == "resend-clinic@example.com").one()
+        old_token = db.query(EmailVerificationToken).filter(
+            EmailVerificationToken.user_id == user.id,
+            EmailVerificationToken.used.is_(False),
+        ).one()
+        old_token_id = old_token.id
+    finally:
+        db.close()
+
     resent = client.post("/api/v1/auth/email/resend", json={"email": "resend-clinic@example.com"})
     unknown = client.post("/api/v1/auth/email/resend", json={"email": "unknown@example.com"})
     assert resent.status_code == 202
@@ -810,21 +819,26 @@ def test_email_verification_resend_is_generic_and_invalidates_previous_token(cli
 
     db = SessionLocal()
     try:
-        assert db.query(EmailVerificationToken).filter(
-            EmailVerificationToken.token == hash_opaque_token("old-clinic-token"),
-            EmailVerificationToken.used.is_(True),
-        ).count() == 1
-        assert db.query(EmailVerificationToken).filter(
-            EmailVerificationToken.token == hash_opaque_token("new-clinic-token"),
+        invalidated = db.get(EmailVerificationToken, old_token_id)
+        assert invalidated is not None and invalidated.used is True
+        replacements = db.query(EmailVerificationToken).filter(
+            EmailVerificationToken.user_id == user.id,
             EmailVerificationToken.used.is_(False),
-        ).count() == 1
+        ).all()
+        assert len(replacements) == 1
     finally:
         db.close()
 
 
-def test_platform_superadmin_cannot_use_tenant_onboarding_endpoint(client, admin_token):
+def test_patient_cannot_use_tenant_onboarding_endpoint(client):
+    registered = client.post("/api/v1/auth/register/patient", json={
+        "email": "patient-onboarding-denied@example.com",
+        "password": "Strong123!",
+        "full_name": "Patient User",
+    })
+    assert registered.status_code == 201, registered.text
     response = client.get(
         "/api/v1/tenants/onboarding",
-        headers={"Authorization": f"Bearer {admin_token}"},
+        headers={"Authorization": f"Bearer {registered.json()['access_token']}"},
     )
     assert response.status_code == 403
