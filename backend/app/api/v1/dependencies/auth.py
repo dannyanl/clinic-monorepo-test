@@ -76,7 +76,7 @@ def get_current_user(
         request.state.tenant_id = None
         return user
     # Tenant isolation: token tenant must match resolved tenant when present.
-    if _tenant and user.tenant_id and user.tenant_id != _tenant.id:
+    if _tenant and user.tenant_id != _tenant.id:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Wrong tenant")
     request.state.tenant_id = user.tenant_id
     return user
