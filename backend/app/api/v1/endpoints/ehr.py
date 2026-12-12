@@ -39,7 +39,9 @@ def _doctor_for_user(user: User, db: Session, doctor_id: int | None = None) -> D
 def _assert_patient_access(patient_id: int, user: User, db: Session) -> Patient:
     """Return Patient if user is allowed to access their records, else raise 403."""
     p = db.get(Patient, patient_id)
-    if not p or p.deleted_at is not None:
+    if (not p or p.deleted_at is not None or not p.user
+            or p.user.deleted_at is not None
+            or p.user.tenant_id != p.tenant_id):
         raise HTTPException(404, "Patient not found")
     if user.role == "patient":
         if p.user_id != user.id or p.tenant_id != user.tenant_id:
