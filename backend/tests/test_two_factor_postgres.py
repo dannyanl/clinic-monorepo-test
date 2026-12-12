@@ -101,6 +101,14 @@ def test_postgres_migrations_reached_pending_totp_rotation_head():
         """)).scalar_one_or_none()
         assert trigger == "trg_consent_signatures_immutable"
 
+        audit_inspector = inspect(db.get_bind())
+        assert audit_inspector.get_foreign_keys("phi_access_logs") == []
+        assert audit_inspector.get_foreign_keys("activity_logs") == []
+        assert any(index["name"] == "ix_phi_access_logs_user_id"
+                   for index in audit_inspector.get_indexes("phi_access_logs"))
+        assert any(index["name"] == "ix_activity_logs_user_id"
+                   for index in audit_inspector.get_indexes("activity_logs"))
+
         audit_triggers = {
             row[0] for row in db.execute(text("""
                 SELECT tgname FROM pg_trigger
