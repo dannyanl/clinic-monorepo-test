@@ -98,9 +98,11 @@ def update_user(
         role = db.get(ClinicRole, data["clinic_role_id"])
         if not role or role.tenant_id != user.tenant_id or not role.is_active:
             raise HTTPException(400, "Clinic role must belong to the user's clinic")
+    # A custom clinic role can change effective permissions just as a base
+    # role can; invalidate existing access and refresh tokens on reassignment.
     security_changed = any(
         key in data and data[key] != getattr(user, key)
-        for key in ("role", "is_active")
+        for key in ("role", "is_active", "clinic_role_id")
     )
     for k, v in data.items():
         setattr(user, k, v)
