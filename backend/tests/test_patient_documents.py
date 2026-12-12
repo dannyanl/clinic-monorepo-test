@@ -321,3 +321,19 @@ def test_admin_can_download_document_in_own_tenant(client, tmp_path, monkeypatch
 def test_safe_upload_name_strips_windows_path_components():
     assert _safe_upload_name(r"C:\fakepath\..\medical.pdf") == "medical.pdf"
     assert _safe_upload_name("../../medical.pdf") == "medical.pdf"
+
+
+
+def test_patient_document_storage_rejects_symlink_escape(tmp_path, monkeypatch):
+    from app.api.v1.endpoints.patient_documents import _safe_document_directory
+    from app.config.settings import settings
+
+    root = tmp_path / "uploads"
+    outside = tmp_path / "outside"
+    root.mkdir()
+    outside.mkdir()
+    (root / "patient_docs").symlink_to(outside, target_is_directory=True)
+    monkeypatch.setattr(settings, "UPLOAD_DIR", str(root))
+
+    with pytest.raises(ValueError):
+        _safe_document_directory(123)
