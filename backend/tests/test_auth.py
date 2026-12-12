@@ -576,7 +576,7 @@ def test_password_reset_tokens_are_stored_as_sha256_digests(client):
         db.close()
 
     response = client.post("/api/v1/auth/password/forgot", json={"email": email})
-    assert response.status_code == 200, response.text
+    assert response.status_code == 202, response.text
 
     db = SessionLocal()
     try:
