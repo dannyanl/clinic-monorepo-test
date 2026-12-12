@@ -7,7 +7,7 @@ from app.core.security import hash_password
 from app.core.phi_audit import log_phi, log_phi_batch
 from app.core.tenant_guard import assert_own_tenant, block_superadmin_phi, tenant_scope_ids
 from app.database.database import get_db
-from app.models import Appointment, Doctor, Patient, User
+from app.models import Appointment, Doctor, Patient, RefreshToken, User
 from app.schemas import AppointmentOut, PatientCreate, PatientOut, PatientUpdate
 
 router = APIRouter()
@@ -72,6 +72,7 @@ def get_me_patient(request: Request, db: Session = Depends(get_db), me: User = D
     p = db.query(Patient).options(joinedload(Patient.user)).filter(
         Patient.user_id == me.id,
         Patient.tenant_id == me.tenant_id,
+        Patient.deleted_at.is_(None),
     ).first()
     if not p:
         raise HTTPException(404, "Not a patient")
@@ -101,6 +102,8 @@ def get_patient(patient_id: int, request: Request, db: Session = Depends(get_db)
 def create_patient(payload: PatientCreate, request: Request, db: Session = Depends(get_db),
                    me: User = Depends(get_current_active_user)):
     block_superadmin_phi(me)
+    if me.tenant_id is None:
+        raise HTTPException(403, "Clinic membership required")
     if db.query(User).filter(User.email == payload.email).first():
         raise HTTPException(409, "Email in use")
     user = User(
@@ -206,5 +209,9 @@ def delete_patient(patient_id: int, request: Request, db: Session = Depends(get_
     if p.user:
         p.user.deleted_at = now
         p.user.is_active = False
+        p.user.token_version = (p.user.token_version or 0) + 1
+        db.query(RefreshToken).filter(
+            RefreshToken.user_id == p.user.id, RefreshToken.revoked.is_(False)
+        ).update({"revoked": True}, synchronize_session=False)
     log_phi(db, user_id=me.id, patient_id=p.id, action="delete",
             resource="patient", resource_id=p.id, tenant_id=p.tenant_id, request=request)
