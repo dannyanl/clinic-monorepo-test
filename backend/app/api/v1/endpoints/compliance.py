@@ -137,6 +137,7 @@ def create_request(payload: ExportRequestIn,
 @router.get("/me/data-export.json")
 def my_data_export(request: Request, user: User = Depends(get_current_active_user),
                    db: Session = Depends(get_db)):
+    block_superadmin_phi(user)
     """Auto-genera el dump JSON del propio usuario (portabilidad de datos)."""
     from app.models import (
         Appointment,
