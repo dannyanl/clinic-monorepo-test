@@ -1,4 +1,5 @@
 import logging
+from uuid import uuid4
 
 import pytest
 from sqlalchemy.exc import SQLAlchemyError
@@ -10,11 +11,14 @@ from app.models import ActivityLog, PHIAccessLog, Patient, Tenant, User
 
 
 def _patient_with_tenant(db):
-    tenant = Tenant(slug="audit-retention-test", name="Audit retention")
+    suffix = uuid4().hex
+    tenant = Tenant(slug=f"audit-{suffix}", name="Audit retention")
+    db.add(tenant)
+    db.flush()
     user = User(
-        email="audit-retention@example.test", full_name="Audit Retention",
+        email=f"audit-{suffix}@example.test", full_name="Audit Retention",
         hashed_password="not-used", role="patient", is_active=True,
-        tenant=tenant,
+        tenant_id=tenant.id,
     )
     db.add(user)
     db.flush()
@@ -33,11 +37,9 @@ def test_phi_audit_survives_patient_deletion_and_is_immutable():
             action="view", resource="medical_record", resource_id=44,
         )
         patient_id = patient.id
-        event = db.query(PHIAccessLog).filter(
+        event_id = db.query(PHIAccessLog).filter(
             PHIAccessLog.patient_id == patient_id
-        ).one()
-        event_id = event.id
-
+        ).one().id
         db.delete(patient)
         db.commit()
 
@@ -60,15 +62,16 @@ def test_phi_audit_survives_patient_deletion_and_is_immutable():
 
 def test_activity_audit_is_immutable():
     db = SessionLocal()
+    action = f"patient.read.{uuid4().hex}"
     try:
-        row = ActivityLog(action="patient.read", entity="patient", entity_id=1)
+        row = ActivityLog(action=action, entity="patient", entity_id=1)
         db.add(row)
         db.commit()
         row.action = "tampered"
         with pytest.raises(ValueError, match="immutable"):
             db.flush()
         db.rollback()
-        row = db.query(ActivityLog).filter(ActivityLog.action == "patient.read").one()
+        row = db.query(ActivityLog).filter(ActivityLog.action == action).one()
         db.delete(row)
         with pytest.raises(ValueError, match="immutable"):
             db.flush()
@@ -81,22 +84,17 @@ def test_phi_audit_commit_failure_rolls_back_and_raises(monkeypatch, caplog):
     db = SessionLocal()
     rollbacks = []
     original_rollback = db.rollback
-
     def fail_commit():
         raise SQLAlchemyError("database unavailable")
-
     def tracked_rollback():
         rollbacks.append(True)
         original_rollback()
-
     monkeypatch.setattr(db, "commit", fail_commit)
     monkeypatch.setattr(db, "rollback", tracked_rollback)
     with caplog.at_level(logging.ERROR):
         with pytest.raises(AuditPersistenceError):
-            log_phi(
-                db, user_id=None, patient_id=1234, tenant_id=5678,
-                action="view", resource="medical_record",
-            )
+            log_phi(db, user_id=None, patient_id=1234, tenant_id=5678,
+                    action="view", resource="medical_record")
     assert rollbacks
     assert "phi_audit_persistence_failed" in caplog.text
     assert "1234" not in caplog.text
@@ -107,22 +105,17 @@ def test_activity_audit_commit_failure_rolls_back_and_raises(monkeypatch, caplog
     db = SessionLocal()
     rollbacks = []
     original_rollback = db.rollback
-
     def fail_commit():
         raise SQLAlchemyError("database unavailable")
-
     def tracked_rollback():
         rollbacks.append(True)
         original_rollback()
-
     monkeypatch.setattr(db, "commit", fail_commit)
     monkeypatch.setattr(db, "rollback", tracked_rollback)
     with caplog.at_level(logging.ERROR):
         with pytest.raises(ActivityAuditPersistenceError):
-            log_activity(
-                db, user_id=None, action="patient.read", entity="patient",
-                entity_id=1234,
-            )
+            log_activity(db, user_id=None, action="patient.read",
+                         entity="patient", entity_id=1234)
     assert rollbacks
     assert "activity_audit_persistence_failed" in caplog.text
     assert "1234" not in caplog.text
