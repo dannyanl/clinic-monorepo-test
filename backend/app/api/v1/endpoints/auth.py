@@ -84,7 +84,7 @@ class AdminRegisterRequest(BaseModel):
     email: EmailStr
     full_name: str = Field(..., min_length=2, max_length=255)
     phone: str | None = Field(default=None, max_length=40)
-    password: str = Field(..., min_length=12, max_length=128)
+    password: str = Field(..., min_length=8, max_length=128)
     clinic_name: str = Field(..., min_length=2, max_length=160)
     clinic_address: str | None = Field(default=None, max_length=500)
     clinic_city: str | None = Field(default=None, max_length=120)
@@ -202,6 +202,8 @@ def register_admin(request: Request, payload: AdminRegisterRequest,
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Public clinic registration is currently disabled",
         )
+    if len(payload.password) < 12:
+        raise HTTPException(422, "Password must contain at least 12 characters")
 
     if db.query(User).filter(User.email == payload.email).first():
         raise HTTPException(status.HTTP_409_CONFLICT, "Email already registered")
