@@ -34,7 +34,7 @@ async def lifespan(app: FastAPI):
     stop_scheduler()
 
 
-_is_prod = settings.ENVIRONMENT in ("production", "staging")
+_is_prod = (settings.ENVIRONMENT or "").strip().lower() in ("production", "staging", "prod")
 
 app = FastAPI(
     title=settings.PROJECT_NAME,
