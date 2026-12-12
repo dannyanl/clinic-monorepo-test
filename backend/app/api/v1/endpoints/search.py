@@ -1,5 +1,4 @@
-from fastapi import APIRouter, Depends, Query, Request
-from sqlalchemy import or_
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import or_
 from sqlalchemy.orm import Session, joinedload
 
@@ -24,14 +23,38 @@ def search(request: Request, q: str = Query(..., min_length=2),
     block_superadmin_phi(user)
     ids = tenant_scope_ids(user, db)
     like = f"%{q}%"
-    patients = (
+    patient_query = (
         db.query(Patient).join(User, User.id == Patient.user_id)
-        .filter(Patient.deleted_at.is_(None))
-        .filter(Patient.tenant_id.in_(ids), User.tenant_id == Patient.tenant_id, User.deleted_at.is_(None))
-        .filter(or_(User.full_name.ilike(like), User.email.ilike(like),
-                    Patient.dni.ilike(like)))
-        .limit(20).all()
+        .filter(
+            Patient.deleted_at.is_(None),
+            Patient.tenant_id.in_(ids),
+            User.tenant_id == Patient.tenant_id,
+            User.deleted_at.is_(None),
+        )
+        .filter(or_(
+            User.full_name.ilike(like),
+            User.email.ilike(like),
+            Patient.dni.ilike(like),
+        ))
     )
+    if user.role == Role.DOCTOR:
+        doctor = db.query(Doctor).filter(
+            Doctor.user_id == user.id, Doctor.tenant_id == user.tenant_id
+        ).first()
+        if not doctor:
+            raise HTTPException(403, "Doctor profile required")
+        record_patients = db.query(MedicalRecord.patient_id).filter(
+            MedicalRecord.doctor_id == doctor.id
+        )
+        appointment_patients = db.query(Appointment.patient_id).filter(
+            Appointment.doctor_id == doctor.id,
+            Appointment.tenant_id == doctor.tenant_id,
+            Appointment.deleted_at.is_(None),
+        )
+        patient_query = patient_query.filter(
+            or_(Patient.id.in_(record_patients), Patient.id.in_(appointment_patients))
+        )
+    patients = patient_query.limit(20).all()
     doctors = (
         db.query(Doctor).options(joinedload(Doctor.user), joinedload(Doctor.specialty))
         .join(User, User.id == Doctor.user_id)
