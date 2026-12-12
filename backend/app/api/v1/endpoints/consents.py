@@ -207,7 +207,11 @@ def sign(payload: SignIn, request: Request,
 def my_consents(request: Request, user: User = Depends(get_current_active_user),
                 db: Session = Depends(get_db)):
     block_superadmin_phi(user)
-    p = db.query(Patient).filter(Patient.user_id == user.id).first()
+    p = db.query(Patient).filter(
+        Patient.user_id == user.id,
+        Patient.tenant_id == user.tenant_id,
+        Patient.deleted_at.is_(None),
+    ).first()
     if not p:
         return []
     sigs = db.query(ConsentSignature).filter(
