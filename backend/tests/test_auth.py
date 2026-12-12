@@ -441,3 +441,32 @@ def test_access_token_tenant_claim_must_match_current_user_tenant(client):
         headers={"Authorization": f"Bearer {token}"},
     )
     assert response.status_code == 401
+
+
+
+def test_logout_invalidates_access_and_refresh_tokens(client):
+    email = f"logout-revoke-{uuid4().hex}@clinic.app"
+    password = "LogoutStrong123!"
+    registered = client.post("/api/v1/auth/register", json={
+        "email": email, "password": password, "full_name": "Logout Revocation",
+    })
+    assert registered.status_code in (200, 201), registered.text
+
+    login = client.post("/api/v1/auth/login", json={
+        "email": email, "password": password,
+    })
+    assert login.status_code == 200, login.text
+    access = login.json()["access_token"]
+    refresh = login.json()["refresh_token"]
+
+    logout = client.post("/api/v1/auth/logout", json={"refresh_token": refresh})
+    assert logout.status_code == 204
+
+    old_access = client.get(
+        "/api/v1/auth/me", headers={"Authorization": f"Bearer {access}"}
+    )
+    assert old_access.status_code == 401
+    old_refresh = client.post(
+        "/api/v1/auth/refresh", json={"refresh_token": refresh}
+    )
+    assert old_refresh.status_code == 401
