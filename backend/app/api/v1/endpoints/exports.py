@@ -111,13 +111,20 @@ def patients_csv(request: Request, db: Session = Depends(get_db),
                  user: User = Depends(get_current_active_user)):
     block_superadmin_phi(user)
     ids = tenant_scope_ids(user, db)
-    rows = []
-    for p in db.query(Patient).options(joinedload(Patient.user))\
-            .filter(Patient.deleted_at.is_(None), Patient.tenant_id.in_(ids)).all():
-        rows.append([
-            p.id, p.user.full_name if p.user else "", p.user.email if p.user else "",
-            p.dni or "", str(p.birth_date) if p.birth_date else "", p.user.phone if p.user else "",
-        ])
+    patients = (
+        db.query(Patient)
+        .options(joinedload(Patient.user))
+        .filter(Patient.deleted_at.is_(None), Patient.tenant_id.in_(ids))
+        .all()
+    )
+    rows = [[
+        patient.id,
+        patient.user.full_name if patient.user else "",
+        patient.user.email if patient.user else "",
+        patient.dni or "",
+        str(patient.birth_date) if patient.birth_date else "",
+        patient.user.phone if patient.user else "",
+    ] for patient in patients]
     log_phi_batch(
         db,
         user_id=user.id,
