@@ -144,6 +144,7 @@ def sign(payload: SignIn, request: Request,
          user: User = Depends(get_current_active_user),
          db: Session = Depends(get_db)):
     block_superadmin_phi(user)
+    block_superadmin_phi(user)
     p = db.query(Patient).filter(
         Patient.user_id == user.id,
         Patient.tenant_id == user.tenant_id,
