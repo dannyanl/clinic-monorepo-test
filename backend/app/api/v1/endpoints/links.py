@@ -1,6 +1,8 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
+from app.core.phi_audit import log_phi
+from app.core.rate_limit import limiter
 from app.database.database import get_db
 from app.models import Appointment, AppointmentStatus
 from app.services import signed_links
