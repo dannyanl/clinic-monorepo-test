@@ -16,6 +16,7 @@ from app.core.tenant_guard import block_superadmin_phi, tenant_scope_ids
 from app.database.database import get_db
 from app.models import Doctor, MedicalRecord, Patient, PatientDocument, User
 from app.services.storage_service import _reject_symlink_components, open_for_download
+from app.services.medical_file_validation import validate_medical_upload
 
 router = APIRouter()
 
@@ -24,7 +25,6 @@ _ALLOWED_MIME = {
     "image/jpeg",
     "image/png",
     "image/webp",
-    "application/msword",
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 }
 _CHUNK_SIZE = 1024 * 1024
@@ -202,8 +202,7 @@ async def upload_document(
 
         if total == 0:
             raise HTTPException(400, "Uploaded file is empty")
-        if not _valid_file_signature(mime_type, header):
-            raise HTTPException(415, "File content does not match its declared type")
+        if not validate_medical_upload(file.filename, mime_type, save_path.read_bytes()):\n            raise HTTPException(415, "File extension, media type, or file structure is invalid")
 
         doc = PatientDocument(
             patient_id=patient.id,
