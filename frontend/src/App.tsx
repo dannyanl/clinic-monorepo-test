@@ -1,5 +1,6 @@
 import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
+import ClinicOnboardingGate from "./components/layout/ClinicOnboardingGate";
 
 import AppLayout from "./components/layout/AppLayout";
 import RequireAuth from "./components/layout/RequireAuth";
@@ -81,6 +82,7 @@ export default function App() {
 
         {/* Protected — any authenticated user */}
         <Route element={<RequireAuth />}>
+          <Route element={<ClinicOnboardingGate />}>
           <Route element={<AppLayout />}>
             <Route path="/app" element={<Navigate to="/dashboard" replace />} />
             <Route path="/dashboard" element={<Dashboard />} />
@@ -171,6 +173,7 @@ export default function App() {
             <Route element={<RequirePermission resource="admin" allow={["superadmin"]} />}>
               <Route path="/superadmin" element={<SuperAdminPanel />} />
             </Route>
+          </Route>
           </Route>
         </Route>
 
