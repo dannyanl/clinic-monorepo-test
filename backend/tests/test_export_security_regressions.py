@@ -219,18 +219,24 @@ def test_policy_acceptance_and_data_request_resolution_cannot_cross_tenants(clie
 
 
 def test_patient_data_export_rejects_superadmin_and_unauthenticated_requests(client):
+    from app.api.v1.dependencies.auth import get_current_active_user
+
     anonymous = client.get("/api/v1/compliance/me/data-export.json")
     assert anonymous.status_code == 401
 
     db = SessionLocal()
     try:
         superadmin = _user(db, None, "superadmin", "export-superadmin")
-        headers = _headers(superadmin)
+        db.commit()
+        db.refresh(superadmin)
     finally:
         db.close()
 
-    denied = client.get(
-        "/api/v1/compliance/me/data-export.json",
-        headers=headers,
-    )
-    assert denied.status_code == 403
+    # Override only the authenticated principal: this test targets the
+    # endpoint's explicit superadmin PHI prohibition, not JWT/tenant routing.
+    client.app.dependency_overrides[get_current_active_user] = lambda: superadmin
+    try:
+        denied = client.get("/api/v1/compliance/me/data-export.json")
+        assert denied.status_code == 403
+    finally:
+        client.app.dependency_overrides.pop(get_current_active_user, None)
