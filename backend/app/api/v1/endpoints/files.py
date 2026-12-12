@@ -81,13 +81,44 @@ def _authorize_patient(user: User, patient: Patient, db: Session, action: str,
             raise HTTPException(403, "Access denied to this medical record")
 
 
+def _safe_attachment_name(filename: str | None) -> str:
+    name = (filename or "file").replace("\\\\", "/").split("/")[-1].strip()
+    return (name or "file")[:255]
+
+
+def _validate_record_link(db: Session, patient: Patient, record_id: int | None) -> None:
+    if record_id is None:
+        return
+    record = (
+        db.query(MedicalRecord)
+        .join(Doctor, MedicalRecord.doctor_id == Doctor.id)
+        .filter(
+            MedicalRecord.id == record_id,
+            MedicalRecord.patient_id == patient.id,
+            Doctor.tenant_id == patient.tenant_id,
+        )
+        .first()
+    )
+    if not record:
+        raise HTTPException(404, "Medical record not found for this patient")
+
+
 def _attachment_patient(db: Session, att: Attachment) -> Patient:
     patient = db.get(Patient, att.patient_id)
     if not patient:
         raise HTTPException(404, "Attachment not found")
     if att.record_id is not None:
-        record = db.get(MedicalRecord, att.record_id)
-        if not record or record.patient_id != patient.id:
+        record = (
+            db.query(MedicalRecord)
+            .join(Doctor, MedicalRecord.doctor_id == Doctor.id)
+            .filter(
+                MedicalRecord.id == att.record_id,
+                MedicalRecord.patient_id == patient.id,
+                Doctor.tenant_id == patient.tenant_id,
+            )
+            .first()
+        )
+        if not record:
             raise HTTPException(404, "Attachment not found")
     return patient
 
@@ -106,6 +137,9 @@ async def upload(
     if not patient:
         raise HTTPException(404, "Patient not found")
     _authorize_patient(user, patient, db, "write", record_id=record_id)
+    # A supplied record reference must belong to this exact patient and clinic
+    # for every role, not only for doctors.
+    _validate_record_link(db, patient, record_id)
 
     mime_type = file.content_type or ""
     if mime_type not in _ALLOWED_MIMES:
@@ -135,7 +169,7 @@ async def upload(
 
     att = Attachment(
         patient_id=patient_id, record_id=record_id,
-        filename=Path(file.filename or "file").name[:255],
+        filename=_safe_attachment_name(file.filename),
         content_type=mime_type, size_bytes=size,
         storage_path=storage_path, uploaded_by_id=user.id,
     )
@@ -206,6 +240,7 @@ def list_patient_files(patient_id: int, request: Request, db: Session = Depends(
             .join(MedicalRecord, Attachment.record_id == MedicalRecord.id)
             .filter(
                 Attachment.patient_id == patient_id,
+                MedicalRecord.patient_id == patient_id,
                 MedicalRecord.doctor_id == doctor.id,
             )
             .order_by(Attachment.created_at.desc()).all()
