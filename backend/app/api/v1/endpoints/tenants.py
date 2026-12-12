@@ -4,9 +4,19 @@ from sqlalchemy.orm import Session
 
 from app.api.v1.dependencies.auth import get_tenant, require_superadmin
 from app.database.database import get_db
-from app.models import Tenant
+from app.models import RefreshToken, Tenant, User
 
 router = APIRouter()
+
+
+def _invalidate_tenant_sessions(db: Session, tenant_id: int) -> None:
+    user_ids = db.query(User.id).filter(User.tenant_id == tenant_id)
+    db.query(User).filter(User.tenant_id == tenant_id).update(
+        {User.token_version: User.token_version + 1}, synchronize_session=False
+    )
+    db.query(RefreshToken).filter(
+        RefreshToken.user_id.in_(user_ids), RefreshToken.revoked.is_(False)
+    ).update({"revoked": True}, synchronize_session=False)
 
 SUPPORTED_LANGS = {"es", "en", "pt", "fr", "de", "it"}
 SUPPORTED_CURRENCIES = {
@@ -108,6 +118,8 @@ def update_tenant(tid: int, payload: TenantUpdate, db: Session = Depends(get_db)
     data = payload.model_dump(exclude_unset=True)
     if "status" in data and data["status"] not in {"active", "suspended"}:
         raise HTTPException(400, "Status must be active or suspended; use the dedicated deletion workflow")
+    if "status" in data and data["status"] != t.status:
+        _invalidate_tenant_sessions(db, t.id)
     if "default_lang" in data and data["default_lang"] not in SUPPORTED_LANGS:
         raise HTTPException(400, f"Unsupported language. Choose one of: {sorted(SUPPORTED_LANGS)}")
     if "default_currency" in data and data["default_currency"] not in SUPPORTED_CURRENCIES:
