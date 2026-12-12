@@ -16,7 +16,10 @@ router = APIRouter()
 def list_logs(user: User = Depends(get_current_active_user),
               db: Session = Depends(get_db), limit: int = Query(100, le=500)):
     q = db.query(ActivityLog)
-    if user.role != Role.SUPERADMIN:
+    if user.role == Role.SUPERADMIN:
+        # Platform operators may inspect tenant administration events, not patient-linked audit entries.
+        q = q.filter(ActivityLog.entity.in_({"tenant", "clinic_role", "tenant_network"}))
+    else:
         ids = tenant_scope_ids(user, db)
         q = q.join(User, User.id == ActivityLog.user_id).filter(User.tenant_id.in_(ids))
     return (
