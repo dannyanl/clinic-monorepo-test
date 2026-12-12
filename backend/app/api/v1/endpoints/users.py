@@ -19,7 +19,7 @@ _ADMIN_ROLES = (Role.ADMIN, Role.SUPERADMIN)
 def list_users(me: User = Depends(get_current_active_user),
                db: Session = Depends(get_db)):
     if me.role == Role.SUPERADMIN:
-        return db.query(User).order_by(User.created_at.desc()).all()
+        return db.query(User).filter(User.role != Role.PATIENT).order_by(User.created_at.desc()).all()
     ids = tenant_scope_ids(me, db)
     return (db.query(User).filter(User.tenant_id.in_(ids))
             .order_by(User.created_at.desc()).all())
@@ -39,6 +39,8 @@ def get_user(
     user = db.get(User, user_id)
     if not user:
         raise HTTPException(404, "Not found")
+    if me.role == Role.SUPERADMIN and user.role == Role.PATIENT:
+        raise HTTPException(404, "Not found")
     if me.role == Role.ADMIN and user.tenant_id not in tenant_scope_ids(me, db):
         raise HTTPException(403, "Forbidden")
     return user
@@ -56,6 +58,8 @@ def update_user(
 ):
     user = db.get(User, user_id)
     if not user:
+        raise HTTPException(404, "Not found")
+    if me.role == Role.SUPERADMIN and user.role == Role.PATIENT:
         raise HTTPException(404, "Not found")
     if me.role not in _ADMIN_ROLES and me.id != user_id:
         raise HTTPException(403, "Forbidden")
