@@ -464,6 +464,9 @@ def test_patient_document_upload_does_not_trust_filename_extension(
     db.add(admin)
     db.commit()
     seeded, _ = _seed_document(db, tmp_path, tenant.id)
+    initial_count = db.query(PatientDocument).filter(
+        PatientDocument.tenant_id == tenant.id
+    ).count()
     client.app.dependency_overrides[get_current_active_user] = lambda: admin
     try:
         response = client.post(
@@ -473,7 +476,7 @@ def test_patient_document_upload_does_not_trust_filename_extension(
         )
         assert response.status_code == 415, response.text
         db.expire_all()
-        assert db.query(PatientDocument).count() == 1
+        assert db.query(PatientDocument).filter(\n            PatientDocument.tenant_id == tenant.id\n        ).count() == initial_count
         patient_docs_dir = tmp_path / "patient_docs"
         assert not patient_docs_dir.exists() or not [
             item for item in patient_docs_dir.rglob("*") if item.is_file()
