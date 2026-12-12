@@ -42,8 +42,11 @@ export default function Register() {
     phone: "", clinic_name: "", clinic_address: "",
     clinic_city: "", clinic_country: "", clinic_phone: "",
     clinic_lat: "", clinic_lng: "",
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+    default_currency: "USD", default_lang: "es",
   });
   const [adminStep, setAdminStep] = useState<1 | 2>(1);
+  const [registrationSent, setRegistrationSent] = useState(false);
 
   // Load all clinics when patient path is chosen
   useEffect(() => {
@@ -125,7 +128,11 @@ export default function Register() {
         clinic_phone: c.clinic_phone || undefined,
         clinic_lat: c.clinic_lat ? Number(c.clinic_lat) : undefined,
         clinic_lng: c.clinic_lng ? Number(c.clinic_lng) : undefined,
+        timezone: c.timezone,
+        default_currency: c.default_currency,
+        default_lang: c.default_lang,
       });
+      setRegistrationSent(true);
     } catch (err: any) {
       setError(err?.response?.data?.detail ?? "No se pudo crear la cuenta. Verificá los datos.");
     } finally {
@@ -270,7 +277,7 @@ export default function Register() {
                 <div>
                   <label className="label">Contraseña *</label>
                   <div className="relative"><Lock className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-ink-400" />
-                    <input className="input pl-10" type="password" required minLength={8} value={p.password} onChange={e => setP({...p, password: e.target.value})} placeholder="Mínimo 8 caracteres" />
+                    <input className="input pl-10" type="password" required minLength={8} value={p.password} onChange={e => setP({...p, password: e.target.value})} placeholder="Mínimo 12 caracteres" />
                   </div>
                   {p.password && p.password.length < 8 && <p className="text-xs text-amber-600 mt-1">Mínimo 8 caracteres</p>}
                 </div>
@@ -453,8 +460,28 @@ export default function Register() {
   }
 
   // ── Admin/clinic form (2-step) ─────────────────────────────────────────────
-  const canAdminStep1 = c.full_name.trim().length > 1 && c.email.includes("@") && c.password.length >= 8 && c.password === c.confirm;
+  const canAdminStep1 = c.full_name.trim().length > 1 && c.email.includes("@") && c.password.length >= 12 && c.password === c.confirm;
   const canAdminSubmit = canAdminStep1 && c.clinic_name.trim().length > 1;
+
+  if (registrationSent) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-ink-50 p-4">
+        <div className="card max-w-lg w-full text-center p-8 space-y-4">
+          <div className="mx-auto w-16 h-16 rounded-full bg-emerald-100 grid place-items-center">
+            <Mail className="w-8 h-8 text-emerald-600" />
+          </div>
+          <h1 className="text-2xl font-extrabold">Revisá tu correo</h1>
+          <p className="text-sm text-ink-600">
+            Recibimos la solicitud para crear <strong>{c.clinic_name}</strong>. Enviamos un enlace a
+            <strong> {c.email}</strong>. La clínica y su cuenta de administración se activarán únicamente después de verificar ese correo.
+          </p>
+          <p className="text-xs text-ink-500">El enlace vence en 24 horas. Si no aparece, revisá spam o solicitá otro desde la pantalla de verificación.</p>
+          <Link to="/verify-email" className="btn-secondary inline-flex mx-auto">Reenviar verificación</Link>
+          <Link to="/login" className="btn-gradient inline-flex mx-auto">Volver al inicio de sesión</Link>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen grid lg:grid-cols-2 bg-ink-50">
@@ -504,7 +531,7 @@ export default function Register() {
               <div>
                 <label className="label">Contraseña *</label>
                 <div className="relative"><Lock className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-ink-400" />
-                  <input className="input pl-10" type="password" required minLength={8} value={c.password} onChange={e => setC({...c, password: e.target.value})} placeholder="Mínimo 8 caracteres" />
+                  <input className="input pl-10" type="password" required minLength={12} value={c.password} onChange={e => setC({...c, password: e.target.value})} placeholder="Mínimo 8 caracteres" />
                 </div>
               </div>
               <div>
@@ -546,6 +573,24 @@ export default function Register() {
               <div>
                 <label className="label">Teléfono de la clínica</label>
                 <input className="input" value={c.clinic_phone} onChange={e => setC({...c, clinic_phone: e.target.value})} placeholder="+54 11 4444-5555" />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="label">Zona horaria *</label>
+                  <input className="input" required value={c.timezone} onChange={e => setC({...c, timezone: e.target.value})} placeholder="America/New_York" />
+                </div>
+                <div>
+                  <label className="label">Moneda *</label>
+                  <select className="select" value={c.default_currency} onChange={e => setC({...c, default_currency: e.target.value})}>
+                    {["USD","EUR","GBP","CAD","AUD","ARS","MXN","BRL","CLP","COP","PEN","UYU"].map(code => <option key={code} value={code}>{code}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="label">Idioma *</label>
+                  <select className="select" value={c.default_lang} onChange={e => setC({...c, default_lang: e.target.value})}>
+                    {[["es","Español"],["en","English"],["pt","Português"],["fr","Français"],["de","Deutsch"],["it","Italiano"]].map(([code,label]) => <option key={code} value={code}>{label}</option>)}
+                  </select>
+                </div>
               </div>
               <div>
                 <label className="label flex items-center gap-1"><MapPin className="w-3.5 h-3.5" /> Geolocalización (para búsqueda de pacientes)</label>
