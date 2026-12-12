@@ -645,3 +645,139 @@ def test_password_change_invalidates_outstanding_reset_links(client):
         "new_password": "AttackerPassword789!",
     })
     assert replay.status_code == 400
+
+
+
+def test_public_clinic_registration_requires_verification_and_onboarding(client, monkeypatch):
+    from app.config.settings import settings
+    from app.models import EmailVerificationToken, Tenant
+    from app.core.security import hash_opaque_token
+    from app.database.database import SessionLocal
+    import app.api.v1.endpoints.auth as auth_module
+
+    monkeypatch.setattr(settings, "ALLOW_PUBLIC_CLINIC_REGISTRATION", True)
+    monkeypatch.setattr(auth_module, "new_random_token", lambda: "clinic-owner-verification-token")
+    response = client.post("/api/v1/auth/register/admin", json={
+        "email": "Clinic.Owner@Example.com",
+        "password": "VeryStrongPassword123!",
+        "full_name": "Clinic Owner",
+        "clinic_name": "Northside Medical",
+        "clinic_city": "Boston",
+        "clinic_country": "US",
+        "timezone": "America/New_York",
+        "default_currency": "USD",
+        "default_lang": "en",
+    })
+    assert response.status_code == 202, response.text
+    assert "access_token" not in response.json()
+
+    db = SessionLocal()
+    try:
+        user = db.query(User).filter(User.email == "clinic.owner@example.com").one()
+        tenant = db.get(Tenant, user.tenant_id)
+        assert user.role == "admin"
+        assert user.is_active is False
+        assert user.email_verified is False
+        assert tenant.status == "pending_verification"
+        assert tenant.onboarding_completed is False
+        assert tenant.timezone == "America/New_York"
+        assert db.query(EmailVerificationToken).filter(
+            EmailVerificationToken.user_id == user.id,
+            EmailVerificationToken.token == hash_opaque_token("clinic-owner-verification-token"),
+            EmailVerificationToken.used.is_(False),
+        ).count() == 1
+    finally:
+        db.close()
+
+    before_verify = client.post("/api/v1/auth/login", json={
+        "email": "clinic.owner@example.com",
+        "password": "VeryStrongPassword123!",
+    })
+    assert before_verify.status_code == 403
+
+    verified = client.post("/api/v1/auth/email/verify", json={
+        "token": "clinic-owner-verification-token",
+    })
+    assert verified.status_code == 200, verified.text
+
+    login = client.post("/api/v1/auth/login", json={
+        "email": "clinic.owner@example.com",
+        "password": "VeryStrongPassword123!",
+    })
+    assert login.status_code == 200, login.text
+    token = login.json()["access_token"]
+    onboarding = client.get(
+        "/api/v1/tenants/onboarding",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert onboarding.status_code == 200, onboarding.text
+    assert onboarding.json()["onboarding_completed"] is False
+
+    completed = client.put(
+        "/api/v1/tenants/onboarding",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "name": "Northside Medical Center",
+            "timezone": "America/New_York",
+            "default_currency": "USD",
+            "default_lang": "en",
+            "address_line": "100 Main Street",
+            "city": "Boston",
+            "country": "US",
+            "phone": "+1 617 555 0100",
+        },
+    )
+    assert completed.status_code == 200, completed.text
+    assert completed.json()["onboarding_completed"] is True
+
+
+def test_clinic_registration_validates_timezone_currency_and_coordinates(client, monkeypatch):
+    from app.config.settings import settings
+    monkeypatch.setattr(settings, "ALLOW_PUBLIC_CLINIC_REGISTRATION", True)
+    base = {
+        "email": "invalid-clinic@example.com",
+        "password": "VeryStrongPassword123!",
+        "full_name": "Clinic Owner",
+        "clinic_name": "Invalid Clinic",
+    }
+    bad_timezone = client.post("/api/v1/auth/register/admin", json={**base, "timezone": "Mars/Olympus"})
+    assert bad_timezone.status_code == 422
+    bad_currency = client.post("/api/v1/auth/register/admin", json={**base, "default_currency": "FAKE"})
+    assert bad_currency.status_code == 422
+    bad_coordinates = client.post("/api/v1/auth/register/admin", json={**base, "clinic_lat": 120})
+    assert bad_coordinates.status_code == 422
+
+
+def test_email_verification_resend_is_generic_and_invalidates_previous_token(client, monkeypatch):
+    from app.config.settings import settings
+    from app.models import EmailVerificationToken, Tenant
+    from app.core.security import hash_opaque_token
+    from app.database.database import SessionLocal
+    import app.api.v1.endpoints.auth as auth_module
+
+    monkeypatch.setattr(settings, "ALLOW_PUBLIC_CLINIC_REGISTRATION", True)
+    monkeypatch.setattr(auth_module, "new_random_token", lambda: "old-clinic-token")
+    client.post("/api/v1/auth/register/admin", json={
+        "email": "resend-clinic@example.com",
+        "password": "VeryStrongPassword123!",
+        "full_name": "Clinic Owner",
+        "clinic_name": "Resend Clinic",
+    })
+    monkeypatch.setattr(auth_module, "new_random_token", lambda: "new-clinic-token")
+    resent = client.post("/api/v1/auth/email/resend", json={"email": "resend-clinic@example.com"})
+    unknown = client.post("/api/v1/auth/email/resend", json={"email": "unknown@example.com"})
+    assert resent.status_code == 202
+    assert resent.json() == unknown.json()
+
+    db = SessionLocal()
+    try:
+        assert db.query(EmailVerificationToken).filter(
+            EmailVerificationToken.token == hash_opaque_token("old-clinic-token"),
+            EmailVerificationToken.used.is_(True),
+        ).count() == 1
+        assert db.query(EmailVerificationToken).filter(
+            EmailVerificationToken.token == hash_opaque_token("new-clinic-token"),
+            EmailVerificationToken.used.is_(False),
+        ).count() == 1
+    finally:
+        db.close()

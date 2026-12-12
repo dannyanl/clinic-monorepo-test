@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, EmailStr, field_validator
 from sqlalchemy.orm import Session
@@ -53,6 +54,7 @@ class TenantOut(BaseModel):
     name: str
     plan: str
     status: str
+    onboarding_completed: bool = True
     contact_email: str | None = None
     custom_domain: str | None = None
     timezone: str = "UTC"
@@ -192,6 +194,91 @@ def revoke_membership(membership_id: int, db: Session = Depends(get_db), me: Use
         membership.status = "revoked"
         membership.revoked_at = datetime.now(timezone.utc)
         db.commit()
+
+
+class TenantOnboardingUpdate(BaseModel):
+    name: str
+    timezone: str = "UTC"
+    default_currency: str = "USD"
+    default_lang: str = "en"
+    address_line: str | None = None
+    city: str | None = None
+    country: str | None = None
+    phone: str | None = None
+
+
+class TenantOnboardingOut(BaseModel):
+    tenant_id: int
+    slug: str
+    name: str
+    timezone: str
+    default_currency: str
+    default_lang: str
+    address_line: str | None = None
+    city: str | None = None
+    country: str | None = None
+    phone: str | None = None
+    onboarding_completed: bool
+
+
+def _onboarding_tenant(db: Session, me: User) -> Tenant:
+    if me.role != "admin" or not me.tenant_id:
+        raise HTTPException(403, "Clinic administrator required")
+    tenant = db.get(Tenant, me.tenant_id)
+    if not tenant or tenant.status != "active":
+        raise HTTPException(403, "Active clinic required")
+    return tenant
+
+
+@router.get("/onboarding", response_model=TenantOnboardingOut)
+def get_onboarding(db: Session = Depends(get_db), me: User = Depends(get_current_active_user)):
+    tenant = _onboarding_tenant(db, me)
+    return TenantOnboardingOut(
+        tenant_id=tenant.id, slug=tenant.slug, name=tenant.name,
+        timezone=tenant.timezone, default_currency=tenant.default_currency,
+        default_lang=tenant.default_lang, address_line=tenant.address_line,
+        city=tenant.city, country=tenant.country, phone=tenant.phone,
+        onboarding_completed=tenant.onboarding_completed,
+    )
+
+
+@router.put("/onboarding", response_model=TenantOnboardingOut)
+def complete_onboarding(
+    payload: TenantOnboardingUpdate,
+    db: Session = Depends(get_db),
+    me: User = Depends(get_current_active_user),
+):
+    tenant = _onboarding_tenant(db, me)
+    name = payload.name.strip()
+    if len(name) < 2 or len(name) > 160:
+        raise HTTPException(422, "Clinic name must contain between 2 and 160 characters")
+    try:
+        ZoneInfo(payload.timezone)
+    except (ZoneInfoNotFoundError, ValueError):
+        raise HTTPException(422, "Unsupported timezone")
+    if payload.default_currency.upper() not in SUPPORTED_CURRENCIES:
+        raise HTTPException(422, "Unsupported currency")
+    if payload.default_lang.lower() not in SUPPORTED_LANGS:
+        raise HTTPException(422, "Unsupported language")
+
+    tenant.name = name
+    tenant.timezone = payload.timezone
+    tenant.default_currency = payload.default_currency.upper()
+    tenant.default_lang = payload.default_lang.lower()
+    tenant.address_line = payload.address_line
+    tenant.city = payload.city
+    tenant.country = payload.country
+    tenant.phone = payload.phone
+    tenant.onboarding_completed = True
+    db.commit()
+    db.refresh(tenant)
+    return TenantOnboardingOut(
+        tenant_id=tenant.id, slug=tenant.slug, name=tenant.name,
+        timezone=tenant.timezone, default_currency=tenant.default_currency,
+        default_lang=tenant.default_lang, address_line=tenant.address_line,
+        city=tenant.city, country=tenant.country, phone=tenant.phone,
+        onboarding_completed=tenant.onboarding_completed,
+    )
 
 
 @router.get("/current", response_model=TenantOut)

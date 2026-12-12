@@ -1,8 +1,10 @@
 from datetime import timedelta
 from urllib.parse import quote
+import re
+import secrets
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 from sqlalchemy.orm import Session
 
 from app.api.v1.dependencies.auth import get_current_active_user
@@ -76,18 +78,44 @@ class PatientRegisterRequest(BaseModel):
 
 
 class AdminRegisterRequest(BaseModel):
-    """Registration for clinic owners / admins who will create their own clinic."""
+    """Public SaaS clinic-owner registration request."""
     email: EmailStr
-    full_name: str = Field(..., min_length=2)
-    phone: str | None = None
-    password: str = Field(..., min_length=8)
-    clinic_name: str = Field(..., min_length=2)
-    clinic_address: str | None = None
-    clinic_city: str | None = None
-    clinic_country: str | None = None
-    clinic_phone: str | None = None
-    clinic_lat: float | None = None
-    clinic_lng: float | None = None
+    full_name: str = Field(..., min_length=2, max_length=255)
+    phone: str | None = Field(default=None, max_length=40)
+    password: str = Field(..., min_length=12, max_length=128)
+    clinic_name: str = Field(..., min_length=2, max_length=160)
+    clinic_address: str | None = Field(default=None, max_length=500)
+    clinic_city: str | None = Field(default=None, max_length=120)
+    clinic_country: str | None = Field(default=None, max_length=80)
+    clinic_phone: str | None = Field(default=None, max_length=40)
+    clinic_lat: float | None = Field(default=None, ge=-90, le=90)
+    clinic_lng: float | None = Field(default=None, ge=-180, le=180)
+    timezone: str = Field(default="UTC", max_length=64)
+    default_currency: str = Field(default="USD", min_length=3, max_length=8)
+    default_lang: str = Field(default="en", min_length=2, max_length=8)
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value):
+        return str(value).strip().lower()
+
+    @field_validator("full_name", "clinic_name")
+    @classmethod
+    def normalize_names(cls, value):
+        return value.strip()
+
+
+class RegistrationAccepted(BaseModel):
+    detail: str
+
+
+class EmailVerificationResendRequest(BaseModel):
+    email: EmailStr
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value):
+        return str(value).strip().lower()
 
 
 class StaffRegisterRequest(BaseModel):
@@ -162,11 +190,11 @@ def register_patient(request: Request, payload: PatientRegisterRequest,
     return _issue_tokens(db, user, request)
 
 
-@router.post("/register/admin", response_model=Token, status_code=status.HTTP_201_CREATED)
-@limiter.limit("10/hour")
+@router.post("/register/admin", response_model=RegistrationAccepted, status_code=status.HTTP_202_ACCEPTED)
+@limiter.limit("5/hour")
 def register_admin(request: Request, payload: AdminRegisterRequest,
                    background: BackgroundTasks, db: Session = Depends(get_db)):
-    """Clinic owner registration — available only when explicitly enabled."""
+    """Provision a pending clinic and owner; activation happens only after email verification."""
     if not settings.ALLOW_PUBLIC_CLINIC_REGISTRATION:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -176,55 +204,77 @@ def register_admin(request: Request, payload: AdminRegisterRequest,
     if db.query(User).filter(User.email == payload.email).first():
         raise HTTPException(status.HTTP_409_CONFLICT, "Email already registered")
 
-    # Generate a slug from clinic name
-    import re
-    slug_base = re.sub(r"[^a-z0-9]+", "-", payload.clinic_name.lower()).strip("-")
-    slug = slug_base
-    counter = 1
-    while db.query(Tenant).filter(Tenant.slug == slug).first():
-        slug = f"{slug_base}-{counter}"
-        counter += 1
+    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+    try:
+        ZoneInfo(payload.timezone)
+    except (ZoneInfoNotFoundError, ValueError):
+        raise HTTPException(422, "Unsupported timezone")
+    if payload.default_currency.upper() not in {
+        "USD", "EUR", "ARS", "MXN", "BRL", "CLP", "COP", "PEN", "UYU",
+        "PYG", "BOB", "VES", "GBP", "CAD", "AUD", "CHF",
+    }:
+        raise HTTPException(422, "Unsupported currency")
+    if payload.default_lang.lower() not in {"es", "en", "pt", "fr", "de", "it"}:
+        raise HTTPException(422, "Unsupported language")
 
-    tenant = Tenant(
-        slug=slug,
-        name=payload.clinic_name,
-        plan="starter",
-        status="active",
-        contact_email=payload.email,
-        address_line=payload.clinic_address,
-        city=payload.clinic_city,
-        country=payload.clinic_country,
-        latitude=payload.clinic_lat,
-        longitude=payload.clinic_lng,
-    )
-    if payload.clinic_phone:
-        tenant.phone = payload.clinic_phone
-    db.add(tenant)
-    db.flush()
-
-    user = User(
-        email=payload.email, full_name=payload.full_name, phone=payload.phone,
-        hashed_password=hash_password(payload.password), role="admin",
-        tenant_id=tenant.id, is_active=True,
-    )
-    db.add(user)
-    db.flush()
-
+    slug_base = re.sub(r"[^a-z0-9]+", "-", payload.clinic_name.lower()).strip("-")[:48].strip("-")
+    slug = f"{slug_base or 'clinic'}-{secrets.token_hex(3)}"
     token = new_random_token()
-    db.add(EmailVerificationToken(
-        user_id=user.id, token=hash_opaque_token(token),
-        expires_at=now_utc() + timedelta(days=2),
-    ))
-    db.commit()
-    db.refresh(user)
+    try:
+        tenant = Tenant(
+            slug=slug,
+            name=payload.clinic_name,
+            plan="starter",
+            status="pending_verification",
+            contact_email=payload.email,
+            address_line=payload.clinic_address,
+            city=payload.clinic_city,
+            country=payload.clinic_country,
+            latitude=payload.clinic_lat,
+            longitude=payload.clinic_lng,
+            phone=payload.clinic_phone,
+            timezone=payload.timezone,
+            default_currency=payload.default_currency.upper(),
+            default_lang=payload.default_lang.lower(),
+            onboarding_completed=False,
+        )
+        db.add(tenant)
+        db.flush()
+
+        user = User(
+            email=payload.email,
+            full_name=payload.full_name,
+            phone=payload.phone,
+            hashed_password=hash_password(payload.password),
+            role="admin",
+            tenant_id=tenant.id,
+            is_active=False,
+            email_verified=False,
+        )
+        db.add(user)
+        db.flush()
+        db.add(EmailVerificationToken(
+            user_id=user.id,
+            token=hash_opaque_token(token),
+            expires_at=now_utc() + timedelta(hours=24),
+        ))
+        db.commit()
+        db.refresh(user)
+        db.refresh(tenant)
+    except Exception:
+        db.rollback()
+        raise
 
     verify_url = f"{settings.PUBLIC_FRONTEND_URL}/verify-email?token={quote(token)}"
     background.add_task(send_email_verification, user.email, user.full_name, verify_url, user.id)
-
-    log_activity(db, user_id=user.id, action="user.register_admin",
-                 entity="tenant", entity_id=tenant.id,
-                 metadata={"clinic_name": payload.clinic_name, "slug": slug}, request=request)
-    return _issue_tokens(db, user, request)
+    log_activity(
+        db, user_id=user.id, action="saas.clinic_registration_requested",
+        entity="tenant", entity_id=tenant.id,
+        metadata={"clinic_slug": slug}, request=request,
+    )
+    return RegistrationAccepted(
+        detail="Registration received. Check your email to verify the address and activate your clinic."
+    )
 
 
 @router.post("/register/staff", response_model=Token, status_code=status.HTTP_201_CREATED)
@@ -555,18 +605,64 @@ def password_reset(payload: PasswordResetConfirm, request: Request, db: Session 
 @router.post("/email/verify", status_code=200)
 @limiter.limit("10/hour")
 def email_verify(request: Request, payload: EmailVerifyConfirm, db: Session = Depends(get_db)):
-    token_candidates = [hash_opaque_token(payload.token), payload.token]  # accept pre-migration links until they expire
+    token_candidates = [hash_opaque_token(payload.token), payload.token]
     tok = db.query(EmailVerificationToken).filter(
         EmailVerificationToken.token.in_(token_candidates)
     ).with_for_update().first()
     if not tok or tok.used or _aware(tok.expires_at) < now_utc():
         raise HTTPException(400, "Invalid or expired token")
-    user = db.get(User, tok.user_id)
+    user = db.query(User).filter(User.id == tok.user_id).with_for_update().first()
     if not user or user.deleted_at is not None:
         raise HTTPException(400, "Invalid token")
     user.email_verified = True
-    tok.used = True; db.commit()
+    user.is_active = True
+    tok.used = True
+    if user.role == Role.ADMIN and user.tenant_id is not None:
+        tenant = db.query(Tenant).filter(Tenant.id == user.tenant_id).with_for_update().first()
+        if tenant and tenant.status == "pending_verification":
+            tenant.status = "active"
+    db.commit()
+    log_activity(
+        db, user_id=user.id, action="user.email_verified",
+        entity="user", entity_id=user.id, request=request,
+    )
     return {"detail": "Email verified"}
+
+
+@router.post("/email/resend", response_model=RegistrationAccepted, status_code=202)
+@limiter.limit("3/hour")
+def resend_email_verification(
+    request: Request,
+    payload: EmailVerificationResendRequest,
+    background: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
+    """Resend verification without revealing whether an email is registered."""
+    generic = RegistrationAccepted(
+        detail="If the account needs verification, a new link will be sent."
+    )
+    user = db.query(User).filter(User.email == payload.email).with_for_update().first()
+    if not user or user.email_verified or user.deleted_at is not None:
+        return generic
+    if user.role == Role.ADMIN and user.tenant_id is not None:
+        tenant = db.get(Tenant, user.tenant_id)
+        if not tenant or tenant.status != "pending_verification":
+            return generic
+
+    db.query(EmailVerificationToken).filter(
+        EmailVerificationToken.user_id == user.id,
+        EmailVerificationToken.used.is_(False),
+    ).update({"used": True}, synchronize_session=False)
+    token = new_random_token()
+    db.add(EmailVerificationToken(
+        user_id=user.id,
+        token=hash_opaque_token(token),
+        expires_at=now_utc() + timedelta(hours=24),
+    ))
+    db.commit()
+    verify_url = f"{settings.PUBLIC_FRONTEND_URL}/verify-email?token={quote(token)}"
+    background.add_task(send_email_verification, user.email, user.full_name, verify_url, user.id)
+    return generic
 
 
 @router.get("/me", response_model=UserMeOut)
