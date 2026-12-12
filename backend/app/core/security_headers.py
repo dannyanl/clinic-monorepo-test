@@ -21,7 +21,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         )
         response.headers["X-XSS-Protection"] = "1; mode=block"
 
-        if settings.ENVIRONMENT in ("production", "staging"):
+        if (settings.ENVIRONMENT or "").strip().lower() in ("production", "staging", "prod"):
             # Only force HTTPS/HSTS outside local dev, where TLS may not be terminated locally.
             response.headers["Strict-Transport-Security"] = (
                 "max-age=63072000; includeSubDomains; preload"
