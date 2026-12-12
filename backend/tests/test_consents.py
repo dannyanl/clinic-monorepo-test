@@ -1,7 +1,9 @@
 from uuid import uuid4
 
 from app.database.database import SessionLocal
-from app.models import PHIAccessLog
+from app.core.security import hash_password
+from app.database.database import SessionLocal
+from app.models import PHIAccessLog, Patient, Tenant, User
 
 
 def _headers(token):
@@ -129,3 +131,76 @@ def test_consent_signature_text_matches_database_limit(client, admin_token):
         json={"template_id": template.json()["id"], "signature_text": too_long},
     )
     assert response.status_code == 422
+
+
+
+def test_consent_templates_are_scoped_to_their_clinic(client):
+    suffix = uuid4().hex[:10]
+    db = SessionLocal()
+    try:
+        tenant_a = Tenant(
+            slug=f"consent-a-{suffix}", name="Consent Clinic A", status="active"
+        )
+        tenant_b = Tenant(
+            slug=f"consent-b-{suffix}", name="Consent Clinic B", status="active"
+        )
+        db.add_all([tenant_a, tenant_b])
+        db.flush()
+        admin = User(
+            email=f"consent-admin-{suffix}@test.local",
+            full_name="Consent Clinic Admin",
+            hashed_password=hash_password("SecurePass123!"),
+            role="admin",
+            tenant_id=tenant_a.id,
+            is_active=True,
+        )
+        patient_user = User(
+            email=f"consent-patient-{suffix}@test.local",
+            full_name="Foreign Consent Patient",
+            hashed_password=hash_password("SecurePass123!"),
+            role="patient",
+            tenant_id=tenant_b.id,
+            is_active=True,
+        )
+        db.add_all([admin, patient_user])
+        db.flush()
+        patient = Patient(user_id=patient_user.id, tenant_id=tenant_b.id)
+        db.add(patient)
+        db.commit()
+        admin_email = admin.email
+        patient_email = patient_user.email
+    finally:
+        db.close()
+
+    admin_login = client.post("/api/v1/auth/login", json={
+        "email": admin_email, "password": "SecurePass123!",
+    })
+    assert admin_login.status_code == 200, admin_login.text
+    admin_headers = _headers(admin_login.json()["access_token"])
+
+    template = client.post("/api/v1/consents/templates", headers=admin_headers, json={
+        "code": f"clinic-consent-{suffix}",
+        "title": "Clinic A consent",
+        "body": "Terms belonging to clinic A",
+        "version": 1,
+    })
+    assert template.status_code == 201, template.text
+    template_id = template.json()["id"]
+
+    patient_login = client.post("/api/v1/auth/login", json={
+        "email": patient_email, "password": "SecurePass123!",
+    })
+    assert patient_login.status_code == 200, patient_login.text
+    patient_headers = _headers(patient_login.json()["access_token"])
+
+    hidden = client.get(
+        f"/api/v1/consents/templates/{template_id}", headers=patient_headers,
+    )
+    assert hidden.status_code == 404
+
+    cross_tenant_sign = client.post(
+        "/api/v1/consents/sign",
+        headers=patient_headers,
+        json={"template_id": template_id, "signature_text": "Not authorized"},
+    )
+    assert cross_tenant_sign.status_code == 404
