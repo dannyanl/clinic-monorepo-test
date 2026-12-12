@@ -126,9 +126,10 @@ def get_role_permission_map(user: User, db: Session) -> dict[str, dict[str, bool
     role = None
     if user.role in SYSTEM_ROLE_KEYS and user.clinic_role_id:
         assigned = db.get(ClinicRole, user.clinic_role_id)
-        if assigned and assigned.tenant_id == user.tenant_id and assigned.is_active:
-            role = assigned
-    if user.role in SYSTEM_ROLE_KEYS and user.tenant_id is not None and role is None:
+        if not assigned or assigned.tenant_id != user.tenant_id or not assigned.is_active:
+            return {}
+        role = assigned
+    elif user.role in SYSTEM_ROLE_KEYS and user.tenant_id is not None:
         role = db.query(ClinicRole).filter(
             ClinicRole.tenant_id == user.tenant_id,
             ClinicRole.role_key == user.role,

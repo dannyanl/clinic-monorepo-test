@@ -81,7 +81,7 @@ def test_appointment_patient_lookup_denies_staff_without_tenant():
         db.close()
 
 
-def test_ehr_and_appointments_require_explicit_membership_across_networks():
+def test_ehr_and_appointments_require_explicit_staff_membership_across_networks():
     db = SessionLocal()
     try:
         network = TenantNetwork(name=f"Endpoint network {_suffix()}")
@@ -90,18 +90,20 @@ def test_ehr_and_appointments_require_explicit_membership_across_networks():
         own = _tenant(db, network.id)
         peer = _tenant(db, network.id)
         patient = _patient(db, peer.id)
-        admin = _user(db, own.id, "admin")
+        doctor = _user(db, own.id, "doctor")
         db.commit()
 
         with pytest.raises(HTTPException):
-            _assert_patient_access(patient.id, admin, db)
+            _assert_patient_access(patient.id, doctor, db)
         with pytest.raises(HTTPException):
-            _patient_for_user(admin, db, patient.id)
+            _patient_for_user(doctor, db, patient.id)
         from app.models import TenantMembership
-        db.add(TenantMembership(tenant_id=peer.id, user_id=admin.id, role='admin', status='active'))
+        db.add(TenantMembership(tenant_id=peer.id, user_id=doctor.id, role='nurse', status='active'))
         db.commit()
-        assert _assert_patient_access(patient.id, admin, db).id == patient.id
-        assert _patient_for_user(admin, db, patient.id).id == patient.id
+        doctor.tenant_id = peer.id
+        doctor.role = "nurse"
+        assert _assert_patient_access(patient.id, doctor, db).id == patient.id
+        assert _patient_for_user(doctor, db, patient.id).id == patient.id
     finally:
         db.close()
 
