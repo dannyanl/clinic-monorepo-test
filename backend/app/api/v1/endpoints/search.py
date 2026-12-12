@@ -15,8 +15,7 @@ router = APIRouter()
 @router.get("",
            dependencies=[Depends(require_permission("patients", "read",
                            Role.ADMIN, Role.DOCTOR, Role.RECEPTIONIST))])
-def search(q: str = Query(..., min_length=2),
-           request: Request = None,
+def search(request: Request, q: str = Query(..., min_length=2),
            user: User = Depends(get_current_active_user),
            db: Session = Depends(get_db)):
     block_superadmin_phi(user)
