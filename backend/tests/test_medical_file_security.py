@@ -7,7 +7,18 @@ from starlette.datastructures import Headers
 from app.api.v1.endpoints.files import _safe_attachment_name, _valid_file_signature
 from app.config.settings import settings
 from app.services import storage_service
-from app.services.storage_service import open_for_download, save_upload\nfrom app.services.medical_file_validation import validate_medical_upload\n\ndef _valid_pdf_bytes():\n    from pypdf import PdfWriter\n    writer = PdfWriter()\n    writer.add_blank_page(width=72, height=72)\n    output = io.BytesIO()\n    writer.write(output)\n    return output.getvalue()\n
+from app.services.storage_service import open_for_download, save_upload
+from app.services.medical_file_validation import validate_medical_upload
+
+
+def _valid_pdf_bytes():
+    from pypdf import PdfWriter
+    writer = PdfWriter()
+    writer.add_blank_page(width=72, height=72)
+    output = io.BytesIO()
+    writer.write(output)
+    return output.getvalue()
+
 
 
 @pytest.mark.parametrize(
@@ -252,7 +263,7 @@ def test_attachment_upload_database_failure_rolls_back_and_removes_stored_file(
 
     db = FakeDB()
     upload = UploadFile(
-        file=io.BytesIO(b"%PDF-1.7\\nvalid payload"),
+        file=io.BytesIO(_valid_pdf_bytes()),
         filename="record.pdf",
         headers=Headers({"content-type": "application/pdf"}),
     )
