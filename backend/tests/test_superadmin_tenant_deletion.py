@@ -90,7 +90,8 @@ def test_deletion_pending_clinic_blocks_existing_user_tokens_and_can_be_restored
     assert deleted.status_code == 204, deleted.text
 
     blocked = client.get("/api/v1/auth/me", headers=admin_headers)
-    assert blocked.status_code == 403, blocked.text
+    # Tenant deletion increments token_version, invalidating existing access tokens.
+    assert blocked.status_code == 401, blocked.text
 
     db = SessionLocal()
     try:
