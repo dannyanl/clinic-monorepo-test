@@ -57,7 +57,7 @@ def test_postgres_migrations_reached_pending_totp_rotation_head():
         revision = db.execute(
             text("SELECT version_num FROM alembic_version")
         ).scalar_one()
-        assert revision == "0022_immutable_consent_signatures"
+        assert revision == "0022_consent_immutable"
 
         columns = {
             column["name"]
