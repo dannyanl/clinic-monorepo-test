@@ -79,17 +79,27 @@ def _to_out(cert: MedicalCertificate, tenant_name: str | None = None) -> Certifi
             dependencies=[Depends(require_permission("medical_records", "read",
                             Role.DOCTOR, Role.ADMIN, Role.RECEPTIONIST))])
 def list_certificates(
+    request: Request,
     db: Session = Depends(get_db),
     me: User = Depends(get_current_active_user),
     patient_id: int | None = Query(None),
-    request: Request = None,
 ):
     block_superadmin_phi(me)
-    q = db.query(MedicalCertificate).options(
-        joinedload(MedicalCertificate.patient).joinedload(Patient.user),
-        joinedload(MedicalCertificate.doctor).joinedload(Doctor.user),
+    q = (
+        db.query(MedicalCertificate)
+        .join(Patient, MedicalCertificate.patient_id == Patient.id)
+        .join(Doctor, MedicalCertificate.doctor_id == Doctor.id)
+        .options(
+            joinedload(MedicalCertificate.patient).joinedload(Patient.user),
+            joinedload(MedicalCertificate.doctor).joinedload(Doctor.user),
+        )
+        .filter(
+            MedicalCertificate.tenant_id.in_(tenant_scope_ids(me, db)),
+            Patient.tenant_id == MedicalCertificate.tenant_id,
+            Patient.deleted_at.is_(None),
+            Doctor.tenant_id == MedicalCertificate.tenant_id,
+        )
     )
-    q = q.filter(MedicalCertificate.tenant_id.in_(tenant_scope_ids(me, db)))
     if patient_id:
         # Extra: verify the patient belongs to this clinic
         p = db.query(Patient).filter(
