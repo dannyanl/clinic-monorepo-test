@@ -221,6 +221,7 @@ def download(att_id: int, request: Request, db: Session = Depends(get_db),
         path, filename=Path(att.filename).name,
         media_type=att.content_type or "application/octet-stream",
         content_disposition_type="attachment",
+        headers={"Cache-Control": "no-store", "Pragma": "no-cache", "X-Content-Type-Options": "nosniff"},
     )
 
 
@@ -229,7 +230,7 @@ def list_patient_files(patient_id: int, request: Request, db: Session = Depends(
                        user: User = Depends(get_current_active_user)):
     block_superadmin_phi(user)
     patient = db.get(Patient, patient_id)
-    if not patient:
+    if not patient or patient.deleted_at is not None:
         raise HTTPException(404, "Patient not found")
 
     if user.role == "doctor":
@@ -240,10 +241,12 @@ def list_patient_files(patient_id: int, request: Request, db: Session = Depends(
         rows = (
             db.query(Attachment)
             .join(MedicalRecord, Attachment.record_id == MedicalRecord.id)
+            .join(Doctor, MedicalRecord.doctor_id == Doctor.id)
             .filter(
                 Attachment.patient_id == patient_id,
                 MedicalRecord.patient_id == patient_id,
                 MedicalRecord.doctor_id == doctor.id,
+                Doctor.tenant_id == patient.tenant_id,
             )
             .order_by(Attachment.created_at.desc()).all()
         )
