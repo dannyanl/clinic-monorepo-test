@@ -249,7 +249,7 @@ def test_receptionist_without_patient_export_permission_cannot_export_patient_cs
     })
     assert login.status_code == 200, login.text
     response = client.get(
-        "/api/v1/exports/patients.csv",
+        "/api/v1/export/patients.csv",
         headers={"Authorization": f"Bearer {login.json()['access_token']}"},
     )
     assert response.status_code == 403, response.text
