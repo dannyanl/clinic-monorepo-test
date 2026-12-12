@@ -12,13 +12,13 @@ from app.database.database import get_db
 from app.models import Attachment, Doctor, MedicalRecord, Patient, User
 from app.schemas import AttachmentOut
 from app.services.storage_service import open_for_download, save_upload
+from app.services.medical_file_validation import validate_medical_upload
 
 router = APIRouter()
 
 _ALLOWED_MIMES = {
     "application/pdf",
     "image/jpeg", "image/png", "image/webp",
-    "application/msword",
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     "text/plain",
 }
@@ -160,12 +160,7 @@ async def upload(
                 raise HTTPException(413, f"Max upload size is {settings.MAX_UPLOAD_MB}MB")
         if total == 0:
             raise HTTPException(400, "Uploaded file is empty")
-        await file.seek(0)
-        header = await file.read(16)
-        if not _valid_file_signature(mime_type, header):
-            raise HTTPException(415, "File content does not match its declared type")
-        await file.seek(0)
-        storage_path, size = save_upload(file, subdir=f"patient_{patient_id}")
+        await file.seek(0)\n        content = await file.read()\n        if not validate_medical_upload(file.filename, mime_type, content):\n            raise HTTPException(415, "File extension, media type, or file structure is invalid")\n        await file.seek(0)\n        storage_path, size = save_upload(file, subdir=f"patient_{patient_id}")
     except HTTPException:
         raise
     except OSError as exc:
