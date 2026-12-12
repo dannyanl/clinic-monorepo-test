@@ -144,7 +144,7 @@ def start_payment(payload: PaymentCreate, request: Request,
         p = create_payment(
             db, appointment_id=appt.id, amount=amount, currency=currency,
             provider=provider, success_url=success_url,
-            cancel_url=cancel_url,
+            cancel_url=cancel_url, commit=False,
         )
     except RuntimeError as exc:
         db.rollback()
