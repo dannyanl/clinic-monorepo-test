@@ -54,7 +54,6 @@ def downgrade() -> None:
     op.execute("""UPDATE phi_access_logs SET tenant_id = NULL WHERE tenant_id NOT IN (SELECT id FROM tenants)""")
     op.execute("""UPDATE phi_access_logs SET user_id = NULL WHERE user_id NOT IN (SELECT id FROM users)""")
     op.execute("""UPDATE activity_logs SET user_id = NULL WHERE user_id NOT IN (SELECT id FROM users)""")
-    op.alter_column("phi_access_logs", "patient_id", existing_type=sa.Integer(), nullable=False)
     op.create_foreign_key(
         "phi_access_logs_tenant_id_fkey", "phi_access_logs", "tenants",
         ["tenant_id"], ["id"], ondelete="SET NULL",
