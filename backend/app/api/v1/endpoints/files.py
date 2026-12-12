@@ -160,7 +160,12 @@ async def upload(
                 raise HTTPException(413, f"Max upload size is {settings.MAX_UPLOAD_MB}MB")
         if total == 0:
             raise HTTPException(400, "Uploaded file is empty")
-        await file.seek(0)\n        content = await file.read()\n        if not validate_medical_upload(file.filename, mime_type, content):\n            raise HTTPException(415, "File extension, media type, or file structure is invalid")\n        await file.seek(0)\n        storage_path, size = save_upload(file, subdir=f"patient_{patient_id}")
+        await file.seek(0)
+        content = await file.read()
+        if not validate_medical_upload(file.filename, mime_type, content):
+            raise HTTPException(415, "File extension, media type, or file structure is invalid")
+        await file.seek(0)
+        storage_path, size = save_upload(file, subdir=f"patient_{patient_id}")
     except HTTPException:
         raise
     except OSError as exc:
