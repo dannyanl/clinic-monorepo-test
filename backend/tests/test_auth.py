@@ -555,3 +555,36 @@ def test_user_role_change_invalidates_existing_sessions(client, admin_token):
         "/api/v1/auth/refresh", json={"refresh_token": refresh}
     )
     assert old_refresh.status_code == 401
+
+
+
+def test_password_reset_tokens_are_stored_as_sha256_digests(client):
+    email = f"reset-digest-{uuid4().hex}@clinic.app"
+    db = SessionLocal()
+    try:
+        user = User(
+            email=email,
+            full_name="Reset Digest",
+            hashed_password=hash_password("SecureReset123!"),
+            role="patient",
+            is_active=True,
+        )
+        db.add(user)
+        db.commit()
+        user_id = user.id
+    finally:
+        db.close()
+
+    response = client.post("/api/v1/auth/password/forgot", json={"email": email})
+    assert response.status_code == 200, response.text
+
+    db = SessionLocal()
+    try:
+        token = db.query(PasswordResetToken).filter(
+            PasswordResetToken.user_id == user_id
+        ).order_by(PasswordResetToken.id.desc()).first()
+        assert token is not None
+        assert len(token.token) == 64
+        assert all(char in "0123456789abcdef" for char in token.token)
+    finally:
+        db.close()
