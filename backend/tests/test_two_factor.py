@@ -1,4 +1,5 @@
 import json
+import time
 
 import pyotp
 import pytest
@@ -120,14 +121,16 @@ def test_rotation_keeps_mfa_enforced_until_new_authenticator_is_confirmed(client
     db = SessionLocal()
     try:
         user = _staff_user(db, "2fa-valid-rotate@clinic.app")
-        row, _, _backup_codes = totp_service.setup(db, user)
+        row, _, backup_codes = totp_service.setup(db, user)
         original_secret = totp_service.get_plain_secret(db, row)
         assert totp_service.confirm(db, user, pyotp.TOTP(original_secret).now())
 
         old_ciphertext = row.secret
         old_backup_hashes = row.backup_codes
-        old_code = pyotp.TOTP(original_secret).now()
-        row, _, _backup_codes = totp_service.setup(db, user, old_code)
+        old_totp = pyotp.TOTP(original_secret)
+        fresh_step = int(time.time() // old_totp.interval) + 1
+        old_code = old_totp.at(fresh_step * old_totp.interval)
+        row, _, _new_backup_codes = totp_service.setup(db, user, old_code)
 
         pending_secret = totp_service.get_plain_secret(db, row)
         assert pending_secret != original_secret
@@ -138,13 +141,19 @@ def test_rotation_keeps_mfa_enforced_until_new_authenticator_is_confirmed(client
         assert row.confirmed_at is not None
         assert user.two_factor_enabled is True
         assert totp_service.is_enabled(db, user) is True
-        assert totp_service.verify_code(db, user, old_code) is True
+        # Rotation consumes the current old-factor step; existing recovery
+        # codes remain usable until the replacement factor is confirmed.
+        assert totp_service.verify_code(db, user, backup_codes[0]) is True
 
         assert totp_service.confirm(db, user, pyotp.TOTP(pending_secret).now())
         db.refresh(row)
         assert row.pending_secret is None
         assert row.secret != old_ciphertext
-        assert totp_service.verify_code(db, user, pyotp.TOTP(pending_secret).now()) is True
+        pending_totp = pyotp.TOTP(pending_secret)
+        next_step = int(time.time() // pending_totp.interval) + 1
+        assert totp_service.verify_code(
+            db, user, pending_totp.at(next_step * pending_totp.interval)
+        ) is True
     finally:
         db.close()
 
@@ -266,10 +275,12 @@ def test_login_accepts_totp_and_consumes_recovery_code_once(client):
     assert no_code.status_code == 401
     assert no_code.json()["detail"] == "TOTP code required"
 
+    totp = pyotp.TOTP(secret)
+    fresh_step = int(time.time() // totp.interval) + 1
     valid_totp = client.post("/api/v1/auth/login", json={
         "email": email,
         "password": "Strong123!",
-        "totp_code": pyotp.TOTP(secret).now(),
+        "totp_code": totp.at(fresh_step * totp.interval),
     })
     assert valid_totp.status_code == 200, valid_totp.text
 

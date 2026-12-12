@@ -57,13 +57,116 @@ def test_postgres_migrations_reached_pending_totp_rotation_head():
         revision = db.execute(
             text("SELECT version_num FROM alembic_version")
         ).scalar_one()
-        assert revision == "0017_pay_txn_ref"
+        assert revision == "0025_tenant_scoped_locations"
 
         columns = {
             column["name"]
             for column in inspect(db.get_bind()).get_columns("two_factor_secrets")
         }
-        assert {"secret", "pending_secret", "backup_codes", "pending_backup_codes"} <= columns
+        assert {"secret", "pending_secret", "backup_codes", "pending_backup_codes", "last_used_step"} <= columns
+
+        consent_column_info = {
+            column["name"]: column
+            for column in inspect(db.get_bind()).get_columns("consent_signatures")
+        }
+        assert "template_version" in consent_column_info
+
+        template_columns = {
+            column["name"]
+            for column in inspect(db.get_bind()).get_columns("consent_templates")
+        }
+        assert "tenant_id" in template_columns
+        # Existing signatures cannot be assigned a historical version reliably.
+        assert consent_column_info["template_version"]["nullable"] is True
+
+        consent_indexes = inspect(db.get_bind()).get_indexes("consent_signatures")
+        assert any(
+            index["name"] == "uq_consent_signature_patient_template_version"
+            and index.get("unique") is True
+            for index in consent_indexes
+        )
+
+        signature_columns = {
+            column["name"]
+            for column in inspect(db.get_bind()).get_columns("consent_signatures")
+        }
+        assert {
+            "snapshot_code", "snapshot_title", "snapshot_sha256", "signature_sha256"
+        } <= signature_columns
+        trigger = db.execute(text("""
+            SELECT tgname FROM pg_trigger
+            WHERE tgrelid = 'consent_signatures'::regclass
+              AND tgname = 'trg_consent_signatures_immutable'
+              AND NOT tgisinternal
+        """)).scalar_one_or_none()
+        assert trigger == "trg_consent_signatures_immutable"
+
+        audit_inspector = inspect(db.get_bind())
+        assert audit_inspector.get_foreign_keys("phi_access_logs") == []
+        assert audit_inspector.get_foreign_keys("activity_logs") == []
+        assert any(index["name"] == "ix_phi_access_logs_user_id"
+                   for index in audit_inspector.get_indexes("phi_access_logs"))
+        assert any(index["name"] == "ix_activity_logs_user_id"
+                   for index in audit_inspector.get_indexes("activity_logs"))
+
+        audit_triggers = {
+            row[0] for row in db.execute(text("""
+                SELECT tgname FROM pg_trigger
+                WHERE tgrelid IN ('phi_access_logs'::regclass, 'activity_logs'::regclass)
+                  AND tgname IN (
+                    'trg_phi_access_logs_append_only',
+                    'trg_activity_logs_append_only'
+                  )
+                  AND NOT tgisinternal
+            """)).all()
+        }
+        assert audit_triggers == {
+            "trg_phi_access_logs_append_only",
+            "trg_activity_logs_append_only",
+        }
+    finally:
+        db.close()
+
+
+def test_postgres_audit_rows_reject_direct_update_and_delete():
+    from uuid import uuid4
+    from sqlalchemy.exc import SQLAlchemyError
+
+    db = SessionLocal()
+    suffix = uuid4().hex
+    try:
+        phi_id = db.execute(text("""
+            INSERT INTO phi_access_logs
+                (tenant_id, user_id, patient_id, action, resource)
+            VALUES (NULL, NULL, -900001, 'view', :resource)
+            RETURNING id
+        """), {"resource": f"audit-test-{suffix}"}).scalar_one()
+        activity_id = db.execute(text("""
+            INSERT INTO activity_logs (user_id, action, entity)
+            VALUES (NULL, :action, 'audit-test')
+            RETURNING id
+        """), {"action": f"audit-test-{suffix}"}).scalar_one()
+        db.commit()
+
+        with pytest.raises(SQLAlchemyError):
+            db.execute(text("UPDATE phi_access_logs SET action='tampered' WHERE id=:id"),
+                       {"id": phi_id})
+        db.rollback()
+        with pytest.raises(SQLAlchemyError):
+            db.execute(text("DELETE FROM phi_access_logs WHERE id=:id"), {"id": phi_id})
+        db.rollback()
+        with pytest.raises(SQLAlchemyError):
+            db.execute(text("UPDATE activity_logs SET action='tampered' WHERE id=:id"),
+                       {"id": activity_id})
+        db.rollback()
+        with pytest.raises(SQLAlchemyError):
+            db.execute(text("DELETE FROM activity_logs WHERE id=:id"), {"id": activity_id})
+        db.rollback()
+
+        assert db.execute(text("SELECT action FROM phi_access_logs WHERE id=:id"),
+                          {"id": phi_id}).scalar_one() == "view"
+        assert db.execute(text("SELECT action FROM activity_logs WHERE id=:id"),
+                          {"id": activity_id}).scalar_one() == f"audit-test-{suffix}"
     finally:
         db.close()
 
@@ -292,5 +395,66 @@ def test_postgres_concurrent_inventory_movements_cannot_overdraw_stock():
     try:
         stored = db.get(InventoryItem, item_id)
         assert stored.stock == 3
+    finally:
+        db.close()
+
+
+def test_postgres_consent_signature_survives_physical_patient_deletion():
+    """Signed consent is legal evidence and must not cascade-delete with a patient."""
+    from app.models import ConsentSignature, ConsentTemplate
+
+    suffix = uuid4().hex
+    db = SessionLocal()
+    try:
+        user = User(
+            email=f"consent-retention-{suffix}@clinic.app",
+            hashed_password=hash_password("Strong123!"),
+            full_name="Consent Retention Patient",
+            role="patient",
+            is_active=True,
+        )
+        db.add(user)
+        db.flush()
+        patient = Patient(user_id=user.id)
+        template = ConsentTemplate(
+            code=f"RET-{suffix[:24]}",
+            title="Retention test",
+            body="Consent text retained for legal evidence.",
+            version=1,
+            active="active",
+        )
+        db.add_all([patient, template])
+        db.flush()
+
+        signature = ConsentSignature(
+            template_id=template.id,
+            template_version=1,
+            patient_id=patient.id,
+            signature_text="Patient signed",
+            snapshot=template.body,
+            snapshot_code=template.code,
+            snapshot_title=template.title,
+            snapshot_sha256="a" * 64,
+            signature_sha256="b" * 64,
+        )
+        db.add(signature)
+        db.commit()
+        patient_id = patient.id
+        signature_id = signature.id
+
+        consent_fks = inspect(db.get_bind()).get_foreign_keys("consent_signatures")
+        assert not any(
+            fk.get("constrained_columns") == ["patient_id"]
+            and fk.get("referred_table") == "patients"
+            for fk in consent_fks
+        )
+
+        db.execute(text("DELETE FROM patients WHERE id=:patient_id"), {"patient_id": patient_id})
+        db.commit()
+
+        retained = db.get(ConsentSignature, signature_id)
+        assert retained is not None
+        assert retained.patient_id == patient_id
+        assert retained.signature_sha256 == "b" * 64
     finally:
         db.close()

@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 import json
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel, ConfigDict, EmailStr
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -17,11 +17,22 @@ from app.models import (
     Patient,
     Payment,
     PaymentStatus,
+    RefreshToken,
     Tenant,
     User,
 )
 
 router = APIRouter()
+
+
+def _invalidate_tenant_sessions(db: Session, tenant_id: int) -> None:
+    user_ids = db.query(User.id).filter(User.tenant_id == tenant_id)
+    db.query(User).filter(User.tenant_id == tenant_id).update(
+        {User.token_version: User.token_version + 1}, synchronize_session=False
+    )
+    db.query(RefreshToken).filter(
+        RefreshToken.user_id.in_(user_ids), RefreshToken.revoked.is_(False)
+    ).update({"revoked": True}, synchronize_session=False)
 
 
 class SuperAdminTenantOut(BaseModel):
@@ -60,7 +71,7 @@ class TenantCreateSA(BaseModel):
     support_email: str | None = None
     admin_email: EmailStr
     admin_name: str
-    admin_password: str
+    admin_password: str = Field(..., min_length=12, max_length=128)
 
 
 class TenantUpdateSA(BaseModel):
@@ -209,7 +220,10 @@ def update_tenant(tid: int, payload: TenantUpdateSA, db: Session = Depends(get_d
     if payload.plan is not None:
         t.plan = payload.plan
     if payload.is_active is not None:
-        t.status = "active" if payload.is_active else "suspended"
+        next_status = "active" if payload.is_active else "suspended"
+        if t.status != next_status:
+            _invalidate_tenant_sessions(db, t.id)
+        t.status = next_status
     if payload.support_email is not None:
         t.branding_support_email = payload.support_email
     db.commit()
@@ -228,6 +242,7 @@ def suspend_tenant(tid: int, db: Session = Depends(get_db)):
     if t.status == "suspended":
         raise HTTPException(400, "Tenant is already suspended")
     t.status = "suspended"
+    _invalidate_tenant_sessions(db, t.id)
     db.commit()
     db.refresh(t)
     return _to_out(t)
@@ -242,6 +257,7 @@ def activate_tenant(tid: int, db: Session = Depends(get_db)):
     if t.status == "deletion_pending":
         raise HTTPException(409, "Use the restore endpoint for a clinic pending deletion")
     t.status = "active"
+    _invalidate_tenant_sessions(db, t.id)
     db.commit()
     db.refresh(t)
     return _to_out(t)
@@ -263,6 +279,7 @@ def delete_tenant(
     if t.status == "deletion_pending":
         raise HTTPException(409, "Clinic is already pending deletion")
     t.status = "deletion_pending"
+    _invalidate_tenant_sessions(db, t.id)
     t.deletion_requested_at = datetime.now(timezone.utc)
     t.deletion_requested_by_id = actor.id
     t.deletion_reason = reason.strip() if reason and reason.strip() else None
@@ -293,6 +310,7 @@ def restore_tenant(
     if t.status != "deletion_pending":
         raise HTTPException(409, "Clinic is not pending deletion")
     t.status = "active"
+    _invalidate_tenant_sessions(db, t.id)
     t.deletion_requested_at = None
     t.deletion_requested_by_id = None
     t.deletion_reason = None

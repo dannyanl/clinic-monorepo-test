@@ -163,6 +163,31 @@ class TestAppointmentDelete:
         ids = [a["id"] for a in lr.json()]
         assert aid not in ids
 
+    def test_soft_deleted_appointment_cannot_be_updated(self, client, admin_token):
+        did, pid = _seed(client, admin_token)
+        now = datetime.now(UTC)
+        days_ahead = (0 - now.weekday()) % 7
+        if days_ahead == 0 and now.hour >= 16:
+            days_ahead = 7
+        target = (now + timedelta(days=days_ahead)).replace(
+            hour=16, minute=0, second=0, microsecond=0,
+        )
+        created = client.post("/api/v1/appointments", json={
+            "doctor_id": did, "patient_id": pid, "starts_at": target.isoformat(),
+        }, headers=_auth_header(admin_token))
+        assert created.status_code == 201, created.text
+        aid = created.json()["id"]
+        deleted = client.delete(
+            f"/api/v1/appointments/{aid}", headers=_auth_header(admin_token),
+        )
+        assert deleted.status_code == 204
+        updated = client.patch(
+            f"/api/v1/appointments/{aid}",
+            json={"reason": "Alteración posterior al borrado"},
+            headers=_auth_header(admin_token),
+        )
+        assert updated.status_code == 404
+
 
 class TestAppointmentAuthorization:
     def test_invalid_status_is_rejected(self, client, admin_token):
@@ -500,3 +525,37 @@ class TestTelemedicineBooking:
         assert accepted.status_code == 201, accepted.text
         assert accepted.json()["is_telemedicine"] is True
         assert accepted.json()["telemedicine_url"]
+
+
+class TestAppointmentPHIAudit:
+    def test_appointment_creation_writes_phi_access_event(self, client, admin_token):
+        from app.database.database import SessionLocal
+        from app.models import PHIAccessLog
+
+        doctor_id, patient_id = _seed(client, admin_token)
+        now = datetime.now(UTC)
+        days_ahead = (0 - now.weekday()) % 7
+        if days_ahead == 0 and now.hour >= 10:
+            days_ahead = 7
+        starts = (now + timedelta(days=days_ahead)).replace(
+            hour=10, minute=0, second=0, microsecond=0,
+        )
+        response = client.post("/api/v1/appointments", headers=_auth_header(admin_token), json={
+            "doctor_id": doctor_id,
+            "patient_id": patient_id,
+            "starts_at": starts.isoformat(),
+        })
+        assert response.status_code == 201, response.text
+        appointment_id = response.json()["id"]
+
+        db = SessionLocal()
+        try:
+            event = db.query(PHIAccessLog).filter(
+                PHIAccessLog.patient_id == patient_id,
+                PHIAccessLog.resource == "appointment",
+                PHIAccessLog.resource_id == appointment_id,
+                PHIAccessLog.action == "create",
+            ).first()
+            assert event is not None
+        finally:
+            db.close()

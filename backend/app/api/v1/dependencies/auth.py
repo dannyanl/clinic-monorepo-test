@@ -10,7 +10,7 @@ from app.core.permissions import Role
 from app.core.security import decode_token
 from app.core.tenant_context import resolve_tenant
 from app.database.database import get_db
-from app.models import ClinicRole, Tenant, User
+from app.models import ClinicRole, Tenant, TenantMembership, User
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{settings.API_V1_PREFIX}/auth/login")
 
@@ -47,7 +47,7 @@ def get_current_user(
     except (JWTError, ValueError, TypeError):
         raise cred_exc
     user = db.get(User, user_id)
-    if not user:
+    if not user or not user.is_active or user.deleted_at is not None or getattr(user, "is_blocked", False):
         raise cred_exc
     # Single-session: a token minted at an older token_version is stale.
     # A new login increments token_version, invalidating every previously
@@ -58,7 +58,13 @@ def get_current_user(
     # (protects against tenant reassignments after login; superadmin tokens carry no tid)
 
     token_tid = payload.get("tid")
-    if token_tid is not None and user.tenant_id is not None and int(token_tid) != user.tenant_id:
+    # Tenant binding must match exactly, including None. Otherwise an old token
+    # minted before tenant assignment/removal could cross tenant boundaries.
+    try:
+        normalized_token_tid = int(token_tid) if token_tid is not None else None
+    except (TypeError, ValueError):
+        raise cred_exc
+    if normalized_token_tid != user.tenant_id:
         raise cred_exc
     # Block tenant users immediately when their clinic is suspended or pending deletion.
     if user.role != Role.SUPERADMIN and user.tenant_id is not None:
@@ -69,10 +75,19 @@ def get_current_user(
     if user.role == Role.SUPERADMIN:
         request.state.tenant_id = None
         return user
-    # Tenant isolation: token tenant must match resolved tenant when present.
-    if _tenant and user.tenant_id and user.tenant_id != _tenant.id:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Wrong tenant")
-    request.state.tenant_id = user.tenant_id
+    # JWT remains bound to the home tenant; secondary context requires membership.
+    if _tenant and user.tenant_id != _tenant.id:
+        membership = db.query(TenantMembership.id).filter(
+            TenantMembership.user_id == user.id,
+            TenantMembership.tenant_id == _tenant.id,
+            TenantMembership.role == user.role,
+            TenantMembership.status == "active",
+        ).first()
+        if not membership:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "No active membership in selected clinic")
+        request.state.tenant_id = _tenant.id
+    else:
+        request.state.tenant_id = user.tenant_id
     return user
 
 
@@ -117,8 +132,13 @@ def get_role_permission_map(user: User, db: Session) -> dict[str, dict[str, bool
       - {} when no granular role applies (legacy base-role authorisation).
     """
     role = None
-    if user.clinic_role_id:
+    # Granular clinic roles are staff overrides only. Never let an assigned
+    # clinic role elevate a patient or replace platform/clinic admin controls.
+    if user.role in SYSTEM_ROLE_KEYS and user.clinic_role_id:
         role = db.get(ClinicRole, user.clinic_role_id)
+        # Never honor a role assignment that points into another tenant.
+        if role and role.tenant_id != user.tenant_id:
+            role = None
     elif user.role in SYSTEM_ROLE_KEYS and user.tenant_id is not None:
         role = db.query(ClinicRole).filter(
             ClinicRole.tenant_id == user.tenant_id,

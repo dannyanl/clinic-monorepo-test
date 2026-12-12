@@ -1,8 +1,8 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
 from sqlalchemy.orm import Session, joinedload
 
-from app.api.v1.dependencies.auth import get_current_active_user
+from app.api.v1.dependencies.auth import get_current_active_user, require_permission
 from app.config.settings import settings
 from app.core.phi_audit import log_phi
 from app.core.tenant_guard import assert_own_tenant, block_superadmin_phi
@@ -15,7 +15,7 @@ router = APIRouter()
 
 
 @router.get("/{record_id}/pdf")
-def record_pdf(record_id: int, db: Session = Depends(get_db),
+def record_pdf(record_id: int, request: Request, db: Session = Depends(get_db),
                user: User = Depends(get_current_active_user)):
     block_superadmin_phi(user)
 
@@ -28,17 +28,35 @@ def record_pdf(record_id: int, db: Session = Depends(get_db),
         raise HTTPException(404, "Not found")
 
     if user.role == "patient":
+        require_permission("medical_records", "read", "patient")(user, db)
         own = db.query(Patient).filter(
-            Patient.user_id == user.id, Patient.id == rec.patient_id,
+            Patient.user_id == user.id,
+            Patient.id == rec.patient_id,
+            Patient.tenant_id == user.tenant_id,
+            Patient.deleted_at.is_(None),
+            Patient.user.has(User.deleted_at.is_(None) & (User.tenant_id == Patient.tenant_id)),
         ).first()
         if not own:
-            raise HTTPException(403, "Forbidden")
+            raise HTTPException(404, "Medical record not found")
+        p = own
     else:
         # Staff must be in the same clinic as the patient
-        p = db.get(Patient, rec.patient_id)
+        require_permission("medical_records", "read", "admin", "doctor", "receptionist")(user, db)
+        p = db.query(Patient).filter(
+            Patient.id == rec.patient_id, Patient.deleted_at.is_(None)
+        ).first()
         if not p:
             raise HTTPException(404, "Patient not found")
         assert_own_tenant(user, p.tenant_id, db)
+        if user.role == "doctor":
+            doctor = db.query(Doctor).filter(
+                Doctor.user_id == user.id,
+                Doctor.tenant_id == p.tenant_id,
+            ).first()
+            if not doctor or doctor.id != rec.doctor_id:
+                raise HTTPException(404, "Medical record not found")
+    if not rec.doctor or rec.doctor.tenant_id != p.tenant_id:
+        raise HTTPException(404, "Medical record not found")
 
     token = signed_links.make({"record_id": rec.id}, salt="rx.verify")
     verify_url = f"{settings.PUBLIC_FRONTEND_URL}/verify-prescription?token={token}"
@@ -55,11 +73,17 @@ def record_pdf(record_id: int, db: Session = Depends(get_db),
         ],
         verify_url=verify_url,
     )
-    try:
-        log_phi(db, user_id=user.id, patient_id=rec.patient_id, action="export",
-                resource="prescription_pdf", resource_id=rec.id,
-                tenant_id=getattr(user, "tenant_id", None))
-    except Exception:
-        pass
-    return Response(pdf, media_type="application/pdf",
-                    headers={"Content-Disposition": f'inline; filename="receta-{record_id}.pdf"'})
+    log_phi(
+        db, user_id=user.id, patient_id=rec.patient_id, action="export",
+        resource="prescription_pdf", resource_id=rec.id,
+        tenant_id=p.tenant_id, request=request,
+    )
+    return Response(
+        pdf, media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'inline; filename="receta-{record_id}.pdf"',
+            "Cache-Control": "no-store",
+            "Pragma": "no-cache",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )

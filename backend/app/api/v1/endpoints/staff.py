@@ -15,11 +15,11 @@ from app.core.permissions import Role
 from app.core.security import hash_password
 from app.core.tenant_guard import assert_own_tenant, block_superadmin_phi
 from app.database.database import get_db
-from app.models import ClinicRole, Doctor, Specialty, User
+from app.models import ClinicRole, Doctor, RefreshToken, Specialty, User
 
 router = APIRouter()
 
-STAFF_ROLES = {"doctor", "receptionist", "nurse", "pharmacist", "admin"}
+STAFF_ROLES = {"doctor", "receptionist", "nurse", "pharmacist"}
 
 
 class StaffOut(BaseModel):
@@ -42,7 +42,7 @@ class StaffCreateRequest(BaseModel):
     full_name: str = Field(..., min_length=2)
     phone: Optional[str] = None
     password: str = Field(..., min_length=8)
-    role: Optional[str] = Field(None, pattern="^(doctor|receptionist|nurse|pharmacist|admin)$")
+    role: Optional[str] = Field(None, pattern="^(doctor|receptionist|nurse|pharmacist)$")
     clinic_role_id: Optional[int] = None
     # Doctor-specific fields
     specialty_id: Optional[int] = None
@@ -54,7 +54,7 @@ class StaffCreateRequest(BaseModel):
 class StaffUpdateRequest(BaseModel):
     full_name: Optional[str] = None
     phone: Optional[str] = None
-    role: Optional[str] = Field(None, pattern="^(doctor|receptionist|nurse|pharmacist|admin)$")
+    role: Optional[str] = Field(None, pattern="^(doctor|receptionist|nurse|pharmacist)$")
     clinic_role_id: Optional[int] = None
     is_active: Optional[bool] = None
 
@@ -131,6 +131,8 @@ def create_staff(
 ):
     """Admin creates a new staff member in their clinic."""
     block_superadmin_phi(me)
+    if me.role != Role.ADMIN or me.tenant_id is None:
+        raise HTTPException(403, "Clinic administrator membership required")
 
     if db.query(User).filter(User.email == payload.email).first():
         raise HTTPException(409, "Email already registered")
@@ -201,10 +203,21 @@ def update_staff(
         raise HTTPException(400, "Cannot edit non-staff users via this endpoint")
 
     data = payload.model_dump(exclude_unset=True)
+    if "role" in data and data["role"] not in STAFF_ROLES:
+        raise HTTPException(403, "This endpoint cannot grant privileged roles")
     if "clinic_role_id" in data:
-        _validate_clinic_role(db, data["clinic_role_id"], me.tenant_id)
+        _validate_clinic_role(db, data["clinic_role_id"], u.tenant_id)
+    security_changed = any(
+        key in data and data[key] != getattr(u, key)
+        for key in ("role", "is_active")
+    )
     for k, v in data.items():
         setattr(u, k, v)
+    if security_changed:
+        u.token_version = (u.token_version or 0) + 1
+        db.query(RefreshToken).filter(
+            RefreshToken.user_id == u.id, RefreshToken.revoked.is_(False)
+        ).update({"revoked": True}, synchronize_session=False)
 
     db.commit()
     db.refresh(u)
@@ -233,6 +246,10 @@ def toggle_staff_active(
         raise HTTPException(400, "Cannot deactivate yourself")
 
     u.is_active = not u.is_active
+    u.token_version = (u.token_version or 0) + 1
+    db.query(RefreshToken).filter(
+        RefreshToken.user_id == u.id, RefreshToken.revoked.is_(False)
+    ).update({"revoked": True}, synchronize_session=False)
     db.commit()
     db.refresh(u)
     return _to_out(u)
@@ -260,4 +277,8 @@ def remove_staff(
     now = datetime.now(timezone.utc)
     u.deleted_at = now
     u.is_active = False
+    u.token_version = (u.token_version or 0) + 1
+    db.query(RefreshToken).filter(
+        RefreshToken.user_id == u.id, RefreshToken.revoked.is_(False)
+    ).update({"revoked": True}, synchronize_session=False)
     db.commit()

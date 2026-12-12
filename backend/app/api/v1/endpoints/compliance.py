@@ -11,7 +11,8 @@ from app.api.v1.dependencies.auth import (
     get_current_active_user,
     require_permission,
 )
-from app.core.tenant_guard import tenant_scope_ids
+from app.core.phi_audit import log_phi
+from app.core.tenant_guard import block_superadmin_phi, tenant_scope_ids
 from app.database.database import get_db
 from app.models import (
     DataExportRequest,
@@ -19,6 +20,7 @@ from app.models import (
     PHIAccessLog,
     PolicyAcceptance,
     PrivacyPolicy,
+    RefreshToken,
     User,
 )
 
@@ -133,8 +135,9 @@ def create_request(payload: ExportRequestIn,
 
 
 @router.get("/me/data-export.json")
-def my_data_export(user: User = Depends(get_current_active_user),
+def my_data_export(request: Request, user: User = Depends(get_current_active_user),
                    db: Session = Depends(get_db)):
+    block_superadmin_phi(user)
     """Auto-genera el dump JSON del propio usuario (portabilidad de datos)."""
     from app.models import (
         Appointment,
@@ -143,7 +146,11 @@ def my_data_export(user: User = Depends(get_current_active_user),
         Payment,
         Prescription,
     )
-    p = db.query(Patient).filter(Patient.user_id == user.id).first()
+    p = db.query(Patient).filter(
+        Patient.user_id == user.id,
+        Patient.tenant_id == user.tenant_id,
+        Patient.deleted_at.is_(None),
+    ).first()
     payload: dict = {
         "user": {
             "id": user.id, "email": user.email, "full_name": user.full_name,
@@ -187,9 +194,20 @@ def my_data_export(user: User = Depends(get_current_active_user),
         payload["consent_signatures"] = [{
             "id": s.id, "template_id": s.template_id, "signed_at": s.signed_at.isoformat(),
         } for s in sigs]
+    if p:
+        log_phi(
+            db, user_id=user.id, patient_id=p.id, action="export",
+            resource="patient_data_export", tenant_id=p.tenant_id, request=request,
+        )
     body = json.dumps(payload, indent=2, default=str)
-    return Response(body, media_type="application/json",
-                    headers={"Content-Disposition": f'attachment; filename="my-data-{user.id}.json"'})
+    return Response(
+        body, media_type="application/json",
+        headers={
+            "Content-Disposition": f'attachment; filename="my-data-{user.id}.json"',
+            "Cache-Control": "no-store", "Pragma": "no-cache",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @router.get("/data-requests",
@@ -218,9 +236,19 @@ def resolve_request(rid: int, db: Session = Depends(get_db),
         if u:
             u.deleted_at = datetime.now(timezone.utc)
             u.is_active = False
-            p = db.query(Patient).filter(Patient.user_id == u.id).first()
+            u.token_version = (u.token_version or 0) + 1
+            db.query(RefreshToken).filter(
+                RefreshToken.user_id == u.id, RefreshToken.revoked.is_(False)
+            ).update({"revoked": True}, synchronize_session=False)
+            p = db.query(Patient).filter(
+                Patient.user_id == u.id, Patient.tenant_id == u.tenant_id
+            ).first()
             if p:
                 p.deleted_at = datetime.now(timezone.utc)
+                log_phi(
+                    db, user_id=user.id, patient_id=p.id, action="delete",
+                    resource="patient_data_request", tenant_id=p.tenant_id,
+                )
     r.status = "done"
     r.resolved_at = datetime.now(timezone.utc)
     db.commit()

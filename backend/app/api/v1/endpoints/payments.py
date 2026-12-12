@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.api.v1.dependencies.auth import get_current_active_user, require_permission
 from app.config.settings import settings
 from app.core.audit import log_activity
+from app.core.phi_audit import log_phi, log_phi_batch
 from app.core.permissions import Role
 from app.core.tenant_guard import tenant_scope_ids
 from app.database.database import get_db
@@ -24,12 +25,28 @@ def _can_access_appointment(user: User, appt: Appointment, db: Session) -> bool:
             appt.patient_id is not None
             and db.query(Patient).filter(
                 Patient.id == appt.patient_id, Patient.user_id == user.id,
+            Patient.tenant_id == user.tenant_id, Patient.deleted_at.is_(None),
             ).first() is not None
         )
     if user.role == "doctor":
-        doctor = db.query(Doctor).filter(Doctor.user_id == user.id).first()
-        return doctor is not None and appt.doctor_id == doctor.id
+        doctor = db.query(Doctor).filter(
+            Doctor.user_id == user.id, Doctor.tenant_id == user.tenant_id
+        ).first()
+        return (
+            doctor is not None and appt.doctor_id == doctor.id
+            and appt.tenant_id == user.tenant_id
+        )
     return appt.tenant_id in tenant_scope_ids(user, db)
+
+
+def _appointment_integrity_ok(appt: Appointment) -> bool:
+    return bool(
+        appt.patient and appt.patient.deleted_at is None and appt.patient.user
+        and appt.patient.user.deleted_at is None
+        and appt.patient.user.tenant_id == appt.patient.tenant_id
+        and appt.patient.tenant_id == appt.tenant_id
+        and appt.doctor and appt.doctor.tenant_id == appt.tenant_id
+    )
 
 
 def _provider_is_configured(provider: PaymentProvider) -> bool:
@@ -95,6 +112,8 @@ def start_payment(payload: PaymentCreate, request: Request,
     appt = db.get(Appointment, payload.appointment_id)
     if not appt:
         raise HTTPException(404, "Appointment not found")
+    if not _appointment_integrity_ok(appt):
+        raise HTTPException(404, "Appointment not found")
     if not _can_access_appointment(user, appt, db):
         raise HTTPException(403, "Access denied: wrong clinic")
     if appt.status == AppointmentStatus.CANCELLED.value or appt.deleted_at is not None:
@@ -125,11 +144,13 @@ def start_payment(payload: PaymentCreate, request: Request,
         p = create_payment(
             db, appointment_id=appt.id, amount=amount, currency=currency,
             provider=provider, success_url=success_url,
-            cancel_url=cancel_url,
+            cancel_url=cancel_url, commit=False,
         )
     except RuntimeError as exc:
         db.rollback()
         raise HTTPException(502, str(exc)) from exc
+    log_phi(db, user_id=user.id, patient_id=appt.patient_id, action="create",
+            resource="payment", resource_id=p.id, tenant_id=appt.tenant_id, request=request)
     log_activity(db, user_id=user.id, action="payment.create",
                  entity="payment", entity_id=p.id, request=request)
     return p
@@ -139,6 +160,7 @@ def start_payment(payload: PaymentCreate, request: Request,
            dependencies=[Depends(require_permission("payments", "read",
                            Role.ADMIN, Role.RECEPTIONIST))])
 def list_payments(
+    request: Request,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_active_user),
     status: str | None = None,
@@ -147,34 +169,55 @@ def list_payments(
 ):
     if page < 1 or page_size < 1 or page_size > 200:
         raise HTTPException(400, "Invalid pagination")
-    query = db.query(Payment).join(
-        Appointment, Appointment.id == Payment.appointment_id,
-    ).filter(
-        Appointment.tenant_id.in_(tenant_scope_ids(user, db)),
-        Appointment.deleted_at.is_(None),
+    query = (
+        db.query(Payment)
+        .join(Appointment, Appointment.id == Payment.appointment_id)
+        .join(Patient, Appointment.patient_id == Patient.id)
+        .join(Doctor, Appointment.doctor_id == Doctor.id)
+        .filter(
+            Appointment.tenant_id.in_(tenant_scope_ids(user, db)),
+            Appointment.deleted_at.is_(None),
+            Patient.deleted_at.is_(None),
+            Patient.user.has(User.deleted_at.is_(None) & (User.tenant_id == Patient.tenant_id)),
+            Patient.tenant_id == Appointment.tenant_id,
+            Doctor.tenant_id == Appointment.tenant_id,
+        )
     )
     if status:
         if status not in {item.value for item in PaymentStatus}:
             raise HTTPException(400, "Invalid payment status")
         query = query.filter(Payment.status == status)
-    return query.order_by(Payment.created_at.desc()).offset(
+    rows = query.order_by(Payment.created_at.desc()).offset(
         (page - 1) * page_size
     ).limit(page_size).all()
+    log_phi_batch(
+        db, user_id=user.id, action="read", resource="payment",
+        request=request,
+        accesses=[
+            {"patient_id": row.appointment.patient_id,
+             "tenant_id": row.appointment.tenant_id, "resource_id": row.id}
+            for row in rows
+        ],
+    )
+    return rows
 
 
 @router.get("/appointment/{appt_id}", response_model=PaymentOut,
            dependencies=[Depends(require_permission("payments", "read",
                            Role.ADMIN, Role.RECEPTIONIST, Role.DOCTOR, Role.PATIENT))])
-def get_payment(appt_id: int, db: Session = Depends(get_db),
+def get_payment(appt_id: int, request: Request, db: Session = Depends(get_db),
                 user: User = Depends(get_current_active_user)):
     appt = db.get(Appointment, appt_id)
-    if not appt or appt.deleted_at is not None:
+    if not appt or appt.deleted_at is not None or not _appointment_integrity_ok(appt):
         raise HTTPException(404, "Not found")
     if not _can_access_appointment(user, appt, db):
         raise HTTPException(403, "Access denied: wrong clinic")
     p = db.query(Payment).filter(Payment.appointment_id == appt_id).first()
     if not p:
         raise HTTPException(404, "Not found")
+    log_phi(db, user_id=user.id, patient_id=appt.patient_id, action="read",
+            resource="payment", resource_id=p.id, tenant_id=appt.tenant_id,
+            request=request)
     return p
 
 
@@ -188,7 +231,7 @@ def manual_mark_paid(payment_id: int, request: Request,
     if not p:
         raise HTTPException(404, "Not found")
     appt = db.get(Appointment, p.appointment_id)
-    if appt is None or not _can_access_appointment(user, appt, db):
+    if appt is None or not _appointment_integrity_ok(appt) or not _can_access_appointment(user, appt, db):
         raise HTTPException(403, "Access denied: wrong clinic")
     if appt.deleted_at is not None or appt.status == AppointmentStatus.CANCELLED.value:
         raise HTTPException(409, "Cannot settle a cancelled appointment")
@@ -196,7 +239,10 @@ def manual_mark_paid(payment_id: int, request: Request,
         raise HTTPException(409, "Only manual payments can be marked paid by staff")
     if p.status != PaymentStatus.PENDING.value:
         raise HTTPException(409, "Only pending payments can be marked paid")
-    mark_paid(db, payment_id)
+    mark_paid(db, payment_id, commit=False)
+    log_phi(db, user_id=user.id, patient_id=appt.patient_id, action="update",
+            resource="payment", resource_id=p.id, tenant_id=appt.tenant_id,
+            request=request)
     log_activity(db, user_id=user.id, action="payment.mark_paid",
                  entity="payment", entity_id=p.id, request=request)
     return p

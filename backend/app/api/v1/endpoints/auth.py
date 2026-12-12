@@ -16,6 +16,7 @@ from app.core.security import (
     create_refresh_token,
     decode_token,
     hash_password,
+    hash_opaque_token,
     new_jti,
     new_random_token,
     now_utc,
@@ -53,6 +54,14 @@ LOCKOUT_THRESHOLD = 5
 LOCKOUT_MINUTES = 15
 
 
+def _record_failed_login(db: Session, user: User) -> None:
+    user.failed_login_attempts = (user.failed_login_attempts or 0) + 1
+    if user.failed_login_attempts >= LOCKOUT_THRESHOLD:
+        user.locked_until = now_utc() + timedelta(minutes=LOCKOUT_MINUTES)
+        user.failed_login_attempts = 0
+    db.commit()
+
+
 class LoginWith2FA(LoginRequest):
     totp_code: str | None = None
 
@@ -87,7 +96,7 @@ class StaffRegisterRequest(BaseModel):
     full_name: str = Field(..., min_length=2)
     phone: str | None = None
     password: str = Field(..., min_length=8)
-    role: str = Field(..., pattern="^(doctor|receptionist|nurse|pharmacist|admin)$")
+    role: str = Field(..., pattern="^(doctor|receptionist|nurse|pharmacist)$")
     clinic_role_id: int | None = None   # tenant custom role
 
 
@@ -138,7 +147,7 @@ def register_patient(request: Request, payload: PatientRegisterRequest,
 
     token = new_random_token()
     db.add(EmailVerificationToken(
-        user_id=user.id, token=token,
+        user_id=user.id, token=hash_opaque_token(token),
         expires_at=now_utc() + timedelta(days=2),
     ))
     db.commit()
@@ -203,7 +212,7 @@ def register_admin(request: Request, payload: AdminRegisterRequest,
 
     token = new_random_token()
     db.add(EmailVerificationToken(
-        user_id=user.id, token=token,
+        user_id=user.id, token=hash_opaque_token(token),
         expires_at=now_utc() + timedelta(days=2),
     ))
     db.commit()
@@ -224,8 +233,20 @@ def register_staff(request: Request, payload: StaffRegisterRequest,
                    current_admin: User = Depends(get_current_active_user)):
     """Admin registers a staff member for their clinic."""
     from app.core.permissions import Role
-    if current_admin.role not in (Role.ADMIN, Role.SUPERADMIN):
-        raise HTTPException(403, "Only admins can register staff")
+    if current_admin.role != Role.ADMIN or current_admin.tenant_id is None:
+        raise HTTPException(403, "Only a clinic administrator can register staff")
+
+    if payload.role not in {"doctor", "receptionist", "nurse", "pharmacist"}:
+        raise HTTPException(403, "This endpoint cannot create privileged system roles")
+
+    if payload.clinic_role_id is not None:
+        clinic_role = db.query(ClinicRole).filter(
+            ClinicRole.id == payload.clinic_role_id,
+            ClinicRole.tenant_id == current_admin.tenant_id,
+            ClinicRole.is_active.is_(True),
+        ).first()
+        if not clinic_role:
+            raise HTTPException(400, "Clinic role must be active and belong to your clinic")
 
     if db.query(User).filter(User.email == payload.email).first():
         raise HTTPException(status.HTTP_409_CONFLICT, "Email already registered")
@@ -247,7 +268,7 @@ def register_staff(request: Request, payload: StaffRegisterRequest,
 
     token = new_random_token()
     db.add(EmailVerificationToken(
-        user_id=user.id, token=token,
+        user_id=user.id, token=hash_opaque_token(token),
         expires_at=now_utc() + timedelta(days=7),
     ))
     db.commit()
@@ -278,7 +299,7 @@ def register(request: Request, payload: RegisterRequest, background: BackgroundT
 
     token = new_random_token()
     db.add(EmailVerificationToken(
-        user_id=user.id, token=token,
+        user_id=user.id, token=hash_opaque_token(token),
         expires_at=now_utc() + timedelta(days=2),
     ))
     db.commit(); db.refresh(user)
@@ -294,7 +315,7 @@ def register(request: Request, payload: RegisterRequest, background: BackgroundT
 @router.post("/login", response_model=Token)
 @limiter.limit(settings.RATE_LIMIT_LOGIN)
 def login(request: Request, payload: LoginWith2FA, db: Session = Depends(get_db)):
-    user = db.query(User).filter(User.email == payload.email).first()
+    user = db.query(User).filter(User.email == payload.email).with_for_update().first()
     invalid = HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid credentials")
 
     if not user or user.deleted_at is not None:
@@ -304,11 +325,7 @@ def login(request: Request, payload: LoginWith2FA, db: Session = Depends(get_db)
     if user.locked_until and user.locked_until > now_utc():
         raise HTTPException(status.HTTP_423_LOCKED, "Account temporarily locked")
     if not verify_password(payload.password, user.hashed_password):
-        user.failed_login_attempts = (user.failed_login_attempts or 0) + 1
-        if user.failed_login_attempts >= LOCKOUT_THRESHOLD:
-            user.locked_until = now_utc() + timedelta(minutes=LOCKOUT_MINUTES)
-            user.failed_login_attempts = 0
-        db.commit()
+        _record_failed_login(db, user)
         raise invalid
     if not user.is_active:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Inactive user")
@@ -322,8 +339,10 @@ def login(request: Request, payload: LoginWith2FA, db: Session = Depends(get_db)
     try:
         if user.two_factor_enabled or totp_service.is_enabled(db, user):
             if not payload.totp_code:
+                _record_failed_login(db, user)
                 raise HTTPException(401, "TOTP code required")
             if not totp_service.verify_code(db, user, payload.totp_code):
+                _record_failed_login(db, user)
                 raise HTTPException(401, "Invalid TOTP code")
     except RuntimeError as exc:
         raise HTTPException(
@@ -355,11 +374,18 @@ def refresh(request: Request, payload: RefreshRequest, db: Session = Depends(get
         jti = data.get("jti")
     except Exception:
         raise invalid
-    rt = db.query(RefreshToken).filter(RefreshToken.jti == jti).first()
+    rt = db.query(RefreshToken).filter(
+        RefreshToken.jti == jti
+    ).with_for_update().first()
     if not rt or rt.revoked or _aware(rt.expires_at) < now_utc():
         raise invalid
+    if str(data.get("sub")) != str(rt.user_id):
+        raise invalid
     user = db.get(User, rt.user_id)
-    if not user or not user.is_active:
+    if (
+        not user or not user.is_active or user.deleted_at is not None
+        or user.is_blocked
+    ):
         raise invalid
     if user.role != Role.SUPERADMIN and user.tenant_id is not None:
         tenant = db.get(Tenant, user.tenant_id)
@@ -390,15 +416,35 @@ def refresh(request: Request, payload: RefreshRequest, db: Session = Depends(get
 
 
 @router.post("/logout", status_code=204)
-def logout(payload: RefreshRequest, db: Session = Depends(get_db)):
+@limiter.limit("60/hour")
+def logout(request: Request, payload: RefreshRequest, db: Session = Depends(get_db)):
     try:
         data = decode_token(payload.refresh_token)
+        if data.get("type") != "refresh":
+            return
         jti = data.get("jti")
+        user_id = int(data.get("sub"))
     except Exception:
         return
-    rt = db.query(RefreshToken).filter(RefreshToken.jti == jti).first()
-    if rt:
-        rt.revoked = True; db.commit()
+    user = db.query(User).filter(User.id == user_id).with_for_update().first()
+    rt = db.query(RefreshToken).filter(
+        RefreshToken.jti == jti, RefreshToken.user_id == user_id
+    ).with_for_update().first()
+    if (
+        not user or not rt or rt.revoked
+        or _aware(rt.expires_at) < now_utc()
+        or data.get("tv", 0) != getattr(user, "token_version", 0)
+    ):
+        return
+    # Invalidate the access token too, not only the refresh token.
+    user.token_version = (user.token_version or 0) + 1
+    db.query(RefreshToken).filter(
+        RefreshToken.user_id == user.id,
+        RefreshToken.revoked.is_(False),
+    ).update({"revoked": True}, synchronize_session=False)
+    db.commit()
+    log_activity(db, user_id=user.id, action="user.logout",
+                 entity="user", entity_id=user.id, request=request)
 
 
 class PasswordChangeRequest(BaseModel):
@@ -407,6 +453,7 @@ class PasswordChangeRequest(BaseModel):
 
 
 @router.post("/password/change", status_code=200)
+@limiter.limit("5/hour")
 def password_change(
     payload: PasswordChangeRequest,
     request: Request,
@@ -425,6 +472,12 @@ def password_change(
     locked_user.failed_login_attempts = 0
     locked_user.locked_until = None
     locked_user.token_version = (locked_user.token_version or 0) + 1
+    # A password change also invalidates every outstanding emailed reset link.
+    # Otherwise a link issued before the change could still take over the account.
+    db.query(PasswordResetToken).filter(
+        PasswordResetToken.user_id == locked_user.id,
+        PasswordResetToken.used.is_(False),
+    ).update({"used": True}, synchronize_session=False)
     db.query(RefreshToken).filter(
         RefreshToken.user_id == locked_user.id,
         RefreshToken.revoked.is_(False),
@@ -442,10 +495,10 @@ def password_change(
 def password_forgot(request: Request, payload: PasswordResetRequest,
                     background: BackgroundTasks, db: Session = Depends(get_db)):
     user = db.query(User).filter(User.email == payload.email).first()
-    if user:
+    if user and user.deleted_at is None and user.is_active and not user.is_blocked:
         token = new_random_token()
         db.add(PasswordResetToken(
-            user_id=user.id, token=token, expires_at=now_utc() + timedelta(hours=1),
+            user_id=user.id, token=hash_opaque_token(token), expires_at=now_utc() + timedelta(hours=1),
         ))
         db.commit()
         url = f"{settings.PUBLIC_FRONTEND_URL}/reset-password?token={quote(token)}"
@@ -454,24 +507,26 @@ def password_forgot(request: Request, payload: PasswordResetRequest,
 
 
 @router.post("/password/reset", status_code=200)
+@limiter.limit("10/hour")
 def password_reset(payload: PasswordResetConfirm, request: Request, db: Session = Depends(get_db)):
     # Read the owner id first, then always lock the user before locking any
     # reset-token row. This consistent lock order serializes resets without
     # deadlocking when two different outstanding links are used concurrently.
+    token_candidates = [hash_opaque_token(payload.token), payload.token]  # second value supports links issued before token hashing
     token_owner = db.query(PasswordResetToken.user_id).filter(
-        PasswordResetToken.token == payload.token
+        PasswordResetToken.token.in_(token_candidates)
     ).scalar()
     if token_owner is None:
         raise HTTPException(400, "Invalid or expired token")
 
     user = db.query(User).filter(User.id == token_owner).with_for_update().first()
-    if not user:
+    if not user or user.deleted_at is not None or not user.is_active or user.is_blocked:
         raise HTTPException(400, "Invalid token")
 
     # Re-read and lock after acquiring the per-user lock: another reset may
     # have consumed this link while this request was waiting.
     tok = db.query(PasswordResetToken).filter(
-        PasswordResetToken.token == payload.token,
+        PasswordResetToken.token.in_(token_candidates),
         PasswordResetToken.user_id == user.id,
     ).with_for_update().first()
     if not tok or tok.used or _aware(tok.expires_at) < now_utc():
@@ -498,12 +553,16 @@ def password_reset(payload: PasswordResetConfirm, request: Request, db: Session 
 
 
 @router.post("/email/verify", status_code=200)
-def email_verify(payload: EmailVerifyConfirm, db: Session = Depends(get_db)):
-    tok = db.query(EmailVerificationToken).filter(EmailVerificationToken.token == payload.token).first()
+@limiter.limit("10/hour")
+def email_verify(request: Request, payload: EmailVerifyConfirm, db: Session = Depends(get_db)):
+    token_candidates = [hash_opaque_token(payload.token), payload.token]  # accept pre-migration links until they expire
+    tok = db.query(EmailVerificationToken).filter(
+        EmailVerificationToken.token.in_(token_candidates)
+    ).with_for_update().first()
     if not tok or tok.used or _aware(tok.expires_at) < now_utc():
         raise HTTPException(400, "Invalid or expired token")
     user = db.get(User, tok.user_id)
-    if not user:
+    if not user or user.deleted_at is not None:
         raise HTTPException(400, "Invalid token")
     user.email_verified = True
     tok.used = True; db.commit()

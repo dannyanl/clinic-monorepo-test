@@ -14,6 +14,9 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response = await call_next(request)
 
         response.headers["X-Content-Type-Options"] = "nosniff"
+        # API responses may contain PHI; prevent browsers and shared proxies from caching them.
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Pragma"] = "no-cache"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         response.headers["Permissions-Policy"] = (
@@ -21,7 +24,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         )
         response.headers["X-XSS-Protection"] = "1; mode=block"
 
-        if settings.ENVIRONMENT in ("production", "staging"):
+        if (settings.ENVIRONMENT or "").strip().lower() in ("production", "staging", "prod"):
             # Only force HTTPS/HSTS outside local dev, where TLS may not be terminated locally.
             response.headers["Strict-Transport-Security"] = (
                 "max-age=63072000; includeSubDomains; preload"

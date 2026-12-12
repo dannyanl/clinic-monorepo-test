@@ -4,7 +4,7 @@ from uuid import uuid4
 import pyotp
 
 from app.core.security import (
-    create_access_token, create_refresh_token, hash_password, new_jti,
+    create_access_token, create_refresh_token, hash_opaque_token, hash_password, new_jti,
     now_utc, verify_password,
 )
 from app.database.database import SessionLocal
@@ -293,3 +293,355 @@ def test_authenticated_password_change_invalidates_existing_sessions(client):
         "password": new_password,
     })
     assert new_login.status_code == 200, new_login.text
+
+
+
+def test_staff_registration_cannot_grant_admin_role(client, admin_token):
+    response = client.post(
+        "/api/v1/auth/register/staff",
+        headers={"Authorization": f"Bearer {admin_token}"},
+        json={
+            "email": f"forbidden-admin-{uuid4().hex}@clinic.app",
+            "full_name": "Forbidden Admin",
+            "password": "Strong123!",
+            "role": "admin",
+        },
+    )
+
+    # The request schema rejects privileged roles before a user can be created.
+    assert response.status_code == 422, response.text
+
+
+def test_failed_login_attempt_counter_is_persisted(client):
+    email = f"failed-login-{uuid4().hex}@clinic.app"
+    db = SessionLocal()
+    try:
+        user = User(
+            email=email,
+            full_name="Failed Login Counter",
+            hashed_password=hash_password("CorrectPassword123!"),
+            role="patient",
+            is_active=True,
+            failed_login_attempts=0,
+        )
+        db.add(user)
+        db.commit()
+        user_id = user.id
+    finally:
+        db.close()
+
+    response = client.post("/api/v1/auth/login", json={
+        "email": email,
+        "password": "WrongPassword123!",
+    })
+    assert response.status_code == 401
+
+    db = SessionLocal()
+    try:
+        persisted = db.get(User, user_id)
+        assert persisted.failed_login_attempts == 1
+    finally:
+        db.query(User).filter(User.id == user_id).delete()
+        db.commit()
+        db.close()
+
+
+def test_refresh_token_is_single_use(client):
+    email = f"refresh-single-use-{uuid4().hex}@clinic.app"
+    password = "Strong123!"
+    registered = client.post("/api/v1/auth/register", json={
+        "email": email,
+        "password": password,
+        "full_name": "Refresh Single Use",
+    })
+    assert registered.status_code in (200, 201), registered.text
+
+    login = client.post("/api/v1/auth/login", json={
+        "email": email,
+        "password": password,
+    })
+    assert login.status_code == 200, login.text
+    original_refresh = login.json()["refresh_token"]
+
+    rotated = client.post("/api/v1/auth/refresh", json={
+        "refresh_token": original_refresh,
+    })
+    assert rotated.status_code == 200, rotated.text
+
+    replay = client.post("/api/v1/auth/refresh", json={
+        "refresh_token": original_refresh,
+    })
+    assert replay.status_code == 401
+
+
+
+def test_totp_code_cannot_be_reused_in_the_same_time_step():
+    email = f"totp-replay-{uuid4().hex}@clinic.app"
+    db = SessionLocal()
+    try:
+        user = User(
+            email=email,
+            full_name="TOTP Replay Guard",
+            hashed_password=hash_password("Strong123!"),
+            role="admin",
+            is_active=True,
+        )
+        db.add(user)
+        db.flush()
+        secret = pyotp.random_base32()
+        db.add(TwoFactorSecret(
+            user_id=user.id,
+            secret=secret,
+            enabled=True,
+            backup_codes="[]",
+        ))
+        db.commit()
+
+        code = pyotp.TOTP(secret).now()
+        from app.services import totp_service
+
+        assert totp_service.verify_code(db, user, code) is True
+        assert totp_service.verify_code(db, user, code) is False
+    finally:
+        existing = db.query(User).filter(User.email == email).first()
+        if existing:
+            db.delete(existing)
+            db.commit()
+        db.close()
+
+
+def test_access_token_tenant_claim_must_match_current_user_tenant(client):
+    db = SessionLocal()
+    email = f"tenant-claim-{uuid4().hex}@clinic.app"
+    try:
+        from app.models import Tenant
+        tenant = Tenant(
+            slug=f"tenant-claim-{uuid4().hex[:12]}",
+            name="Tenant Claim Test",
+            status="active",
+        )
+        db.add(tenant)
+        db.flush()
+        user = User(
+            email=email,
+            full_name="Tenant Claim User",
+            hashed_password=hash_password("Strong123!"),
+            role="admin",
+            tenant_id=tenant.id,
+            is_active=True,
+        )
+        db.add(user)
+        db.commit()
+        token = create_access_token(user.id, user.role, tenant.id + 1000, 0)
+    finally:
+        db.close()
+
+    response = client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert response.status_code == 401
+
+
+
+def test_logout_invalidates_access_and_refresh_tokens(client):
+    email = f"logout-revoke-{uuid4().hex}@clinic.app"
+    password = "LogoutStrong123!"
+    registered = client.post("/api/v1/auth/register", json={
+        "email": email, "password": password, "full_name": "Logout Revocation",
+    })
+    assert registered.status_code in (200, 201), registered.text
+
+    login = client.post("/api/v1/auth/login", json={
+        "email": email, "password": password,
+    })
+    assert login.status_code == 200, login.text
+    access = login.json()["access_token"]
+    refresh = login.json()["refresh_token"]
+
+    logout = client.post("/api/v1/auth/logout", json={"refresh_token": refresh})
+    assert logout.status_code == 204
+
+    old_access = client.get(
+        "/api/v1/auth/me", headers={"Authorization": f"Bearer {access}"}
+    )
+    assert old_access.status_code == 401
+    old_refresh = client.post(
+        "/api/v1/auth/refresh", json={"refresh_token": refresh}
+    )
+    assert old_refresh.status_code == 401
+
+
+def test_enabling_two_factor_invalidates_existing_sessions(client):
+    from urllib.parse import parse_qs, urlparse
+
+    email = f"2fa-session-revoke-{uuid4().hex}@clinic.app"
+    password = "Secure2FA123!"
+    db = SessionLocal()
+    try:
+        user = User(
+            email=email,
+            full_name="MFA Session Revocation",
+            hashed_password=hash_password(password),
+            role="admin",
+            is_active=True,
+        )
+        db.add(user)
+        db.commit()
+    finally:
+        db.close()
+
+    login = client.post("/api/v1/auth/login", json={
+        "email": email, "password": password,
+    })
+    assert login.status_code == 200, login.text
+    access = login.json()["access_token"]
+    refresh = login.json()["refresh_token"]
+    headers = {"Authorization": f"Bearer {access}"}
+
+    setup = client.post("/api/v1/auth/2fa/setup", headers=headers, json={})
+    assert setup.status_code == 200, setup.text
+    secret = parse_qs(urlparse(setup.json()["otpauth_url"]).query)["secret"][0]
+    code = pyotp.TOTP(secret).now()
+
+    confirmed = client.post(
+        "/api/v1/auth/2fa/confirm",
+        headers=headers,
+        json={"code": code},
+    )
+    assert confirmed.status_code == 200, confirmed.text
+
+    stale_access = client.get("/api/v1/auth/me", headers=headers)
+    assert stale_access.status_code == 401
+    stale_refresh = client.post(
+        "/api/v1/auth/refresh", json={"refresh_token": refresh}
+    )
+    assert stale_refresh.status_code == 401
+
+
+def test_user_role_change_invalidates_existing_sessions(client, admin_token):
+    email = f"role-session-revoke-{uuid4().hex}@clinic.app"
+    created = client.post("/api/v1/staff", headers={
+        "Authorization": f"Bearer {admin_token}",
+    }, json={
+        "email": email,
+        "full_name": "Role Session Revocation",
+        "password": "SecureRole123!",
+        "role": "nurse",
+    })
+    assert created.status_code == 201, created.text
+    user_id = created.json()["id"]
+
+    login = client.post("/api/v1/auth/login", json={
+        "email": email, "password": "SecureRole123!",
+    })
+    assert login.status_code == 200, login.text
+    access = login.json()["access_token"]
+    refresh = login.json()["refresh_token"]
+
+    changed = client.patch(
+        f"/api/v1/users/{user_id}",
+        headers={"Authorization": f"Bearer {admin_token}"},
+        json={"role": "receptionist"},
+    )
+    assert changed.status_code == 200, changed.text
+
+    old_access = client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {access}"},
+    )
+    assert old_access.status_code == 401
+    old_refresh = client.post(
+        "/api/v1/auth/refresh", json={"refresh_token": refresh}
+    )
+    assert old_refresh.status_code == 401
+
+
+
+def test_password_reset_tokens_are_stored_as_sha256_digests(client):
+    email = f"reset-digest-{uuid4().hex}@clinic.app"
+    db = SessionLocal()
+    try:
+        user = User(
+            email=email,
+            full_name="Reset Digest",
+            hashed_password=hash_password("SecureReset123!"),
+            role="patient",
+            is_active=True,
+        )
+        db.add(user)
+        db.commit()
+        user_id = user.id
+    finally:
+        db.close()
+
+    response = client.post("/api/v1/auth/password/forgot", json={"email": email})
+    assert response.status_code == 202, response.text
+
+    db = SessionLocal()
+    try:
+        token = db.query(PasswordResetToken).filter(
+            PasswordResetToken.user_id == user_id
+        ).order_by(PasswordResetToken.id.desc()).first()
+        assert token is not None
+        assert len(token.token) == 64
+        assert all(char in "0123456789abcdef" for char in token.token)
+    finally:
+        db.close()
+
+
+
+def test_password_change_invalidates_outstanding_reset_links(client):
+    email = f"password-change-reset-link-{uuid4().hex}@clinic.app"
+    old_password = "BeforeChange123!"
+    reset_token = f"outstanding-reset-{uuid4().hex}"
+    db = SessionLocal()
+    try:
+        user = User(
+            email=email,
+            full_name="Password Change Reset Link",
+            hashed_password=hash_password(old_password),
+            role="patient",
+            is_active=True,
+        )
+        db.add(user)
+        db.flush()
+        db.add(PasswordResetToken(
+            user_id=user.id,
+            token=hash_opaque_token(reset_token),
+            expires_at=now_utc() + timedelta(hours=1),
+            used=False,
+        ))
+        db.commit()
+    finally:
+        db.close()
+
+    login = client.post("/api/v1/auth/login", json={
+        "email": email, "password": old_password,
+    })
+    assert login.status_code == 200, login.text
+
+    changed = client.post(
+        "/api/v1/auth/password/change",
+        headers={"Authorization": f"Bearer {login.json()['access_token']}"},
+        json={
+            "current_password": old_password,
+            "new_password": "AfterChange456!",
+        },
+    )
+    assert changed.status_code == 200, changed.text
+
+    db = SessionLocal()
+    try:
+        stored = db.query(PasswordResetToken).filter(
+            PasswordResetToken.token == hash_opaque_token(reset_token)
+        ).one()
+        assert stored.used is True
+    finally:
+        db.close()
+
+    replay = client.post("/api/v1/auth/password/reset", json={
+        "token": reset_token,
+        "new_password": "AttackerPassword789!",
+    })
+    assert replay.status_code == 400
