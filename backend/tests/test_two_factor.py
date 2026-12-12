@@ -149,7 +149,11 @@ def test_rotation_keeps_mfa_enforced_until_new_authenticator_is_confirmed(client
         db.refresh(row)
         assert row.pending_secret is None
         assert row.secret != old_ciphertext
-        assert totp_service.verify_code(db, user, pyotp.TOTP(pending_secret).now()) is True
+        pending_totp = pyotp.TOTP(pending_secret)
+        next_step = int(time.time() // pending_totp.interval) + 1
+        assert totp_service.verify_code(
+            db, user, pending_totp.at(next_step * pending_totp.interval)
+        ) is True
     finally:
         db.close()
 
