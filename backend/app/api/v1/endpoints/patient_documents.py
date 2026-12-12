@@ -71,6 +71,7 @@ def _patient_for_request(
             Patient.user_id == user.id,
             Patient.tenant_id == user.tenant_id,
             Patient.deleted_at.is_(None),
+            Patient.user.has(User.deleted_at.is_(None) & (User.tenant_id == Patient.tenant_id)),
         ).first()
         if not patient:
             raise HTTPException(403, "Access denied")
@@ -83,6 +84,7 @@ def _patient_for_request(
         Patient.id == patient_id,
         Patient.tenant_id.in_(tenant_scope_ids(user, db)),
         Patient.deleted_at.is_(None),
+        Patient.user.has(User.deleted_at.is_(None) & (User.tenant_id == Patient.tenant_id)),
     ).first()
     if not patient:
         raise HTTPException(404, "Patient not found")
