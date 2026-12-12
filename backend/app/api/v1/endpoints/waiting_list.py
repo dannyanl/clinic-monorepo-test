@@ -48,6 +48,7 @@ def list_all(request: Request, user: User = Depends(get_current_active_user),
             WaitingListEntry.tenant_id.in_(ids),
             Patient.tenant_id == WaitingListEntry.tenant_id,
             Patient.deleted_at.is_(None),
+            Patient.user.has(User.deleted_at.is_(None) & (User.tenant_id == Patient.tenant_id)),
         ).all()
     )
     log_phi_batch(
