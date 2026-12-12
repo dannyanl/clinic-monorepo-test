@@ -284,8 +284,8 @@ def test_consent_signature_rolls_back_when_phi_audit_write_fails(client, admin_t
 
     db = SessionLocal()
     try:
-        patient_row = db.query(Patient).filter(
-            Patient.user_id == patient.json()["id"]
+        patient_row = db.query(Patient).join(User).filter(
+            User.email == f"consent-audit-{suffix}@test.com"
         ).one()
         assert db.query(ConsentSignature).filter(
             ConsentSignature.patient_id == patient_row.id,
