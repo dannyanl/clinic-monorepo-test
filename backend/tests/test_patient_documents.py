@@ -421,7 +421,7 @@ def test_patient_document_upload_storage_failure_leaves_no_database_row_or_file(
         response = client.post(
             "/api/v1/patient-documents",
             data={"patient_id": str(seeded.patient_id), "title": "Storage failure"},
-            files={"file": ("valid.pdf", b"%PDF-1.7\\npayload", "application/pdf")},
+            files={"file": ("valid.pdf", _valid_pdf_bytes(), "application/pdf")},
         )
         assert response.status_code == 503, response.text
         db.expire_all()
@@ -458,14 +458,15 @@ def test_patient_document_upload_does_not_trust_filename_extension(
         response = client.post(
             "/api/v1/patient-documents",
             data={"patient_id": str(seeded.patient_id), "title": "Extension mismatch"},
-            files={"file": ("report.exe", b"%PDF-1.7\\nvalid payload", "application/pdf")},
+            files={"file": ("report.exe", _valid_pdf_bytes(), "application/pdf")},
         )
-        assert response.status_code == 201, response.text
-        saved = db.get(PatientDocument, response.json()["id"])
-        assert saved is not None
-        assert saved.mime_type == "application/pdf"
-        assert saved.file_name == "report.exe"
-        assert Path(saved.file_path).is_file()
+        assert response.status_code == 415, response.text
+        db.expire_all()
+        assert db.query(PatientDocument).count() == 1
+        patient_docs_dir = tmp_path / "patient_docs"
+        assert not patient_docs_dir.exists() or not [
+            item for item in patient_docs_dir.rglob("*") if item.is_file()
+        ]
     finally:
         client.app.dependency_overrides.pop(get_current_active_user, None)
         db.close()
@@ -502,7 +503,7 @@ def test_patient_document_database_failure_rolls_back_and_removes_stored_file(
             client.post(
                 "/api/v1/patient-documents",
                 data={"patient_id": str(seeded.patient_id), "title": "Audit failure"},
-                files={"file": ("valid.pdf", b"%PDF-1.7\\npayload", "application/pdf")},
+                files={"file": ("valid.pdf", _valid_pdf_bytes(), "application/pdf")},
             )
         db.expire_all()
         assert db.query(PatientDocument).count() == initial_count
