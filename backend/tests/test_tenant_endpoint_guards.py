@@ -81,7 +81,7 @@ def test_appointment_patient_lookup_denies_staff_without_tenant():
         db.close()
 
 
-def test_ehr_and_appointments_allow_admin_in_same_active_network():
+def test_ehr_and_appointments_require_explicit_membership_across_networks():
     db = SessionLocal()
     try:
         network = TenantNetwork(name=f"Endpoint network {_suffix()}")
@@ -93,6 +93,13 @@ def test_ehr_and_appointments_allow_admin_in_same_active_network():
         admin = _user(db, own.id, "admin")
         db.commit()
 
+        with pytest.raises(HTTPException):
+            _assert_patient_access(patient.id, admin, db)
+        with pytest.raises(HTTPException):
+            _patient_for_user(admin, db, patient.id)
+        from app.models import TenantMembership
+        db.add(TenantMembership(tenant_id=peer.id, user_id=admin.id, role='admin', status='active'))
+        db.commit()
         assert _assert_patient_access(patient.id, admin, db).id == patient.id
         assert _patient_for_user(admin, db, patient.id).id == patient.id
     finally:

@@ -44,7 +44,7 @@ def _user(db, tenant_id, role):
     return user
 
 
-def test_admin_scope_contains_only_active_network_tenant_ids():
+def test_admin_scope_requires_explicit_membership_not_network_link():
     db = SessionLocal()
     try:
         network = TenantNetwork(name=f"Network {_suffix()}")
@@ -57,6 +57,11 @@ def test_admin_scope_contains_only_active_network_tenant_ids():
         admin = _user(db, own.id, "admin")
         db.commit()
 
+        scope = tenant_scope_ids(admin, db)
+        assert scope == {own.id}
+        from app.models import TenantMembership
+        db.add(TenantMembership(tenant_id=peer.id, user_id=admin.id, role='admin', status='active'))
+        db.commit()
         scope = tenant_scope_ids(admin, db)
         assert scope == {own.id, peer.id}
         assert all(isinstance(item, int) for item in scope)
@@ -85,7 +90,7 @@ def test_non_admin_cannot_cross_clinic_network_boundary():
         db.close()
 
 
-def test_admin_can_access_peer_clinic_but_not_other_network():
+def test_admin_requires_membership_to_access_peer_clinic():
     db = SessionLocal()
     try:
         network = TenantNetwork(name=f"Network {_suffix()}")
@@ -98,6 +103,10 @@ def test_admin_can_access_peer_clinic_but_not_other_network():
         admin = _user(db, own.id, "admin")
         db.commit()
 
+        assert check_network_access(admin, peer.id, db) is False
+        from app.models import TenantMembership
+        db.add(TenantMembership(tenant_id=peer.id, user_id=admin.id, role='admin', status='active'))
+        db.commit()
         assert check_network_access(admin, peer.id, db) is True
         assert check_network_access(admin, outside.id, db) is False
     finally:
