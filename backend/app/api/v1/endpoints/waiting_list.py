@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 from app.api.v1.dependencies.auth import get_current_active_user, require_permission
 from app.core.permissions import Role
 from app.core.phi_audit import log_phi, log_phi_batch
-from app.core.tenant_guard import tenant_scope_ids
+from app.core.tenant_guard import block_superadmin_phi, tenant_scope_ids
 from app.database.database import get_db
 from app.models import Appointment, Doctor, MedicalRecord, Patient, User, WaitingListEntry
 from app.schemas import WaitingListCreate, WaitingListOut
@@ -39,6 +39,7 @@ def join(payload: WaitingListCreate, request: Request, user: User = Depends(get_
                             Role.ADMIN, Role.RECEPTIONIST, Role.DOCTOR))])
 def list_all(request: Request, user: User = Depends(get_current_active_user),
              db: Session = Depends(get_db)):
+    block_superadmin_phi(user)
     ids = tenant_scope_ids(user, db)
     query = (
         db.query(WaitingListEntry)
@@ -85,6 +86,7 @@ def list_all(request: Request, user: User = Depends(get_current_active_user),
                             Role.ADMIN, Role.RECEPTIONIST, Role.DOCTOR, Role.PATIENT))])
 def remove(entry_id: int, request: Request, user: User = Depends(get_current_active_user),
            db: Session = Depends(get_db)):
+    block_superadmin_phi(user)
     entry = db.get(WaitingListEntry, entry_id)
     if not entry:
         raise HTTPException(404, "Not found")
