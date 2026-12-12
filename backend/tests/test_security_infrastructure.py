@@ -1,6 +1,5 @@
 import pytest
 
-from app.config import settings as settings_module
 from app.config.settings import settings
 from app.core.logging import redact_sensitive_fields
 from app.core.startup_checks import run_startup_checks
