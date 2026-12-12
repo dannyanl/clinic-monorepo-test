@@ -293,3 +293,82 @@ def test_authenticated_password_change_invalidates_existing_sessions(client):
         "password": new_password,
     })
     assert new_login.status_code == 200, new_login.text
+
+
+
+def test_staff_registration_cannot_grant_admin_role(client, admin_token):
+    response = client.post(
+        "/api/v1/auth/register/staff",
+        headers={"Authorization": f"Bearer {admin_token}"},
+        json={
+            "email": f"forbidden-admin-{uuid4().hex}@clinic.app",
+            "full_name": "Forbidden Admin",
+            "password": "Strong123!",
+            "role": "admin",
+        },
+    )
+
+    # The request schema rejects privileged roles before a user can be created.
+    assert response.status_code == 422, response.text
+
+
+def test_failed_login_attempt_counter_is_persisted(client):
+    email = f"failed-login-{uuid4().hex}@clinic.app"
+    db = SessionLocal()
+    try:
+        user = User(
+            email=email,
+            full_name="Failed Login Counter",
+            hashed_password=hash_password("CorrectPassword123!"),
+            role="patient",
+            is_active=True,
+            failed_login_attempts=0,
+        )
+        db.add(user)
+        db.commit()
+        user_id = user.id
+    finally:
+        db.close()
+
+    response = client.post("/api/v1/auth/login", json={
+        "email": email,
+        "password": "WrongPassword123!",
+    })
+    assert response.status_code == 401
+
+    db = SessionLocal()
+    try:
+        persisted = db.get(User, user_id)
+        assert persisted.failed_login_attempts == 1
+    finally:
+        db.query(User).filter(User.id == user_id).delete()
+        db.commit()
+        db.close()
+
+
+def test_refresh_token_is_single_use(client):
+    email = f"refresh-single-use-{uuid4().hex}@clinic.app"
+    password = "Strong123!"
+    registered = client.post("/api/v1/auth/register", json={
+        "email": email,
+        "password": password,
+        "full_name": "Refresh Single Use",
+    })
+    assert registered.status_code in (200, 201), registered.text
+
+    login = client.post("/api/v1/auth/login", json={
+        "email": email,
+        "password": password,
+    })
+    assert login.status_code == 200, login.text
+    original_refresh = login.json()["refresh_token"]
+
+    rotated = client.post("/api/v1/auth/refresh", json={
+        "refresh_token": original_refresh,
+    })
+    assert rotated.status_code == 200, rotated.text
+
+    replay = client.post("/api/v1/auth/refresh", json={
+        "refresh_token": original_refresh,
+    })
+    assert replay.status_code == 401
