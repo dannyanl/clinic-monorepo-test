@@ -150,7 +150,7 @@ def setup(
     return row, uri, backup_codes
 
 
-def confirm(db: Session, user: User, code: str) -> bool:
+def confirm(db: Session, user: User, code: str, *, commit: bool = True) -> bool:
     row = db.query(TwoFactorSecret).filter(
         TwoFactorSecret.user_id == user.id
     ).with_for_update().first()
@@ -175,7 +175,10 @@ def confirm(db: Session, user: User, code: str) -> bool:
     row.confirmed_at = now_utc()
     row.last_used_step = accepted_step
     user.two_factor_enabled = True
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
     return True
 
 
@@ -207,7 +210,10 @@ def verify_code(db: Session, user: User, code: str) -> bool:
     return False
 
 
-def disable(db: Session, user: User) -> None:
+def disable(db: Session, user: User, *, commit: bool = True) -> None:
     db.query(TwoFactorSecret).filter(TwoFactorSecret.user_id == user.id).delete()
     user.two_factor_enabled = False
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
