@@ -12,7 +12,7 @@ from app.api.v1.dependencies.auth import (
     require_permission,
 )
 from app.core.phi_audit import log_phi
-from app.core.tenant_guard import tenant_scope_ids
+from app.core.tenant_guard import block_superadmin_phi, tenant_scope_ids
 from app.database.database import get_db
 from app.models import (
     DataExportRequest,
