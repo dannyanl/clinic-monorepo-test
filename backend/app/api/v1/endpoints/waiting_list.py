@@ -6,7 +6,7 @@ from app.core.permissions import Role
 from app.core.phi_audit import log_phi, log_phi_batch
 from app.core.tenant_guard import tenant_scope_ids
 from app.database.database import get_db
-from app.models import Patient, User, WaitingListEntry
+from app.models import Appointment, Doctor, MedicalRecord, Patient, User, WaitingListEntry
 from app.schemas import WaitingListCreate, WaitingListOut
 
 router = APIRouter()
@@ -40,7 +40,7 @@ def join(payload: WaitingListCreate, request: Request, user: User = Depends(get_
 def list_all(request: Request, user: User = Depends(get_current_active_user),
              db: Session = Depends(get_db)):
     ids = tenant_scope_ids(user, db)
-    rows = (
+    query = (
         db.query(WaitingListEntry)
         .join(Patient, WaitingListEntry.patient_id == Patient.id)
         .filter(
@@ -49,8 +49,26 @@ def list_all(request: Request, user: User = Depends(get_current_active_user),
             Patient.tenant_id == WaitingListEntry.tenant_id,
             Patient.deleted_at.is_(None),
             Patient.user.has(User.deleted_at.is_(None) & (User.tenant_id == Patient.tenant_id)),
-        ).all()
+        )
     )
+    if user.role == Role.DOCTOR:
+        doctor = db.query(Doctor).filter(
+            Doctor.user_id == user.id, Doctor.tenant_id == user.tenant_id
+        ).first()
+        if not doctor:
+            raise HTTPException(403, "Doctor profile required")
+        record_patients = db.query(MedicalRecord.patient_id).filter(
+            MedicalRecord.doctor_id == doctor.id
+        )
+        appointment_patients = db.query(Appointment.patient_id).filter(
+            Appointment.doctor_id == doctor.id,
+            Appointment.tenant_id == doctor.tenant_id,
+            Appointment.deleted_at.is_(None),
+        )
+        query = query.filter(
+            WaitingListEntry.patient_id.in_(record_patients.union(appointment_patients))
+        )
+    rows = query.all()
     log_phi_batch(
         db, user_id=user.id, action="read", resource="waiting_list_entry",
         request=request,
@@ -79,6 +97,22 @@ def remove(entry_id: int, request: Request, user: User = Depends(get_current_act
             raise HTTPException(403, "Forbidden")
     elif entry.tenant_id not in tenant_scope_ids(user, db):
         raise HTTPException(403, "Access denied: wrong clinic")
+    elif user.role == Role.DOCTOR:
+        doctor = db.query(Doctor).filter(
+            Doctor.user_id == user.id, Doctor.tenant_id == user.tenant_id
+        ).first()
+        if not doctor:
+            raise HTTPException(404, "Not found")
+        assigned = db.query(MedicalRecord.id).filter(
+            MedicalRecord.patient_id == entry.patient_id,
+            MedicalRecord.doctor_id == doctor.id,
+        ).first() or db.query(Appointment.id).filter(
+            Appointment.patient_id == entry.patient_id,
+            Appointment.doctor_id == doctor.id,
+            Appointment.deleted_at.is_(None),
+        ).first()
+        if not assigned:
+            raise HTTPException(404, "Not found")
     patient = db.query(Patient).filter(
         Patient.id == entry.patient_id, Patient.tenant_id == entry.tenant_id,
     ).first()
