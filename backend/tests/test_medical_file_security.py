@@ -7,7 +7,7 @@ from starlette.datastructures import Headers
 from app.api.v1.endpoints.files import _safe_attachment_name, _valid_file_signature
 from app.config.settings import settings
 from app.services import storage_service
-from app.services.storage_service import open_for_download, save_upload
+from app.services.storage_service import open_for_download, save_upload\nfrom app.services.medical_file_validation import validate_medical_upload\n\ndef _valid_pdf_bytes():\n    from pypdf import PdfWriter\n    writer = PdfWriter()\n    writer.add_blank_page(width=72, height=72)\n    output = io.BytesIO()\n    writer.write(output)\n    return output.getvalue()\n
 
 
 @pytest.mark.parametrize(
@@ -271,3 +271,46 @@ def test_attachment_upload_database_failure_rolls_back_and_removes_stored_file(
 
     assert db.rollback_called
     assert not [item for item in tmp_path.rglob("*") if item.is_file()]
+
+
+def test_strict_validator_accepts_real_pdf_and_rejects_extension_mismatch():
+    valid = _valid_pdf_bytes()
+    assert validate_medical_upload("scan.pdf", "application/pdf", valid)
+    assert not validate_medical_upload("scan.exe", "application/pdf", valid)
+    assert not validate_medical_upload("scan.pdf", "image/png", valid)
+
+
+def test_strict_validator_rejects_pdf_polyglot_trailing_payload():
+    valid = _valid_pdf_bytes()
+    assert not validate_medical_upload("scan.pdf", "application/pdf", valid + b"\\nPK\\x03\\x04malicious zip payload")
+
+
+def test_strict_validator_rejects_header_only_pdf():
+    assert not validate_medical_upload("scan.pdf", "application/pdf", b"%PDF-1.7\\n")
+
+
+@pytest.mark.parametrize("mime, filename", [
+    ("image/jpeg", "photo.jpg"),
+    ("image/png", "photo.png"),
+    ("image/webp", "photo.webp"),
+])
+def test_strict_validator_accepts_real_images(mime, filename):
+    from PIL import Image
+    image = Image.new("RGB", (2, 2), "white")
+    output = io.BytesIO()
+    image.save(output, format={"image/jpeg": "JPEG", "image/png": "PNG", "image/webp": "WEBP"}[mime])
+    assert validate_medical_upload(filename, mime, output.getvalue())
+
+
+def test_strict_validator_rejects_image_polyglot_trailing_payload():
+    from PIL import Image
+    image = Image.new("RGB", (2, 2), "white")
+    output = io.BytesIO()
+    image.save(output, format="PNG")
+    assert not validate_medical_upload("photo.png", "image/png", output.getvalue() + b"%PDF-1.7")
+
+
+def test_strict_validator_rejects_legacy_doc_until_supported_parser_exists():
+    assert not validate_medical_upload(
+        "legacy.doc", "application/msword", b"\\xd0\\xcf\\x11\\xe0\\xa1\\xb1\\x1a\\xe1" + b"x" * 64
+    )
