@@ -23,6 +23,8 @@ def _to_out(p: Patient) -> PatientOut:
 
 def _guard_patient(p: Patient, user: User, db: Session) -> None:
     """Raise 403 if patient doesn't belong to user's clinic chain or to the patient themselves."""
+    if p.deleted_at is not None:
+        raise HTTPException(404, "Patient not found")
     if user.role == Role.SUPERADMIN:
         block_superadmin_phi(user)
     if user.role == Role.PATIENT:
