@@ -154,7 +154,7 @@ def confirm(db: Session, user: User, code: str, *, commit: bool = True) -> bool:
     row = db.query(TwoFactorSecret).filter(
         TwoFactorSecret.user_id == user.id
     ).with_for_update().first()
-    if not row:
+    if not row or (row.enabled and not row.pending_secret):
         return False
 
     field = "pending_secret" if row.pending_secret else "secret"
