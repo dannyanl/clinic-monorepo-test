@@ -13,7 +13,7 @@ _INSECURE_SECRETS = {
     "clinix-dev-signed-link-secret-different-from-secret-key-value",
 }
 _INSECURE_PASSWORDS = {"Admin1234!", "SuperAdmin1234!", "admin1234", "password", "123456", ""}
-_VALID_ENVIRONMENTS = {"development", "staging", "production", "test"}
+_VALID_ENVIRONMENTS = {"development", "staging", "production", "prod", "test"}
 
 
 def _is_weak_secret(value: str) -> bool:
@@ -27,7 +27,7 @@ def _is_weak_secret(value: str) -> bool:
 
 
 def run_startup_checks() -> None:
-    env = settings.ENVIRONMENT
+    env = (settings.ENVIRONMENT or "").strip().lower()
 
     if env not in _VALID_ENVIRONMENTS:
         log.warning(
@@ -35,7 +35,7 @@ def run_startup_checks() -> None:
             msg=f"Unknown ENVIRONMENT '{env}'. Expected one of: {', '.join(sorted(_VALID_ENVIRONMENTS))}",
         )
 
-    if env in ("production", "staging"):
+    if env in ("production", "staging", "prod"):
         errors: list[str] = []
 
         if settings.SECRET_KEY in _INSECURE_SECRETS or _is_weak_secret(settings.SECRET_KEY):
