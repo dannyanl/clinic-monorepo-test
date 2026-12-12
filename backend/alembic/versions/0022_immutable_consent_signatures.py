@@ -1,13 +1,13 @@
 """Make signed consent records append-only and retain verifiable snapshots.
 
-Revision ID: 0022_immutable_consent_signatures
+Revision ID: 0022_consent_immutable
 Revises: 0021_consent_template_tenant
 """
 from alembic import op
 import sqlalchemy as sa
 
 
-revision = "0022_immutable_consent_signatures"
+revision = "0022_consent_immutable"
 down_revision = "0021_consent_template_tenant"
 branch_labels = None
 depends_on = None
