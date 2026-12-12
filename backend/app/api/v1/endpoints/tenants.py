@@ -1,12 +1,28 @@
+from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, EmailStr
 from sqlalchemy.orm import Session
 
-from app.api.v1.dependencies.auth import get_tenant, require_superadmin
+from app.api.v1.dependencies.auth import get_current_active_user, get_tenant, require_superadmin
 from app.database.database import get_db
-from app.models import RefreshToken, Tenant, User
+from app.models import RefreshToken, Tenant, TenantMembership, User
 
 router = APIRouter()
+
+
+class MembershipCreate(BaseModel):
+    user_id: int
+
+
+class MembershipOut(BaseModel):
+    id: int
+    tenant_id: int
+    user_id: int
+    role: str
+    status: str
+    created_at: datetime
+    model_config = ConfigDict(from_attributes=True)
+
 
 
 def _invalidate_tenant_sessions(db: Session, tenant_id: int) -> None:
@@ -71,6 +87,69 @@ class TenantCreate(BaseModel):
     timezone: str = "UTC"
     default_currency: str = "USD"
     default_lang: str = "en"
+
+
+@router.get("/memberships", response_model=list[MembershipOut])
+def list_memberships(db: Session = Depends(get_db), me: User = Depends(get_current_active_user)):
+    if me.role != "admin" or not me.tenant_id:
+        raise HTTPException(403, "Clinic administrator required")
+    return db.query(TenantMembership).filter(
+        TenantMembership.tenant_id == me.tenant_id
+    ).order_by(TenantMembership.created_at.desc()).all()
+
+
+@router.post("/memberships", response_model=MembershipOut, status_code=201)
+def create_membership(payload: MembershipCreate, db: Session = Depends(get_db),
+                      me: User = Depends(get_current_active_user)):
+    if me.role != "admin" or not me.tenant_id:
+        raise HTTPException(403, "Clinic administrator required")
+    clinic = db.get(Tenant, me.tenant_id)
+    staff = db.get(User, payload.user_id)
+    if not clinic or clinic.status != "active":
+        raise HTTPException(403, "Clinic is not active")
+    if not staff or not staff.is_active or staff.deleted_at is not None:
+        raise HTTPException(404, "Active staff identity not found")
+    if staff.role not in {"doctor", "receptionist", "nurse", "pharmacist"}:
+        raise HTTPException(400, "Only clinical staff identities can be added")
+    if staff.tenant_id == me.tenant_id:
+        raise HTTPException(409, "User already belongs to this clinic")
+    membership = db.query(TenantMembership).filter(
+        TenantMembership.tenant_id == me.tenant_id,
+        TenantMembership.user_id == staff.id,
+    ).first()
+    if membership and membership.status == "active":
+        raise HTTPException(409, "Membership already active")
+    if membership:
+        membership.role = staff.role
+        membership.status = "active"
+        membership.revoked_at = None
+        membership.created_by_id = me.id
+    else:
+        membership = TenantMembership(
+            tenant_id=me.tenant_id, user_id=staff.id, role=staff.role,
+            status="active", created_by_id=me.id,
+        )
+        db.add(membership)
+    db.commit()
+    db.refresh(membership)
+    return membership
+
+
+@router.delete("/memberships/{membership_id}", status_code=204)
+def revoke_membership(membership_id: int, db: Session = Depends(get_db),
+                      me: User = Depends(get_current_active_user)):
+    if me.role != "admin" or not me.tenant_id:
+        raise HTTPException(403, "Clinic administrator required")
+    membership = db.query(TenantMembership).filter(
+        TenantMembership.id == membership_id,
+        TenantMembership.tenant_id == me.tenant_id,
+    ).first()
+    if not membership:
+        raise HTTPException(404, "Membership not found")
+    if membership.status == "active":
+        membership.status = "revoked"
+        membership.revoked_at = datetime.now(timezone.utc)
+        db.commit()
 
 
 @router.get("/current", response_model=TenantOut)
