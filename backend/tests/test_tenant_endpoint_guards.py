@@ -107,7 +107,9 @@ def test_unassigned_staff_gets_no_patient_or_doctor_directory_records():
         db.commit()
 
         assert list_patients(request=None, db=db, me=unassigned_staff) == []
-        assert list_doctors(db=db, me=unassigned_staff) == []
+        assert list_doctors(
+            db=db, me=unassigned_staff, specialty_id=None, q=None
+        ) == []
     finally:
         db.close()
 
