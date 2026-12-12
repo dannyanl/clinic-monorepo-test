@@ -146,7 +146,7 @@ def test_consent_templates_are_scoped_to_their_clinic(client):
         db.add_all([tenant_a, tenant_b])
         db.flush()
         admin = User(
-            email=f"consent-admin-{suffix}@test.local",
+            email=f"consent-admin-{suffix}@example.com",
             full_name="Consent Clinic Admin",
             hashed_password=hash_password("SecurePass123!"),
             role="admin",
@@ -154,7 +154,7 @@ def test_consent_templates_are_scoped_to_their_clinic(client):
             is_active=True,
         )
         patient_user = User(
-            email=f"consent-patient-{suffix}@test.local",
+            email=f"consent-patient-{suffix}@example.com",
             full_name="Foreign Consent Patient",
             hashed_password=hash_password("SecurePass123!"),
             role="patient",
