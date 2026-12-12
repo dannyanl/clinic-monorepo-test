@@ -273,7 +273,7 @@ def complete_onboarding(
         db.add(Location(
             tenant_id=tenant.id,
             name=f"{name[:100]} - Main",
-            address=payload.address_line,
+            address=payload.address_line[:255] if payload.address_line else None,
             timezone=payload.timezone,
             phone=payload.phone,
         ))

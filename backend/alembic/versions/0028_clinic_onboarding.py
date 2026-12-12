@@ -22,3 +22,5 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_column("tenants", "onboarding_completed")
+    op.execute("UPDATE tenants SET status='suspended' WHERE status='pending_verification'")
+    op.alter_column("tenants", "status", existing_type=sa.String(length=32), type_=sa.String(length=16), existing_nullable=False)

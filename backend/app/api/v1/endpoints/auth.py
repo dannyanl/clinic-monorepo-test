@@ -204,6 +204,8 @@ def register_admin(request: Request, payload: AdminRegisterRequest,
         )
     if len(payload.password) < 12:
         raise HTTPException(422, "Password must contain at least 12 characters")
+    if len(payload.full_name) < 2 or len(payload.clinic_name) < 2:
+        raise HTTPException(422, "Owner and clinic names must contain at least 2 non-space characters")
 
     if db.query(User).filter(User.email == payload.email).first():
         raise HTTPException(status.HTTP_409_CONFLICT, "Email already registered")
@@ -622,11 +624,11 @@ def email_verify(request: Request, payload: EmailVerifyConfirm, db: Session = De
     if not user or user.deleted_at is not None:
         raise HTTPException(400, "Invalid token")
     user.email_verified = True
-    user.is_active = True
     tok.used = True
     if user.role == Role.ADMIN and user.tenant_id is not None:
         tenant = db.query(Tenant).filter(Tenant.id == user.tenant_id).with_for_update().first()
         if tenant and tenant.status == "pending_verification":
+            user.is_active = True
             tenant.status = "active"
     db.commit()
     log_activity(

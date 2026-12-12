@@ -30,7 +30,7 @@ export function useAuth() {
         const onboarding = await getClinicOnboarding();
         navigate(onboarding.onboarding_completed ? "/dashboard" : "/onboarding");
       } catch {
-        navigate("/onboarding");
+        navigate("/dashboard");
       }
     } else {
       navigate("/dashboard");
