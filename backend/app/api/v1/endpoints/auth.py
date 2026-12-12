@@ -5,6 +5,8 @@ import secrets
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from pydantic import BaseModel, EmailStr, Field, field_validator
+from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.v1.dependencies.auth import get_current_active_user
@@ -153,7 +155,7 @@ def _issue_tokens(db: Session, user: User, request: Request,
 def register_patient(request: Request, payload: PatientRegisterRequest,
                      background: BackgroundTasks, db: Session = Depends(get_db)):
     """Patient self-registration — can choose a clinic at signup."""
-    if db.query(User).filter(User.email == payload.email).first():
+    if db.query(User).filter(func.lower(User.email) == payload.email).first():
         raise HTTPException(status.HTTP_409_CONFLICT, "Email already registered")
 
     # Validate tenant if provided
@@ -261,6 +263,9 @@ def register_admin(request: Request, payload: AdminRegisterRequest,
         db.commit()
         db.refresh(user)
         db.refresh(tenant)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, "Unable to reserve clinic name or email; retry registration")
     except Exception:
         db.rollback()
         raise

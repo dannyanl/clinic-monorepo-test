@@ -675,6 +675,7 @@ def test_public_clinic_registration_requires_verification_and_onboarding(client,
     try:
         user = db.query(User).filter(User.email == "clinic.owner@example.com").one()
         tenant = db.get(Tenant, user.tenant_id)
+        tenant_slug = tenant.slug
         assert user.role == "admin"
         assert user.is_active is False
         assert user.email_verified is False
@@ -689,6 +690,8 @@ def test_public_clinic_registration_requires_verification_and_onboarding(client,
     finally:
         db.close()
 
+    pending_tenant = client.get("/api/v1/tenants/current", headers={"X-Tenant-Slug": tenant_slug})
+    assert pending_tenant.status_code == 404
     before_verify = client.post("/api/v1/auth/login", json={
         "email": "clinic.owner@example.com",
         "password": "VeryStrongPassword123!",
@@ -699,6 +702,10 @@ def test_public_clinic_registration_requires_verification_and_onboarding(client,
         "token": "clinic-owner-verification-token",
     })
     assert verified.status_code == 200, verified.text
+    replay = client.post("/api/v1/auth/email/verify", json={"token": "clinic-owner-verification-token"})
+    assert replay.status_code == 400
+    active_tenant = client.get("/api/v1/tenants/current", headers={"X-Tenant-Slug": tenant_slug})
+    assert active_tenant.status_code == 200
 
     login = client.post("/api/v1/auth/login", json={
         "email": "clinic.owner@example.com",
