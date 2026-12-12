@@ -212,3 +212,62 @@ def test_attachment_upload_rejects_empty_oversized_and_malformed_files(
     assert exc.value.status_code == expected_status
     assert not db.add_called
     assert not [item for item in tmp_path.rglob("*") if item.is_file()]
+
+
+def test_attachment_upload_database_failure_rolls_back_and_removes_stored_file(
+    tmp_path, monkeypatch
+):
+    import asyncio
+    from types import SimpleNamespace
+
+    from app.api.v1.endpoints import files as files_endpoint
+
+    monkeypatch.setattr(settings, "UPLOAD_DIR", str(tmp_path))
+    monkeypatch.setattr(files_endpoint, "_authorize_patient", lambda *args, **kwargs: None)
+    monkeypatch.setattr(files_endpoint, "_validate_record_link", lambda *args, **kwargs: None)
+    monkeypatch.setattr(
+        files_endpoint,
+        "log_phi",
+        lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("audit database failure")),
+    )
+
+    class FakeDB:
+        def __init__(self):
+            self.rollback_called = False
+
+        def get(self, model, object_id):
+            return SimpleNamespace(id=object_id, tenant_id=7)
+
+        def add(self, value):
+            self.attachment = value
+
+        def flush(self):
+            self.attachment.id = 99
+
+        def refresh(self, value):
+            return None
+
+        def rollback(self):
+            self.rollback_called = True
+
+    db = FakeDB()
+    upload = UploadFile(
+        file=io.BytesIO(b"%PDF-1.7\\nvalid payload"),
+        filename="record.pdf",
+        headers=Headers({"content-type": "application/pdf"}),
+    )
+
+    with pytest.raises(RuntimeError, match="audit database failure"):
+        asyncio.run(
+            files_endpoint.upload(
+                request=None,
+                file=upload,
+                patient_id=123,
+                record_id=None,
+                user=type("UserStub", (), {"id": 5, "role": "admin"})(),
+                db=db,
+            )
+        )
+
+    assert db.rollback_called
+    assert not [item for item in tmp_path.rglob("*") if item.is_file()]
