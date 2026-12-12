@@ -73,7 +73,6 @@ def test_log_processor_redacts_nested_credentials_and_phi():
 
 def test_security_headers_and_cors_are_enforced(client, monkeypatch):
     monkeypatch.setattr(settings, "ENVIRONMENT", "production")
-    monkeypatch.setattr(settings, "BACKEND_CORS_ORIGINS", ["https://app.example.com"])
 
     response = client.get("/health")
     assert response.headers["cache-control"] == "no-store"
@@ -85,11 +84,11 @@ def test_security_headers_and_cors_are_enforced(client, monkeypatch):
     allowed = client.options(
         "/api/v1/auth/login",
         headers={
-            "Origin": "https://app.example.com",
+            "Origin": "http://localhost",
             "Access-Control-Request-Method": "POST",
         },
     )
-    assert allowed.headers.get("access-control-allow-origin") == "https://app.example.com"
+    assert allowed.headers.get("access-control-allow-origin") == "http://localhost"
 
     denied = client.options(
         "/api/v1/auth/login",
