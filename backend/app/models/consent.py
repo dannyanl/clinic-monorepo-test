@@ -7,6 +7,8 @@ class ConsentTemplate(Base):
     __tablename__ = "consent_templates"
 
     id = Column(Integer, primary_key=True)
+    # NULL denotes a platform-wide legacy template; new clinic templates are tenant-bound.
+    tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="CASCADE"), nullable=True, index=True)
     code = Column(String(64), nullable=False, unique=True)
     title = Column(String(255), nullable=False)
     body = Column(Text, nullable=False)
