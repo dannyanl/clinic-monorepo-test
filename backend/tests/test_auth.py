@@ -670,6 +670,13 @@ def test_public_clinic_registration_requires_verification_and_onboarding(client,
     })
     assert response.status_code == 202, response.text
     assert "access_token" not in response.json()
+    duplicate_email = client.post("/api/v1/auth/register/admin", json={
+        "email": "clinic.owner@example.com",
+        "password": "VeryStrongPassword123!",
+        "full_name": "Another Owner",
+        "clinic_name": "Duplicate Email Clinic",
+    })
+    assert duplicate_email.status_code == 409
 
     db = SessionLocal()
     try:
@@ -813,3 +820,11 @@ def test_email_verification_resend_is_generic_and_invalidates_previous_token(cli
         ).count() == 1
     finally:
         db.close()
+
+
+def test_platform_superadmin_cannot_use_tenant_onboarding_endpoint(client, admin_token):
+    response = client.get(
+        "/api/v1/tenants/onboarding",
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+    assert response.status_code == 403
