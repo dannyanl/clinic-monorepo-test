@@ -275,7 +275,10 @@ def register_admin(request: Request, payload: AdminRegisterRequest,
         raise
 
     verify_url = f"{settings.PUBLIC_FRONTEND_URL}/verify-email?token={quote(token)}"
-    background.add_task(send_email_verification, user.email, user.full_name, verify_url, user.id)
+    background.add_task(
+        send_email_verification, user.email, user.full_name, verify_url,
+        user.id, payload.default_lang.lower(),
+    )
     log_activity(
         db, user_id=user.id, action="saas.clinic_registration_requested",
         entity="tenant", entity_id=tenant.id,
@@ -627,7 +630,7 @@ def email_verify(request: Request, payload: EmailVerifyConfirm, db: Session = De
     tok.used = True
     if user.role == Role.ADMIN and user.tenant_id is not None:
         tenant = db.query(Tenant).filter(Tenant.id == user.tenant_id).with_for_update().first()
-        if tenant and tenant.status == "pending_verification":
+        if tenant and tenant.status == "pending_verification" and not user.is_blocked:
             user.is_active = True
             tenant.status = "active"
     db.commit()
@@ -653,10 +656,12 @@ def resend_email_verification(
     user = db.query(User).filter(User.email == payload.email).with_for_update().first()
     if not user or user.email_verified or user.deleted_at is not None:
         return generic
+    lang = settings.DEFAULT_LANG
     if user.role == Role.ADMIN and user.tenant_id is not None:
         tenant = db.get(Tenant, user.tenant_id)
         if not tenant or tenant.status != "pending_verification":
             return generic
+        lang = tenant.default_lang or settings.DEFAULT_LANG
 
     db.query(EmailVerificationToken).filter(
         EmailVerificationToken.user_id == user.id,
@@ -670,7 +675,9 @@ def resend_email_verification(
     ))
     db.commit()
     verify_url = f"{settings.PUBLIC_FRONTEND_URL}/verify-email?token={quote(token)}"
-    background.add_task(send_email_verification, user.email, user.full_name, verify_url, user.id)
+    background.add_task(
+        send_email_verification, user.email, user.full_name, verify_url, user.id, lang
+    )
     return generic
 
 

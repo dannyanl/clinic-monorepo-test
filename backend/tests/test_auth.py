@@ -850,3 +850,57 @@ def test_patient_cannot_use_tenant_onboarding_endpoint(client):
         headers={"Authorization": f"Bearer {registered.json()['access_token']}"},
     )
     assert response.status_code == 403
+
+def test_email_verification_does_not_activate_blocked_clinic_owner(client):
+    from app.core.rate_limit import limiter
+    from app.core.security import hash_opaque_token
+    from app.models import EmailVerificationToken, Tenant
+
+    limiter._storage.reset()
+    email = f"blocked-owner-{uuid4().hex}@clinic.app"
+    token = f"blocked-owner-token-{uuid4().hex}"
+    db = SessionLocal()
+    try:
+        tenant = Tenant(
+            slug=f"blocked-owner-{uuid4().hex[:12]}",
+            name="Blocked Owner Clinic",
+            status="pending_verification",
+            onboarding_completed=False,
+        )
+        db.add(tenant)
+        db.flush()
+        user = User(
+            email=email,
+            full_name="Blocked Clinic Owner",
+            hashed_password=hash_password("VeryStrongPassword123!"),
+            role="admin",
+            tenant_id=tenant.id,
+            is_active=False,
+            is_blocked=True,
+            email_verified=False,
+        )
+        db.add(user)
+        db.flush()
+        db.add(EmailVerificationToken(
+            user_id=user.id,
+            token=hash_opaque_token(token),
+            expires_at=now_utc() + timedelta(hours=24),
+        ))
+        tenant_id, user_id = tenant.id, user.id
+        db.commit()
+    finally:
+        db.close()
+
+    response = client.post("/api/v1/auth/email/verify", json={"token": token})
+    assert response.status_code == 200, response.text
+
+    db = SessionLocal()
+    try:
+        persisted_user = db.get(User, user_id)
+        persisted_tenant = db.get(Tenant, tenant_id)
+        assert persisted_user.email_verified is True
+        assert persisted_user.is_active is False
+        assert persisted_user.is_blocked is True
+        assert persisted_tenant.status == "pending_verification"
+    finally:
+        db.close()

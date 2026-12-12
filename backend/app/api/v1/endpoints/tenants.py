@@ -249,6 +249,9 @@ def complete_onboarding(
     me: User = Depends(get_current_active_user),
 ):
     tenant = _onboarding_tenant(db, me)
+    # Serialize concurrent onboarding submissions so only one primary location
+    # can be created when two requests arrive before either transaction commits.
+    tenant = db.query(Tenant).filter(Tenant.id == tenant.id).with_for_update().one()
     name = payload.name.strip()
     if len(name) < 2 or len(name) > 160:
         raise HTTPException(422, "Clinic name must contain between 2 and 160 characters")
