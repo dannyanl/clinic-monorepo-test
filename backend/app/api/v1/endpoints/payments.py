@@ -41,7 +41,9 @@ def _can_access_appointment(user: User, appt: Appointment, db: Session) -> bool:
 
 def _appointment_integrity_ok(appt: Appointment) -> bool:
     return bool(
-        appt.patient and appt.patient.deleted_at is None
+        appt.patient and appt.patient.deleted_at is None and appt.patient.user
+        and appt.patient.user.deleted_at is None
+        and appt.patient.user.tenant_id == appt.patient.tenant_id
         and appt.patient.tenant_id == appt.tenant_id
         and appt.doctor and appt.doctor.tenant_id == appt.tenant_id
     )
@@ -176,6 +178,7 @@ def list_payments(
             Appointment.tenant_id.in_(tenant_scope_ids(user, db)),
             Appointment.deleted_at.is_(None),
             Patient.deleted_at.is_(None),
+            Patient.user.has(User.deleted_at.is_(None) & (User.tenant_id == Patient.tenant_id)),
             Patient.tenant_id == Appointment.tenant_id,
             Doctor.tenant_id == Appointment.tenant_id,
         )
