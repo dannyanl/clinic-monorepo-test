@@ -490,7 +490,7 @@ def password_change(
 def password_forgot(request: Request, payload: PasswordResetRequest,
                     background: BackgroundTasks, db: Session = Depends(get_db)):
     user = db.query(User).filter(User.email == payload.email).first()
-    if user:
+    if user and user.deleted_at is None and user.is_active and not user.is_blocked:
         token = new_random_token()
         db.add(PasswordResetToken(
             user_id=user.id, token=hash_opaque_token(token), expires_at=now_utc() + timedelta(hours=1),
@@ -515,7 +515,7 @@ def password_reset(payload: PasswordResetConfirm, request: Request, db: Session 
         raise HTTPException(400, "Invalid or expired token")
 
     user = db.query(User).filter(User.id == token_owner).with_for_update().first()
-    if not user:
+    if not user or user.deleted_at is not None or not user.is_active or user.is_blocked:
         raise HTTPException(400, "Invalid token")
 
     # Re-read and lock after acquiring the per-user lock: another reset may
