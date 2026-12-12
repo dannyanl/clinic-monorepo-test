@@ -375,7 +375,10 @@ def refresh(request: Request, payload: RefreshRequest, db: Session = Depends(get
     if str(data.get("sub")) != str(rt.user_id):
         raise invalid
     user = db.get(User, rt.user_id)
-    if not user or not user.is_active:
+    if (
+        not user or not user.is_active or user.deleted_at is not None
+        or user.is_blocked
+    ):
         raise invalid
     if user.role != Role.SUPERADMIN and user.tenant_id is not None:
         tenant = db.get(Tenant, user.tenant_id)
@@ -423,6 +426,7 @@ class PasswordChangeRequest(BaseModel):
 
 
 @router.post("/password/change", status_code=200)
+@limiter.limit("5/hour")
 def password_change(
     payload: PasswordChangeRequest,
     request: Request,
@@ -517,11 +521,13 @@ def password_reset(payload: PasswordResetConfirm, request: Request, db: Session 
 @router.post("/email/verify", status_code=200)
 @limiter.limit("10/hour")
 def email_verify(request: Request, payload: EmailVerifyConfirm, db: Session = Depends(get_db)):
-    tok = db.query(EmailVerificationToken).filter(EmailVerificationToken.token == payload.token).first()
+    tok = db.query(EmailVerificationToken).filter(
+        EmailVerificationToken.token == payload.token
+    ).with_for_update().first()
     if not tok or tok.used or _aware(tok.expires_at) < now_utc():
         raise HTTPException(400, "Invalid or expired token")
     user = db.get(User, tok.user_id)
-    if not user:
+    if not user or user.deleted_at is not None:
         raise HTTPException(400, "Invalid token")
     user.email_verified = True
     tok.used = True; db.commit()
