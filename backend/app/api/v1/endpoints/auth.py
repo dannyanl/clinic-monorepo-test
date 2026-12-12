@@ -413,10 +413,15 @@ def refresh(request: Request, payload: RefreshRequest, db: Session = Depends(get
 def logout(payload: RefreshRequest, db: Session = Depends(get_db)):
     try:
         data = decode_token(payload.refresh_token)
+        if data.get("type") != "refresh":
+            return
         jti = data.get("jti")
+        user_id = int(data.get("sub"))
     except Exception:
         return
-    rt = db.query(RefreshToken).filter(RefreshToken.jti == jti).first()
+    rt = db.query(RefreshToken).filter(
+        RefreshToken.jti == jti, RefreshToken.user_id == user_id
+    ).with_for_update().first()
     if rt:
         rt.revoked = True; db.commit()
 
