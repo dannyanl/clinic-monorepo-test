@@ -57,7 +57,7 @@ def test_postgres_migrations_reached_pending_totp_rotation_head():
         revision = db.execute(
             text("SELECT version_num FROM alembic_version")
         ).scalar_one()
-        assert revision == "0022_consent_immutable"
+        assert revision == "0023_audit_retention"
 
         columns = {
             column["name"]
@@ -100,6 +100,65 @@ def test_postgres_migrations_reached_pending_totp_rotation_head():
               AND NOT tgisinternal
         """)).scalar_one_or_none()
         assert trigger == "trg_consent_signatures_immutable"
+
+        audit_triggers = {
+            row[0] for row in db.execute(text("""
+                SELECT tgname FROM pg_trigger
+                WHERE tgrelid IN ('phi_access_logs'::regclass, 'activity_logs'::regclass)
+                  AND tgname IN (
+                    'trg_phi_access_logs_append_only',
+                    'trg_activity_logs_append_only'
+                  )
+                  AND NOT tgisinternal
+            """)).all()
+        }
+        assert audit_triggers == {
+            "trg_phi_access_logs_append_only",
+            "trg_activity_logs_append_only",
+        }
+    finally:
+        db.close()
+
+
+def test_postgres_audit_rows_reject_direct_update_and_delete():
+    from uuid import uuid4
+    from sqlalchemy.exc import SQLAlchemyError
+
+    db = SessionLocal()
+    suffix = uuid4().hex
+    try:
+        phi_id = db.execute(text("""
+            INSERT INTO phi_access_logs
+                (tenant_id, user_id, patient_id, action, resource)
+            VALUES (NULL, NULL, -900001, 'view', :resource)
+            RETURNING id
+        """), {"resource": f"audit-test-{suffix}"}).scalar_one()
+        activity_id = db.execute(text("""
+            INSERT INTO activity_logs (user_id, action, entity)
+            VALUES (NULL, :action, 'audit-test')
+            RETURNING id
+        """), {"action": f"audit-test-{suffix}"}).scalar_one()
+        db.commit()
+
+        with pytest.raises(SQLAlchemyError):
+            db.execute(text("UPDATE phi_access_logs SET action='tampered' WHERE id=:id"),
+                       {"id": phi_id})
+        db.rollback()
+        with pytest.raises(SQLAlchemyError):
+            db.execute(text("DELETE FROM phi_access_logs WHERE id=:id"), {"id": phi_id})
+        db.rollback()
+        with pytest.raises(SQLAlchemyError):
+            db.execute(text("UPDATE activity_logs SET action='tampered' WHERE id=:id"),
+                       {"id": activity_id})
+        db.rollback()
+        with pytest.raises(SQLAlchemyError):
+            db.execute(text("DELETE FROM activity_logs WHERE id=:id"), {"id": activity_id})
+        db.rollback()
+
+        assert db.execute(text("SELECT action FROM phi_access_logs WHERE id=:id"),
+                          {"id": phi_id}).scalar_one() == "view"
+        assert db.execute(text("SELECT action FROM activity_logs WHERE id=:id"),
+                          {"id": activity_id}).scalar_one() == f"audit-test-{suffix}"
     finally:
         db.close()
 
