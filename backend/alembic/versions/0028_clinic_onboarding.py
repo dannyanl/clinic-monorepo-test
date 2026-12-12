@@ -13,6 +13,7 @@ depends_on = None
 
 
 def upgrade() -> None:
+    op.alter_column("tenants", "status", existing_type=sa.String(length=16), type_=sa.String(length=32), existing_nullable=False)
     op.add_column(
         "tenants",
         sa.Column("onboarding_completed", sa.Boolean(), nullable=False, server_default=sa.true()),
