@@ -70,6 +70,7 @@ def _patient_for_request(
             Patient.id == patient_id,
             Patient.user_id == user.id,
             Patient.tenant_id == user.tenant_id,
+            Patient.deleted_at.is_(None),
         ).first()
         if not patient:
             raise HTTPException(403, "Access denied")
@@ -81,6 +82,7 @@ def _patient_for_request(
     patient = db.query(Patient).filter(
         Patient.id == patient_id,
         Patient.tenant_id.in_(tenant_scope_ids(user, db)),
+        Patient.deleted_at.is_(None),
     ).first()
     if not patient:
         raise HTTPException(404, "Patient not found")
@@ -92,6 +94,7 @@ def _patient_for_request(
         has_record = db.query(MedicalRecord.id).filter(
             MedicalRecord.patient_id == patient.id,
             MedicalRecord.doctor_id == doctor.id,
+            MedicalRecord.patient_id == patient.id,
         ).first()
         if not has_record:
             raise HTTPException(403, "Access denied to this patient's documents")
@@ -275,6 +278,7 @@ def download_document(
     patient = db.query(Patient).filter(
         Patient.id == doc.patient_id,
         Patient.tenant_id == doc.tenant_id,
+        Patient.deleted_at.is_(None),
     ).first()
     if not patient:
         raise HTTPException(404, "Document not found")
