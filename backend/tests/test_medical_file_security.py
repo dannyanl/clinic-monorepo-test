@@ -117,3 +117,39 @@ def test_save_upload_removes_partial_file_when_storage_copy_fails(tmp_path, monk
 
     patient_dir = upload_root / "patient_123"
     assert not patient_dir.exists() or list(patient_dir.iterdir()) == []
+
+
+
+def test_open_for_download_rejects_symlink_to_another_file_inside_upload_root(tmp_path, monkeypatch):
+    upload_root = tmp_path / "uploads"
+    upload_root.mkdir()
+    patient_a = upload_root / "patient_1"
+    patient_b = upload_root / "patient_2"
+    patient_a.mkdir()
+    patient_b.mkdir()
+    private_file = patient_b / "private.pdf"
+    private_file.write_bytes(b"%PDF-1.7")
+    link = patient_a / "shared.pdf"
+    link.symlink_to(private_file)
+
+    monkeypatch.setattr(settings, "UPLOAD_DIR", str(upload_root))
+
+    with pytest.raises(ValueError):
+        open_for_download(str(link))
+
+
+def test_save_upload_rejects_symlinked_subdirectory_inside_upload_root(tmp_path, monkeypatch):
+    upload_root = tmp_path / "uploads"
+    upload_root.mkdir()
+    other_patient = upload_root / "patient_2"
+    other_patient.mkdir()
+    (upload_root / "patient_1").symlink_to(other_patient, target_is_directory=True)
+    monkeypatch.setattr(settings, "UPLOAD_DIR", str(upload_root))
+    upload = UploadFile(
+        file=io.BytesIO(b"content"),
+        filename="file.pdf",
+        headers=Headers({"content-type": "application/pdf"}),
+    )
+
+    with pytest.raises(ValueError):
+        save_upload(upload, subdir="patient_1")
