@@ -5,7 +5,7 @@ from app.api.v1.dependencies.auth import get_current_active_user, require_permis
 from app.core.permissions import Role
 from app.core.tenant_guard import tenant_scope_ids
 from app.database.database import get_db
-from app.models import ClinicRole, User
+from app.models import ClinicRole, RefreshToken, User
 from app.schemas import UserOut, UserUpdate
 
 router = APIRouter()
@@ -92,10 +92,20 @@ def update_user(
         if user.role not in {"doctor", "receptionist", "nurse", "pharmacist"}:
             raise HTTPException(400, "Clinic roles can only be assigned to eligible staff")
         role = db.get(ClinicRole, data["clinic_role_id"])
-        if not role or role.tenant_id != user.tenant_id:
+        if not role or role.tenant_id != user.tenant_id or not role.is_active:
             raise HTTPException(400, "Clinic role must belong to the user's clinic")
+    security_changed = any(
+        key in data and data[key] != getattr(user, key)
+        for key in ("role", "is_active")
+    )
     for k, v in data.items():
         setattr(user, k, v)
+    if security_changed:
+        user.token_version = (user.token_version or 0) + 1
+        db.query(RefreshToken).filter(
+            RefreshToken.user_id == user.id,
+            RefreshToken.revoked.is_(False),
+        ).update({"revoked": True}, synchronize_session=False)
     db.commit()
     db.refresh(user)
     return user
