@@ -299,6 +299,7 @@ def download_document(
         filename=_safe_upload_name(doc.file_name),
         media_type=doc.mime_type or "application/octet-stream",
         content_disposition_type="attachment",
+        headers={"Cache-Control": "no-store", "Pragma": "no-cache", "X-Content-Type-Options": "nosniff"},
     )
 
 
