@@ -79,6 +79,8 @@ def get_current_user(
         ).first()
         if not membership or membership.status not in ({"active", "pending"} if is_acceptance else {"active"}):
             raise HTTPException(status.HTTP_403_FORBIDDEN, "No active membership in selected clinic")
+        if membership.role not in SYSTEM_ROLE_KEYS:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Invalid clinic membership role")
         if membership.status == "pending" and not is_acceptance:
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Clinic invitation must be accepted first")
         if membership.status == "active":
@@ -122,7 +124,11 @@ SYSTEM_ROLE_KEYS = {"doctor", "receptionist", "nurse", "pharmacist"}
 
 def get_role_permission_map(user: User, db: Session) -> dict[str, dict[str, bool]]:
     role = None
-    if user.role in SYSTEM_ROLE_KEYS and user.tenant_id is not None:
+    if user.role in SYSTEM_ROLE_KEYS and user.clinic_role_id:
+        assigned = db.get(ClinicRole, user.clinic_role_id)
+        if assigned and assigned.tenant_id == user.tenant_id and assigned.is_active:
+            role = assigned
+    if user.role in SYSTEM_ROLE_KEYS and user.tenant_id is not None and role is None:
         role = db.query(ClinicRole).filter(
             ClinicRole.tenant_id == user.tenant_id,
             ClinicRole.role_key == user.role,
