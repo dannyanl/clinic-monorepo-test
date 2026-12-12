@@ -1,6 +1,5 @@
 from uuid import uuid4
 
-from app.database.database import SessionLocal
 from app.core.security import hash_password
 from app.database.database import SessionLocal
 from app.models import PHIAccessLog, Patient, Tenant, User
