@@ -10,7 +10,7 @@ from app.config.settings import settings
 from app.core.audit import log_activity
 from app.core.phi_audit import log_phi, log_phi_batch
 from app.core.permissions import Role
-from app.core.tenant_guard import assert_own_tenant, block_superadmin_phi, tenant_scope_ids
+from app.core.tenant_guard import assert_own_tenant, assert_location_tenant, block_superadmin_phi, tenant_scope_ids
 from app.database.database import get_db
 from app.models import (
     Absence,
@@ -264,6 +264,7 @@ def create_appointment(payload: AppointmentCreate, request: Request,
     patient = _patient_for_user(user, db, payload.patient_id)
     if patient.tenant_id != doctor.tenant_id:
         raise HTTPException(403, "Patient and doctor must belong to the same clinic")
+    assert_location_tenant(db, payload.location_id, doctor.tenant_id)
     starts = (
         payload.starts_at.astimezone(timezone.utc)
         if payload.starts_at.tzinfo

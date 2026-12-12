@@ -8,6 +8,7 @@ from app.core.permissions import Role
 from app.core.security import hash_password
 from app.core.tenant_guard import (
     assert_own_tenant,
+    assert_location_tenant,
     block_superadmin_phi,
     tenant_scope_ids,
 )
@@ -185,6 +186,7 @@ def add_schedule(doctor_id: int, payload: ScheduleCreate, db: Session = Depends(
     if not doc:
         raise HTTPException(404, "Doctor not found")
     _assert_doctor_access(me, doc, db)
+    assert_location_tenant(db, payload.location_id, doc.tenant_id)
     s = Schedule(doctor_id=doctor_id, **payload.model_dump())
     db.add(s); db.commit(); db.refresh(s)
     return s
@@ -201,6 +203,8 @@ def replace_schedules(doctor_id: int, payload: list[ScheduleCreate],
     if not doc:
         raise HTTPException(404, "Doctor not found")
     _assert_doctor_access(me, doc, db)
+    for item in payload:
+        assert_location_tenant(db, item.location_id, doc.tenant_id)
     db.query(Schedule).filter(Schedule.doctor_id == doctor_id).delete()
     new_schedules = []
     for s in payload:

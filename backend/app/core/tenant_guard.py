@@ -131,3 +131,18 @@ def check_network_access(user, target_tenant_id: int, db) -> bool:
     if my_tenant.network_id and my_tenant.network_id == target_tenant.network_id:
         return True
     return False
+
+
+def assert_location_tenant(db, location_id: int | None, tenant_id: int | None) -> None:
+    """Reject a location that is not owned by the same clinic as its resource."""
+    if location_id is None:
+        return
+    if tenant_id is None:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Resource has no owning clinic")
+    from app.models import Location
+    exists = db.query(Location.id).filter(
+        Location.id == location_id,
+        Location.tenant_id == tenant_id,
+    ).first()
+    if not exists:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Location does not belong to this clinic")
