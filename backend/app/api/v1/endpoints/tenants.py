@@ -94,6 +94,38 @@ class TenantCreate(BaseModel):
     default_lang: str = "en"
 
 
+class MembershipInvitationOut(BaseModel):
+    id: int
+    tenant_id: int
+    tenant_slug: str
+    tenant_name: str
+    role: str
+    created_at: datetime
+
+
+@router.get("/memberships/invitations", response_model=list[MembershipInvitationOut])
+def list_my_pending_invitations(db: Session = Depends(get_db), me: User = Depends(get_current_active_user)):
+    """An invited professional can discover pending invitations without PHI access."""
+    rows = db.query(TenantMembership, Tenant).join(
+        Tenant, Tenant.id == TenantMembership.tenant_id
+    ).filter(
+        TenantMembership.user_id == me.id,
+        TenantMembership.status == "pending",
+        Tenant.status == "active",
+    ).order_by(TenantMembership.created_at.desc()).all()
+    return [
+        MembershipInvitationOut(
+            id=membership.id,
+            tenant_id=tenant.id,
+            tenant_slug=tenant.slug,
+            tenant_name=tenant.name,
+            role=membership.role,
+            created_at=membership.created_at,
+        )
+        for membership, tenant in rows
+    ]
+
+
 @router.get("/memberships", response_model=list[MembershipOut])
 def list_memberships(db: Session = Depends(get_db), me: User = Depends(get_current_active_user)):
     if me.role != "admin" or not me.tenant_id:
