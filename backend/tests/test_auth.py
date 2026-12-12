@@ -470,3 +470,88 @@ def test_logout_invalidates_access_and_refresh_tokens(client):
         "/api/v1/auth/refresh", json={"refresh_token": refresh}
     )
     assert old_refresh.status_code == 401
+
+
+def test_enabling_two_factor_invalidates_existing_sessions(client):
+    from urllib.parse import parse_qs, urlparse
+
+    email = f"2fa-session-revoke-{uuid4().hex}@clinic.app"
+    password = "Secure2FA123!"
+    db = SessionLocal()
+    try:
+        user = User(
+            email=email,
+            full_name="MFA Session Revocation",
+            hashed_password=hash_password(password),
+            role="admin",
+            is_active=True,
+        )
+        db.add(user)
+        db.commit()
+    finally:
+        db.close()
+
+    login = client.post("/api/v1/auth/login", json={
+        "email": email, "password": password,
+    })
+    assert login.status_code == 200, login.text
+    access = login.json()["access_token"]
+    refresh = login.json()["refresh_token"]
+    headers = {"Authorization": f"Bearer {access}"}
+
+    setup = client.post("/api/v1/auth/2fa/setup", headers=headers, json={})
+    assert setup.status_code == 200, setup.text
+    secret = parse_qs(urlparse(setup.json()["otpauth_url"]).query)["secret"][0]
+    code = pyotp.TOTP(secret).now()
+
+    confirmed = client.post(
+        "/api/v1/auth/2fa/confirm",
+        headers=headers,
+        json={"code": code},
+    )
+    assert confirmed.status_code == 200, confirmed.text
+
+    stale_access = client.get("/api/v1/auth/me", headers=headers)
+    assert stale_access.status_code == 401
+    stale_refresh = client.post(
+        "/api/v1/auth/refresh", json={"refresh_token": refresh}
+    )
+    assert stale_refresh.status_code == 401
+
+
+def test_user_role_change_invalidates_existing_sessions(client, admin_token):
+    email = f"role-session-revoke-{uuid4().hex}@clinic.app"
+    created = client.post("/api/v1/staff", headers={
+        "Authorization": f"Bearer {admin_token}",
+    }, json={
+        "email": email,
+        "full_name": "Role Session Revocation",
+        "password": "SecureRole123!",
+        "role": "nurse",
+    })
+    assert created.status_code == 201, created.text
+    user_id = created.json()["id"]
+
+    login = client.post("/api/v1/auth/login", json={
+        "email": email, "password": "SecureRole123!",
+    })
+    assert login.status_code == 200, login.text
+    access = login.json()["access_token"]
+    refresh = login.json()["refresh_token"]
+
+    changed = client.patch(
+        f"/api/v1/users/{user_id}",
+        headers={"Authorization": f"Bearer {admin_token}"},
+        json={"role": "receptionist"},
+    )
+    assert changed.status_code == 200, changed.text
+
+    old_access = client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {access}"},
+    )
+    assert old_access.status_code == 401
+    old_refresh = client.post(
+        "/api/v1/auth/refresh", json={"refresh_token": refresh}
+    )
+    assert old_refresh.status_code == 401
