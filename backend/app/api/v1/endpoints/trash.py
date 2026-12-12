@@ -19,6 +19,14 @@ def list_deleted_patients(request: Request, user: User = Depends(get_current_act
     ids = tenant_scope_ids(user, db)
     rows = db.query(Patient).options(joinedload(Patient.user))\
         .filter(Patient.deleted_at.isnot(None), Patient.tenant_id.in_(ids)).all()
+    log_phi_batch(
+        db, user_id=user.id, action="read", resource="deleted_patient",
+        request=request,
+        accesses=[
+            {"patient_id": p.id, "tenant_id": p.tenant_id, "resource_id": p.id}
+            for p in rows
+        ],
+    )
     return [{"id": p.id, "name": p.user.full_name if p.user else "",
              "deleted_at": p.deleted_at} for p in rows]
 
