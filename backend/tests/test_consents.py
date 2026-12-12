@@ -114,7 +114,14 @@ def test_consent_signatures_preserve_version_and_reject_duplicate(client, admin_
             "version": 1,
             "body": "Version one terms",
         })
-        assert signature.signature_sha256
+        assert signature.signature_sha256 == consent_digest({
+            "patient_id": signature.patient_id,
+            "template_id": signature.template_id,
+            "template_version": signature.template_version,
+            "signature_text": signature.signature_text,
+            "snapshot_sha256": signature.snapshot_sha256,
+            "signed_at": signature.signed_at.isoformat(),
+        })
         signature.signature_text = "tampered"
         with pytest.raises(ValueError, match="immutable"):
             db.flush()
