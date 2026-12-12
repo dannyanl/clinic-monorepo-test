@@ -35,7 +35,7 @@ def validate_medical_upload(filename: str | None, mime_type: str, content: bytes
             eof = content.rfind(b"%%EOF")
             if content[eof + 5 :].strip(b"\\r\\n\\t "):
                 return False
-            reader = PdfReader(io.BytesIO(content), strict=True)
+            reader = PdfReader(io.BytesIO(content), strict=False)
             if reader.is_encrypted:
                 return False
             _ = len(reader.pages)
