@@ -9,7 +9,7 @@ from app.api.v1.dependencies.auth import get_current_active_user, require_permis
 from app.core.phi_audit import log_phi_batch
 from app.core.tenant_guard import block_superadmin_phi, tenant_scope_ids
 from app.database.database import get_db
-from app.models import Appointment, Doctor, Patient, User
+from app.models import Appointment, Doctor, MedicalRecord, Patient, User
 from app.services.export_service import to_csv, to_xlsx
 from app.services.pdf_service import report_pdf
 
@@ -42,6 +42,13 @@ def _appt_rows(
         ),
         Appointment.doctor.has(Doctor.tenant_id == Appointment.tenant_id),
     )
+    if user.role == "doctor":
+        doctor = db.query(Doctor).filter(
+            Doctor.user_id == user.id, Doctor.tenant_id == user.tenant_id
+        ).first()
+        if not doctor:
+            raise HTTPException(403, "Doctor profile required")
+        q = q.filter(Appointment.doctor_id == doctor.id)
     if from_date:
         q = q.filter(
             Appointment.starts_at >= datetime.combine(from_date, time.min, tzinfo=timezone.utc)
