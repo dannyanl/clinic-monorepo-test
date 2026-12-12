@@ -74,7 +74,7 @@ def _appt_rows(
 HEADERS_APPTS = ["ID", "Profesional", "Paciente", "Inicio", "Fin", "Estado", "Motivo"]
 
 
-@router.get("/appointments.csv")
+@router.get("/appointments.csv", dependencies=[Depends(require_permission("appointments", "export", "admin", "receptionist"))])
 def appts_csv(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_active_user),
               from_date: date | None = None, to_date: date | None = None):
     data = to_csv(HEADERS_APPTS, _appt_rows(db, user, from_date, to_date, request))
@@ -83,7 +83,7 @@ def appts_csv(request: Request, db: Session = Depends(get_db), user: User = Depe
     })
 
 
-@router.get("/appointments.xlsx")
+@router.get("/appointments.xlsx", dependencies=[Depends(require_permission("appointments", "export", "admin", "receptionist"))])
 def appts_xlsx(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_active_user),
                from_date: date | None = None, to_date: date | None = None):
     data = to_xlsx(HEADERS_APPTS, _appt_rows(db, user, from_date, to_date, request), "Turnos")
@@ -92,7 +92,7 @@ def appts_xlsx(request: Request, db: Session = Depends(get_db), user: User = Dep
                     headers={"Content-Disposition": 'attachment; filename="appointments.xlsx"'})
 
 
-@router.get("/appointments.pdf")
+@router.get("/appointments.pdf", dependencies=[Depends(require_permission("appointments", "export", "admin", "receptionist"))])
 def appts_pdf(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_active_user),
               from_date: date | None = None, to_date: date | None = None):
     rows = [[str(c) for c in r] for r in _appt_rows(db, user, from_date, to_date, request)]
@@ -101,7 +101,7 @@ def appts_pdf(request: Request, db: Session = Depends(get_db), user: User = Depe
                     headers={"Content-Disposition": 'attachment; filename="appointments.pdf"'})
 
 
-@router.get("/patients.csv")
+@router.get("/patients.csv", dependencies=[Depends(require_permission("patients", "export", "admin"))])
 def patients_csv(request: Request, db: Session = Depends(get_db),
                  user: User = Depends(get_current_active_user)):
     block_superadmin_phi(user)
