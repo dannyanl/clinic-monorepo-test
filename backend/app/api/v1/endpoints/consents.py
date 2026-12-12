@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import or_, text, update
@@ -192,11 +194,21 @@ def sign(payload: SignIn, request: Request,
         "body": t.body,
     }
     snapshot_hash = consent_digest(snapshot_payload)
+    signed_at = datetime.utcnow()
+    signature_hash = consent_digest({
+        "patient_id": p.id,
+        "template_id": t.id,
+        "template_version": t.version,
+        "signature_text": payload.signature_text,
+        "snapshot_sha256": snapshot_hash,
+        "signed_at": signed_at.isoformat(),
+    })
     sig = ConsentSignature(
         template_id=t.id, template_version=t.version, patient_id=p.id,
         signature_text=payload.signature_text, snapshot=t.body,
         snapshot_code=t.code, snapshot_title=t.title,
-        snapshot_sha256=snapshot_hash,
+        snapshot_sha256=snapshot_hash, signature_sha256=signature_hash,
+        signed_at=signed_at,
         ip=request.client.host if request.client else None,
         user_agent=request.headers.get("user-agent"),
     )
@@ -206,15 +218,6 @@ def sign(payload: SignIn, request: Request,
         # and its audit event in one transaction.
         db.flush()
         db.refresh(sig)
-        sig.signature_sha256 = consent_digest({
-            "patient_id": p.id,
-            "template_id": t.id,
-            "template_version": t.version,
-            "signature_text": payload.signature_text,
-            "snapshot_sha256": snapshot_hash,
-            "signed_at": sig.signed_at.isoformat() if sig.signed_at else None,
-        })
-        db.flush()
         log_phi(
             db, user_id=user.id, patient_id=p.id, action="edit",
             resource="consent_signature", resource_id=sig.id,
