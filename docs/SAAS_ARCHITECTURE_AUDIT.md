@@ -253,8 +253,9 @@ La ejecución seguirá el orden aprobado en el roadmap. Si una dependencia técn
 
 ## 9. Evidencia y límites de esta auditoría
 
-- Revisión directa del árbol de archivos y del contenido de backend, frontend, modelos, endpoints, configuración, migraciones y CI en el commit indicado.
-- El CI asociado a ese commit se encontró completado con conclusión `success` (run #48993077192).
+- Revisión directa del árbol de archivos y del contenido de backend, frontend, modelos, endpoints, configuración, migraciones y CI en el commit auditado `8b6459db1bec5f5100da10809801d448e3f76c3f`.
+- El commit auditado de seguridad tuvo CI exitoso en el run #48993077192.
+- El commit que incorpora este documento (`163c50a6e6b7fade50dd3ba1591d0c604da065c6`) tuvo CI exitoso en el run #49002968937: backend, integración PostgreSQL y frontend/build.
 - La auditoría estática identifica diseño y brechas; no sustituye una prueba dinámica de todos los endpoints ni una revisión de datos reales.
 - No se accedió a secretos, base de datos de producción, cuentas de proveedores ni infraestructura productiva.
 - No se fusionó ni desplegó ningún cambio.
@@ -270,4 +271,21 @@ La ejecución seguirá el orden aprobado en el roadmap. Si una dependencia técn
 - [x] Riesgos priorizados para la Fase 2.
 - [x] No se alteraron datos ni repositorios originales.
 
-**Resultado:** Fase 1 implementada como entregable de arquitectura y auditoría. Queda preparada para la segunda interacción: revisión independiente, validación de hallazgos, correcciones al documento y cierre formal.
+## 11. Revisión independiente y cierre
+
+**Revisión realizada:** 2026-12-12.
+
+- [x] Se releyó el documento publicado y se comprobó que el archivo existe en la rama acordada.
+- [x] Se contrastaron los hallazgos principales con los modelos `Tenant`, `User`, `Location`, `Specialty` y `Payment`, el servicio de pagos, `plan_enforcement.py`, los endpoints de sedes y el módulo i18n.
+- [x] Se confirmó que `Location` carece de `tenant_id` y que sus operaciones consultadas no aplican filtro de tenant.
+- [x] Se confirmó que `User` tiene `tenant_id` singular y correo globalmente único.
+- [x] Se confirmó que `Payment` está vinculado de forma única a una cita y que `payment_service.py` procesa pagos de citas, no suscripciones SaaS.
+- [x] Se confirmó que los límites de planes se mantienen en constantes y que los identificadores de plan existentes requieren normalización.
+- [x] Se confirmó que el frontend carga actualmente cuatro diccionarios (inglés, español, portugués y francés); la compatibilidad adicional anunciada por backend no equivale a una interfaz traducida.
+- [x] CI del commit de documentación #49002968937 completado con conclusión `success`: backend, integración PostgreSQL y frontend/build.
+- [x] El PR #1 sigue abierto, en borrador, sin conflictos reportados y sin fusionarse.
+- [x] No se realizaron cambios de código de aplicación, migraciones de base de datos ni despliegues durante esta fase.
+
+**Observaciones de precisión:** los hallazgos P0/P1 representan bloqueos para la arquitectura SaaS objetivo, no una afirmación de que la aplicación clínica actual esté inoperativa. El análisis es estático y no certifica cumplimiento regulatorio ni sustituye pruebas dinámicas sobre datos productivos. La integración de especialidades debe decidirse explícitamente en Fase 2, dado que puede ser un catálogo global intencional.
+
+**Resultado final: FASE 1 CERRADA.** La arquitectura existente, las brechas, las decisiones de diseño, las dependencias y la estrategia de migración están documentadas y revisadas. El siguiente trabajo autorizado por el roadmap es la Fase 2: Multi-tenancy avanzado. El PR continúa en borrador; no se ha fusionado ni desplegado.
