@@ -49,7 +49,9 @@ def list_templates(
     # Shared legacy templates remain readable; clinic templates are visible
     # only inside their owning tenant.
     query = db.query(ConsentTemplate).filter(ConsentTemplate.active == "active")
-    if user.role != "superadmin":
+    if user.role == "superadmin":
+        query = query.filter(ConsentTemplate.tenant_id.is_(None))
+    else:
         query = query.filter(or_(ConsentTemplate.tenant_id.is_(None), ConsentTemplate.tenant_id == user.tenant_id))
     return [
         {"id": t.id, "code": t.code, "title": t.title, "version": t.version}
@@ -66,7 +68,9 @@ def get_template(
     query = db.query(ConsentTemplate).filter(
         ConsentTemplate.id == tid, ConsentTemplate.active == "active"
     )
-    if user.role != "superadmin":
+    if user.role == "superadmin":
+        query = query.filter(ConsentTemplate.tenant_id.is_(None))
+    else:
         query = query.filter(or_(ConsentTemplate.tenant_id.is_(None), ConsentTemplate.tenant_id == user.tenant_id))
     t = query.first()
     if not t:
