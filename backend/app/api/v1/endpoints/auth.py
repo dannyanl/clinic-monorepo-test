@@ -472,6 +472,12 @@ def password_change(
     locked_user.failed_login_attempts = 0
     locked_user.locked_until = None
     locked_user.token_version = (locked_user.token_version or 0) + 1
+    # A password change also invalidates every outstanding emailed reset link.
+    # Otherwise a link issued before the change could still take over the account.
+    db.query(PasswordResetToken).filter(
+        PasswordResetToken.user_id == locked_user.id,
+        PasswordResetToken.used.is_(False),
+    ).update({"used": True}, synchronize_session=False)
     db.query(RefreshToken).filter(
         RefreshToken.user_id == locked_user.id,
         RefreshToken.revoked.is_(False),
