@@ -15,9 +15,10 @@ router = APIRouter()
 def confirm(token: str, request: Request, db: Session = Depends(get_db)):
     try:
         data = signed_links.verify(token, salt="appt.confirm")
-    except ValueError as e:
+        appointment_id = int(data["appt_id"])
+    except (ValueError, KeyError, TypeError) as e:
         raise HTTPException(400, str(e))
-    a = db.query(Appointment).filter(Appointment.id == int(data["appt_id"])).with_for_update().first()
+    a = db.query(Appointment).filter(Appointment.id == appointment_id).with_for_update().first()
     if not a or a.deleted_at is not None:
         raise HTTPException(404, "Not found")
     if a.status == AppointmentStatus.CONFIRMED.value:
@@ -36,9 +37,10 @@ def confirm(token: str, request: Request, db: Session = Depends(get_db)):
 def cancel(token: str, request: Request, db: Session = Depends(get_db)):
     try:
         data = signed_links.verify(token, salt="appt.cancel")
-    except ValueError as e:
+        appointment_id = int(data["appt_id"])
+    except (ValueError, KeyError, TypeError) as e:
         raise HTTPException(400, str(e))
-    a = db.query(Appointment).filter(Appointment.id == int(data["appt_id"])).with_for_update().first()
+    a = db.query(Appointment).filter(Appointment.id == appointment_id).with_for_update().first()
     if not a or a.deleted_at is not None:
         raise HTTPException(404, "Not found")
     if a.status == AppointmentStatus.CANCELLED.value:
