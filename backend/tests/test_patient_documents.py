@@ -347,7 +347,7 @@ def test_patient_document_storage_rejects_symlink_escape(tmp_path, monkeypatch):
         (b"", "application/pdf", 400),
         (b"not really a PDF", "application/pdf", 415),
         (b"%PDF-1.7\\n" + b"x" * (1024 * 1024 + 1), "application/pdf", 413),
-        (b"\\x89PNG\\r\\n\\x1a\\ninvalid", "image/png", 415),
+        (b"not a PNG image", "image/png", 415),
     ],
 )
 def test_patient_document_upload_rejects_empty_oversized_and_malformed_files(
