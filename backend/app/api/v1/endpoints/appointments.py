@@ -68,13 +68,16 @@ def _patient_for_user(user: User, db: Session, override_id: int | None) -> Patie
         p = db.query(Patient).filter(
             Patient.user_id == user.id,
             Patient.tenant_id == user.tenant_id,
+            Patient.deleted_at.is_(None),
         ).first()
         if not p:
             raise HTTPException(404, "Patient profile missing")
         return p
     if not override_id:
         raise HTTPException(400, "patient_id required")
-    p = db.get(Patient, override_id)
+    p = db.query(Patient).filter(
+        Patient.id == override_id, Patient.deleted_at.is_(None)
+    ).first()
     if not p:
         raise HTTPException(404, "Patient not found")
     # Staff may access only their clinic or an active clinic in their network.
@@ -506,6 +509,8 @@ def get_appointment(
         Appointment.id == appt_id,
         Appointment.deleted_at.is_(None),
         Appointment.tenant_id.in_(tenant_scope_ids(user, db)),
+        Appointment.patient.has(Patient.deleted_at.is_(None)),
+        Appointment.doctor.has(Doctor.tenant_id == Appointment.tenant_id),
     ).options(
         joinedload(Appointment.doctor).joinedload(Doctor.user),
         joinedload(Appointment.patient).joinedload(Patient.user),
@@ -552,6 +557,10 @@ def update_appointment(appt_id: int, payload: AppointmentUpdate,
     if not a or a.deleted_at is not None:
         raise HTTPException(404, "Not found")
     assert_own_tenant(user, a.tenant_id, db)
+    if (not a.patient or a.patient.deleted_at is not None
+            or a.patient.tenant_id != a.tenant_id
+            or not a.doctor or a.doctor.tenant_id != a.tenant_id):
+        raise HTTPException(404, "Appointment not found")
 
     data = payload.model_dump(exclude_unset=True)
     if not data:
@@ -690,6 +699,10 @@ def check_in(appt_id: int, request: Request,
     if not a or a.deleted_at is not None:
         raise HTTPException(404, "Not found")
     assert_own_tenant(user, a.tenant_id, db)
+    if (not a.patient or a.patient.deleted_at is not None
+            or a.patient.tenant_id != a.tenant_id
+            or not a.doctor or a.doctor.tenant_id != a.tenant_id):
+        raise HTTPException(404, "Appointment not found")
     if user.role == "doctor" and (not a.doctor or a.doctor.user_id != user.id):
         raise HTTPException(403, "Doctors may only check in their own appointments")
     if a.status == AppointmentStatus.CHECKED_IN.value:
@@ -724,7 +737,10 @@ def delete_appointment(appt_id: int, request: Request, background: BackgroundTas
     assert_own_tenant(user, a.tenant_id, db)
 
     if user.role == "patient":
-        patient = db.query(Patient).filter(Patient.user_id == user.id, Patient.tenant_id == user.tenant_id).first()
+        patient = db.query(Patient).filter(
+            Patient.user_id == user.id, Patient.tenant_id == user.tenant_id,
+            Patient.deleted_at.is_(None),
+        ).first()
         if not patient or patient.id != a.patient_id:
             raise HTTPException(403, "Forbidden")
     if user.role == "doctor" and (not a.doctor or a.doctor.user_id != user.id):
