@@ -33,9 +33,13 @@ def answer(token: str, payload: AnswerIn, request: Request, db: Session = Depend
     ).with_for_update().first()
     if not s:
         raise HTTPException(404, "Not found")
-    appointment = db.query(Appointment).filter(
+    appointment = db.query(Appointment).join(
+        Patient, Appointment.patient_id == Patient.id
+    ).filter(
         Appointment.id == s.appointment_id,
         Appointment.deleted_at.is_(None),
+        Patient.tenant_id == Appointment.tenant_id,
+        Patient.deleted_at.is_(None),
     ).first()
     if not appointment or not appointment.patient or appointment.patient.deleted_at is not None:
         raise HTTPException(404, "Not found")
