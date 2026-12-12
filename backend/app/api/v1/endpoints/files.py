@@ -51,7 +51,9 @@ def _doctor_for_user(user: User, db: Session) -> Doctor:
 
 def _authorize_patient(user: User, patient: Patient, db: Session, action: str,
                        *, record_id: int | None = None) -> None:
-    if patient.deleted_at is not None:
+    if (patient.deleted_at is not None or not patient.user
+            or patient.user.deleted_at is not None
+            or patient.user.tenant_id != patient.tenant_id):
         raise HTTPException(404, "Patient not found")
     if user.role == "superadmin":
         block_superadmin_phi(user)
@@ -218,7 +220,7 @@ def download(att_id: int, request: Request, db: Session = Depends(get_db),
         tenant_id=patient.tenant_id, request=request,
     )
     return FileResponse(
-        path, filename=Path(att.filename).name,
+        path, filename=_safe_attachment_name(att.filename),
         media_type=att.content_type or "application/octet-stream",
         content_disposition_type="attachment",
         headers={"Cache-Control": "no-store", "Pragma": "no-cache", "X-Content-Type-Options": "nosniff"},
