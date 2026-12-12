@@ -8,6 +8,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.api.v1.dependencies.auth import get_current_active_user
+from app.core.audit import log_activity
+from app.models import RefreshToken
 from app.core.rate_limit import limiter
 from app.database.database import get_db
 from app.models import User
@@ -99,7 +101,16 @@ def confirm(
         raise HTTPException(503, "Authenticator encryption is not configured correctly") from exc
     if not valid:
         raise HTTPException(400, "Invalid code")
-    return {"detail": "2FA enabled"}
+    # A newly enabled factor changes the account's security posture. Revoke
+    # every pre-existing session so stolen sessions cannot bypass the new MFA.
+    user.token_version = (user.token_version or 0) + 1
+    db.query(RefreshToken).filter(
+        RefreshToken.user_id == user.id, RefreshToken.revoked.is_(False)
+    ).update({"revoked": True}, synchronize_session=False)
+    db.commit()
+    log_activity(db, user_id=user.id, action="user.two_factor_enabled",
+                 entity="user", entity_id=user.id, request=request)
+    return {"detail": "2FA enabled; sign in again"}
 
 
 @router.post("/disable")
@@ -119,4 +130,11 @@ def disable(
     if not valid:
         raise HTTPException(400, "Invalid code")
     totp_service.disable(db, user)
-    return {"detail": "2FA disabled"}
+    user.token_version = (user.token_version or 0) + 1
+    db.query(RefreshToken).filter(
+        RefreshToken.user_id == user.id, RefreshToken.revoked.is_(False)
+    ).update({"revoked": True}, synchronize_session=False)
+    db.commit()
+    log_activity(db, user_id=user.id, action="user.two_factor_disabled",
+                 entity="user", entity_id=user.id, request=request)
+    return {"detail": "2FA disabled; sign in again"}
