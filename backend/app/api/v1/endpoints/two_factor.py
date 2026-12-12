@@ -96,7 +96,7 @@ def confirm(
     if user.role == "patient":
         raise HTTPException(403, "2FA is for staff only")
     try:
-        valid = totp_service.confirm(db, user, payload.code)
+        valid = totp_service.confirm(db, user, payload.code, commit=False)
     except RuntimeError as exc:
         raise HTTPException(503, "Authenticator encryption is not configured correctly") from exc
     if not valid:
@@ -129,7 +129,7 @@ def disable(
         raise HTTPException(503, "Authenticator encryption is not configured correctly") from exc
     if not valid:
         raise HTTPException(400, "Invalid code")
-    totp_service.disable(db, user)
+    totp_service.disable(db, user, commit=False)
     user.token_version = (user.token_version or 0) + 1
     db.query(RefreshToken).filter(
         RefreshToken.user_id == user.id, RefreshToken.revoked.is_(False)
