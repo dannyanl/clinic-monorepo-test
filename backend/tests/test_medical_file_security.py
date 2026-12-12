@@ -172,7 +172,6 @@ def test_attachment_upload_rejects_empty_oversized_and_malformed_files(
 
     from fastapi import HTTPException
 
-    from app.api.v1 import endpoints as endpoints_package
     from app.api.v1.endpoints import files as files_endpoint
 
     monkeypatch.setattr(settings, "UPLOAD_DIR", str(tmp_path))
