@@ -111,8 +111,9 @@ def list_certificates(
         q = q.filter(MedicalCertificate.patient_id == patient_id)
     if me.role == Role.DOCTOR:
         doc = db.query(Doctor).filter(Doctor.user_id == me.id).first()
-        if doc:
-            q = q.filter(MedicalCertificate.doctor_id == doc.id)
+        if not doc:
+            raise HTTPException(403, "Doctor profile required")
+        q = q.filter(MedicalCertificate.doctor_id == doc.id)
     rows = q.order_by(MedicalCertificate.issued_at.desc()).all()
     log_phi_batch(
         db, user_id=me.id, action="read", resource="medical_certificate",
