@@ -2,6 +2,7 @@ from datetime import date, datetime, time, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
+from sqlalchemy import or_
 from sqlalchemy.orm import Session, joinedload
 
 from app.api.v1.dependencies.auth import get_current_active_user, require_permission
@@ -115,7 +116,7 @@ def patients_csv(request: Request, db: Session = Depends(get_db),
                  user: User = Depends(get_current_active_user)):
     block_superadmin_phi(user)
     ids = tenant_scope_ids(user, db)
-    patients = (
+    patient_query = (
         db.query(Patient)
         .options(joinedload(Patient.user))
         .filter(
@@ -123,8 +124,25 @@ def patients_csv(request: Request, db: Session = Depends(get_db),
             Patient.tenant_id.in_(ids),
             Patient.user.has(User.deleted_at.is_(None) & (User.tenant_id == Patient.tenant_id)),
         )
-        .all()
     )
+    if user.role == "doctor":
+        doctor = db.query(Doctor).filter(
+            Doctor.user_id == user.id, Doctor.tenant_id == user.tenant_id
+        ).first()
+        if not doctor:
+            raise HTTPException(403, "Doctor profile required")
+        record_patients = db.query(MedicalRecord.patient_id).filter(
+            MedicalRecord.doctor_id == doctor.id
+        )
+        appointment_patients = db.query(Appointment.patient_id).filter(
+            Appointment.doctor_id == doctor.id,
+            Appointment.tenant_id == doctor.tenant_id,
+            Appointment.deleted_at.is_(None),
+        )
+        patient_query = patient_query.filter(
+            or_(Patient.id.in_(record_patients), Patient.id.in_(appointment_patients))
+        )
+    patients = patient_query.all()
     rows = [[
         patient.id,
         patient.user.full_name if patient.user else "",
