@@ -2,6 +2,8 @@
 import re
 import sys
 
+from cryptography.fernet import Fernet
+
 from app.config.settings import settings
 from app.core.logging import log
 
@@ -42,17 +44,34 @@ def run_startup_checks() -> None:
         if settings.SIGNED_LINK_SECRET in _INSECURE_SECRETS or _is_weak_secret(settings.SIGNED_LINK_SECRET):
             errors.append("SIGNED_LINK_SECRET is set to an insecure default. Set a strong random value (>=32 chars).")
 
-        if settings.FIRST_ADMIN_PASSWORD in _INSECURE_PASSWORDS:
+        if settings.FIRST_ADMIN_PASSWORD in _INSECURE_PASSWORDS or len(settings.FIRST_ADMIN_PASSWORD) < 12:
             errors.append(
-                "FIRST_ADMIN_PASSWORD is set to a well-known default. "
-                "Change it before deploying."
+                "FIRST_ADMIN_PASSWORD is set to a weak/default value. "
+                "Use a unique password with at least 12 characters."
             )
+
+        if settings.SUPERADMIN_PASSWORD in _INSECURE_PASSWORDS or len(settings.SUPERADMIN_PASSWORD) < 12:
+            errors.append(
+                "SUPERADMIN_PASSWORD is set to a weak/default value. "
+                "Use a unique password with at least 12 characters."
+            )
+
+        if not settings.TOTP_ENCRYPTION_KEY:
+            errors.append("TOTP_ENCRYPTION_KEY is required in production to protect authenticator secrets.")
+        else:
+            try:
+                Fernet(settings.TOTP_ENCRYPTION_KEY.encode("ascii"))
+            except (ValueError, UnicodeEncodeError):
+                errors.append("TOTP_ENCRYPTION_KEY is invalid; provide a valid Fernet key.")
 
         if not settings.SMTP_HOST:
             log.warning("startup_check_warn", msg="SMTP_HOST not configured — email notifications disabled.")
 
         if not settings.SENTRY_DSN:
             log.warning("startup_check_warn", msg="SENTRY_DSN not configured — error tracking disabled.")
+
+        if not settings.REDIS_URL:
+            log.warning("startup_check_warn", msg="REDIS_URL not configured — rate limits use per-process memory storage.")
 
         if "localhost" in settings.PUBLIC_FRONTEND_URL:
             errors.append("PUBLIC_FRONTEND_URL still points to localhost. Set the real production URL.")
