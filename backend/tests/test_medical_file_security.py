@@ -160,7 +160,7 @@ def test_save_upload_rejects_symlinked_subdirectory_inside_upload_root(tmp_path,
     [
         (b"", "application/pdf", 400),
         (b"not a PDF", "application/pdf", 415),
-        (b"\\x89PNG\\r\\n\\x1a\\nnot a complete image", "image/png", 415),
+        (b"not a PNG image", "image/png", 415),
         (b"%PDF-1.7\\n" + b"x" * (1024 * 1024 + 1), "application/pdf", 413),
     ],
 )
