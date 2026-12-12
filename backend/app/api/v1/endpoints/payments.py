@@ -239,7 +239,7 @@ def manual_mark_paid(payment_id: int, request: Request,
         raise HTTPException(409, "Only manual payments can be marked paid by staff")
     if p.status != PaymentStatus.PENDING.value:
         raise HTTPException(409, "Only pending payments can be marked paid")
-    mark_paid(db, payment_id)
+    mark_paid(db, payment_id, commit=False)
     log_phi(db, user_id=user.id, patient_id=appt.patient_id, action="update",
             resource="payment", resource_id=p.id, tenant_id=appt.tenant_id,
             request=request)
