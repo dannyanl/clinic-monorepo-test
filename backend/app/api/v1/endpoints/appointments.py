@@ -735,6 +735,10 @@ def delete_appointment(appt_id: int, request: Request, background: BackgroundTas
     if not a or a.deleted_at is not None:
         raise HTTPException(404, "Not found")
     assert_own_tenant(user, a.tenant_id, db)
+    if (not a.patient or a.patient.deleted_at is not None
+            or a.patient.tenant_id != a.tenant_id
+            or not a.doctor or a.doctor.tenant_id != a.tenant_id):
+        raise HTTPException(404, "Appointment not found")
 
     if user.role == "patient":
         patient = db.query(Patient).filter(
