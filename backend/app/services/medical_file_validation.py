@@ -42,6 +42,12 @@ def validate_medical_upload(filename: str | None, mime_type: str, content: bytes
             return True
 
         if mime_type.startswith("image/"):
+            if mime_type == "image/jpeg" and not content.endswith(b"\\xff\\xd9"):
+                return False
+            if mime_type == "image/png" and not content.endswith(b"\\x00\\x00\\x00\\x00IEND\\xaeB`\\x82"):
+                return False
+            if mime_type == "image/webp" and int.from_bytes(content[4:8], "little") + 8 != len(content):
+                return False
             expected = {
                 "image/jpeg": "JPEG",
                 "image/png": "PNG",
