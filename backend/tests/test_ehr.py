@@ -218,3 +218,39 @@ def test_public_prescription_verification_does_not_return_patient_or_drug_detail
     assert "patient" not in body
     assert "items" not in body
     assert "diagnosis" not in body
+
+
+def test_doctor_patient_directory_and_search_are_assignment_scoped(client, admin_token):
+    suffix = uuid4().hex[:10]
+    doctor_a, doctor_a_email = _create_doctor(client, admin_token, suffix + "a")
+    doctor_b, _ = _create_doctor(client, admin_token, suffix + "b")
+    patient_a = _create_patient(client, admin_token, suffix + "a")
+    patient_b = _create_patient(client, admin_token, suffix + "b")
+
+    for doctor_id, patient_id in ((doctor_a, patient_a), (doctor_b, patient_b)):
+        created = client.post(
+            "/api/v1/medical-records",
+            headers=_headers(admin_token),
+            json={"patient_id": patient_id, "doctor_id": doctor_id, "diagnosis": "Private"},
+        )
+        assert created.status_code == 201, created.text
+
+    login = client.post("/api/v1/auth/login", json={
+        "email": doctor_a_email, "password": "SecurePass123!",
+    })
+    assert login.status_code == 200, login.text
+    headers = _headers(login.json()["access_token"])
+
+    directory = client.get("/api/v1/patients/", headers=headers)
+    assert directory.status_code == 200, directory.text
+    directory_ids = {item["id"] for item in directory.json()}
+    assert patient_a in directory_ids
+    assert patient_b not in directory_ids
+
+    foreign_detail = client.get(f"/api/v1/patients/{patient_b}", headers=headers)
+    assert foreign_detail.status_code == 404
+
+    search = client.get("/api/v1/search?q=Patient", headers=headers)
+    assert search.status_code == 200, search.text
+    search_ids = {item["id"] for item in search.json()["patients"]}
+    assert patient_b not in search_ids
