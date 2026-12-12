@@ -1,4 +1,8 @@
-from sqlalchemy import Column, DateTime, ForeignKey, Index, Integer, String, Text, func
+import hashlib
+import json
+
+from sqlalchemy import Column, DateTime, ForeignKey, Index, Integer, String, Text, event, func
+from sqlalchemy.orm import Session
 
 from app.database.database import Base
 
@@ -35,3 +39,25 @@ class ConsentSignature(Base):
     ip = Column(String(64))
     user_agent = Column(String(255))
     snapshot = Column(Text, nullable=False)
+    snapshot_code = Column(String(64), nullable=True)
+    snapshot_title = Column(String(255), nullable=True)
+    snapshot_sha256 = Column(String(64), nullable=True)
+    signature_sha256 = Column(String(64), nullable=True)
+
+
+def consent_digest(value: dict) -> str:
+    """Stable SHA-256 digest for the canonical consent payload."""
+    encoded = json.dumps(
+        value, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+@event.listens_for(ConsentSignature, "before_update")
+def _reject_consent_signature_update(mapper, connection, target) -> None:
+    raise ValueError("Consent signatures are immutable")
+
+
+@event.listens_for(ConsentSignature, "before_delete")
+def _reject_consent_signature_delete(mapper, connection, target) -> None:
+    raise ValueError("Consent signatures are immutable")
