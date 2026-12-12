@@ -1,4 +1,5 @@
 """Patient-uploaded medical history documents with bounded, tenant-scoped storage."""
+import os
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -14,7 +15,7 @@ from app.core.phi_audit import log_phi
 from app.core.tenant_guard import block_superadmin_phi, tenant_scope_ids
 from app.database.database import get_db
 from app.models import Doctor, MedicalRecord, Patient, PatientDocument, User
-from app.services.storage_service import open_for_download
+from app.services.storage_service import _reject_symlink_components, open_for_download
 
 router = APIRouter()
 
@@ -90,7 +91,10 @@ def _patient_for_request(
         raise HTTPException(404, "Patient not found")
 
     if user.role == "doctor":
-        doctor = db.query(Doctor).filter(Doctor.user_id == user.id).first()
+        doctor = db.query(Doctor).filter(
+            Doctor.user_id == user.id,
+            Doctor.tenant_id == user.tenant_id,
+        ).first()
         if not doctor:
             raise HTTPException(403, "Doctor profile required")
         has_record = (
@@ -111,11 +115,13 @@ def _patient_for_request(
 def _safe_document_directory(patient_id: int) -> Path:
     root = Path(settings.UPLOAD_DIR).resolve()
     candidate = root / "patient_docs" / str(patient_id)
+    _reject_symlink_components(candidate, root)
     try:
         candidate.resolve().relative_to(root)
     except ValueError as exc:
         raise ValueError("Document directory escapes upload root") from exc
     candidate.mkdir(parents=True, exist_ok=True)
+    _reject_symlink_components(candidate, root)
     resolved = candidate.resolve()
     try:
         resolved.relative_to(root)
@@ -134,11 +140,12 @@ def _safe_upload_name(filename: str | None) -> str:
 
 def _remove_stored_file(path: str) -> None:
     root = Path(settings.UPLOAD_DIR).resolve()
-    candidate = Path(path).resolve()
+    candidate = Path(os.path.abspath(path))
     try:
         candidate.relative_to(root)
     except ValueError as exc:
         raise ValueError("Document path escapes upload directory") from exc
+    _reject_symlink_components(candidate, root)
     if candidate.is_file():
         candidate.unlink()
 
