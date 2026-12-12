@@ -12,7 +12,7 @@ class PHIAccessLog(Base):
     # must survive patient, user, and clinic deletion.
     tenant_id = Column(Integer, index=True)
     user_id = Column(Integer, index=True)
-    patient_id = Column(Integer, nullable=False, index=True)
+    patient_id = Column(Integer, nullable=True, index=True)
     action = Column(String(32), nullable=False)
     resource = Column(String(64), nullable=False)
     resource_id = Column(Integer)
