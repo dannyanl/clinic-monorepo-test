@@ -34,6 +34,7 @@ def record_pdf(record_id: int, request: Request, db: Session = Depends(get_db),
             Patient.id == rec.patient_id,
             Patient.tenant_id == user.tenant_id,
             Patient.deleted_at.is_(None),
+            Patient.user.has(User.deleted_at.is_(None) & (User.tenant_id == Patient.tenant_id)),
         ).first()
         if not own:
             raise HTTPException(404, "Medical record not found")
