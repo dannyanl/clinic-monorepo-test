@@ -1,8 +1,11 @@
 from uuid import uuid4
 
+import pytest
+
 from app.core.security import hash_password
 from app.database.database import SessionLocal
-from app.models import PHIAccessLog, Patient, Tenant, User
+from app.models import ConsentSignature, PHIAccessLog, Patient, Tenant, User
+from app.models.consent import consent_digest
 
 
 def _headers(token):
@@ -96,6 +99,39 @@ def test_consent_signatures_preserve_version_and_reject_duplicate(client, admin_
     history = client.get("/api/v1/consents/me", headers=patient_headers)
     assert history.status_code == 200, history.text
     assert [item["template_version"] for item in history.json()] == [2, 1]
+
+    db = SessionLocal()
+    try:
+        signature = db.query(ConsentSignature).filter(
+            ConsentSignature.id == signed.json()["id"]
+        ).one()
+        assert signature.snapshot_code == f"privacy-{suffix}"
+        assert signature.snapshot_title == "Privacy consent"
+        assert signature.snapshot_sha256 == consent_digest({
+            "template_id": template_id,
+            "code": f"privacy-{suffix}",
+            "title": "Privacy consent",
+            "version": 1,
+            "body": "Version one terms",
+        })
+        assert signature.signature_sha256
+        signature.signature_text = "tampered"
+        with pytest.raises(ValueError, match="immutable"):
+            db.flush()
+        db.rollback()
+
+        signature = db.query(ConsentSignature).filter(
+            ConsentSignature.id == signed.json()["id"]
+        ).one()
+        db.delete(signature)
+        with pytest.raises(ValueError, match="immutable"):
+            db.flush()
+        db.rollback()
+        assert db.query(ConsentSignature).filter(
+            ConsentSignature.id == signed.json()["id"]
+        ).one_or_none() is not None
+    finally:
+        db.close()
 
 
 def test_consent_signature_text_matches_database_limit(client, admin_token):
