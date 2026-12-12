@@ -54,6 +54,14 @@ LOCKOUT_THRESHOLD = 5
 LOCKOUT_MINUTES = 15
 
 
+def _record_failed_login(db: Session, user: User) -> None:
+    user.failed_login_attempts = (user.failed_login_attempts or 0) + 1
+    if user.failed_login_attempts >= LOCKOUT_THRESHOLD:
+        user.locked_until = now_utc() + timedelta(minutes=LOCKOUT_MINUTES)
+        user.failed_login_attempts = 0
+    db.commit()
+
+
 class LoginWith2FA(LoginRequest):
     totp_code: str | None = None
 
@@ -317,11 +325,7 @@ def login(request: Request, payload: LoginWith2FA, db: Session = Depends(get_db)
     if user.locked_until and user.locked_until > now_utc():
         raise HTTPException(status.HTTP_423_LOCKED, "Account temporarily locked")
     if not verify_password(payload.password, user.hashed_password):
-        user.failed_login_attempts = (user.failed_login_attempts or 0) + 1
-        if user.failed_login_attempts >= LOCKOUT_THRESHOLD:
-            user.locked_until = now_utc() + timedelta(minutes=LOCKOUT_MINUTES)
-            user.failed_login_attempts = 0
-        db.commit()
+        _record_failed_login(db, user)
         raise invalid
     if not user.is_active:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Inactive user")
@@ -335,8 +339,10 @@ def login(request: Request, payload: LoginWith2FA, db: Session = Depends(get_db)
     try:
         if user.two_factor_enabled or totp_service.is_enabled(db, user):
             if not payload.totp_code:
+                _record_failed_login(db, user)
                 raise HTTPException(401, "TOTP code required")
             if not totp_service.verify_code(db, user, payload.totp_code):
+                _record_failed_login(db, user)
                 raise HTTPException(401, "Invalid TOTP code")
     except RuntimeError as exc:
         raise HTTPException(
