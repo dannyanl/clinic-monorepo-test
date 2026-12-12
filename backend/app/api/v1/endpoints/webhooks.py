@@ -242,9 +242,6 @@ async def stripe_webhook(
     if payment is not None:
         _audit_webhook_payment(db, payment, request)
     else:
-        if payment is not None:
-        _audit_webhook_payment(db, payment, request)
-    else:
         db.commit()
     return {"received": True}
 
@@ -410,5 +407,8 @@ async def paypal_webhook(request: Request, db: Session = Depends(get_db)):
                 raise HTTPException(409, "Partial PayPal refunds require manual reconciliation")
             _transition(payment, PaymentStatus.REFUNDED)
 
-    db.commit()
+    if payment is not None:
+        _audit_webhook_payment(db, payment, request)
+    else:
+        db.commit()
     return {"received": True}
