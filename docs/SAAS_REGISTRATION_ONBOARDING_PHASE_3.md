@@ -1,6 +1,6 @@
 # SaaS Phase 3 — Clinic registration and onboarding
 
-Status: implementation on the isolated audit branch; CI verification pending.
+Status: implemented on the isolated audit branch; CI run #464 passed all required jobs (backend-tests, postgres-2fa-integration, frontend-checks).
 
 ## Registration lifecycle
 
