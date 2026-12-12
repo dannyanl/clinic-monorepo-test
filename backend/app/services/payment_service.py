@@ -10,7 +10,8 @@ from app.models import Payment, PaymentProvider, PaymentStatus
 def create_payment(db: Session, *, appointment_id: int, amount: Decimal,
                    currency: str | None = None,
                    provider: PaymentProvider = PaymentProvider.MANUAL,
-                   success_url: str = "", cancel_url: str = "") -> Payment:
+                   success_url: str = "", cancel_url: str = "",
+                   commit: bool = True) -> Payment:
     resolved_currency = currency or settings.DEFAULT_CURRENCY
 
     p = Payment(
@@ -131,17 +132,25 @@ def create_payment(db: Session, *, appointment_id: int, amount: Decimal,
             log.exception("paypal_order_failed", error=str(exc))
             raise RuntimeError("PayPal checkout could not be created") from exc
 
-    db.commit()
-    db.refresh(p)
+    if commit:
+        db.commit()
+        db.refresh(p)
+    else:
+        db.flush()
     return p
 
 
-def mark_paid(db: Session, payment_id: int, provider_ref: str | None = None) -> Payment | None:
+def mark_paid(
+    db: Session, payment_id: int, provider_ref: str | None = None, *, commit: bool = True
+) -> Payment | None:
     p = db.get(Payment, payment_id)
     if not p:
         return None
     p.status = PaymentStatus.PAID.value
     if provider_ref:
         p.provider_ref = provider_ref
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
     return p
