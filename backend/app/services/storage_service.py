@@ -28,9 +28,17 @@ def save_upload(file: UploadFile, *, subdir: str = "general") -> tuple[str, int]
     if len(ext) > 10 or not ext[1:].isalnum():
         ext = ""
     target = base / f"{uuid4().hex}{ext}"
-    with target.open("xb") as out:
-        shutil.copyfileobj(file.file, out)
-    return str(target), target.stat().st_size
+    try:
+        with target.open("xb") as out:
+            shutil.copyfileobj(file.file, out)
+        return str(target), target.stat().st_size
+    except BaseException:
+        # A failed or interrupted copy must never leave an orphaned partial PHI file.
+        try:
+            target.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
 
 
 def open_for_download(storage_path: str) -> Path:
