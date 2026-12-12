@@ -213,3 +213,43 @@ class TestRoleIsolation:
             headers=_auth_headers(admin_token),
         )
         assert response.status_code == 409, response.text
+
+
+
+def test_receptionist_without_patient_export_permission_cannot_export_patient_csv(client):
+    from uuid import uuid4
+    from app.core.security import hash_password
+    from app.database.database import SessionLocal
+    from app.models import Tenant, User
+
+    suffix = uuid4().hex[:10]
+    db = SessionLocal()
+    try:
+        tenant = Tenant(
+            slug=f"export-guard-{suffix}", name="Export Guard Clinic", status="active"
+        )
+        db.add(tenant)
+        db.flush()
+        receptionist = User(
+            email=f"receptionist-export-{suffix}@test.local",
+            full_name="Receptionist Export Guard",
+            hashed_password=hash_password("SecurePass123!"),
+            role="receptionist",
+            tenant_id=tenant.id,
+            is_active=True,
+        )
+        db.add(receptionist)
+        db.commit()
+        email = receptionist.email
+    finally:
+        db.close()
+
+    login = client.post("/api/v1/auth/login", json={
+        "email": email, "password": "SecurePass123!",
+    })
+    assert login.status_code == 200, login.text
+    response = client.get(
+        "/api/v1/exports/patients.csv",
+        headers={"Authorization": f"Bearer {login.json()['access_token']}"},
+    )
+    assert response.status_code == 403, response.text
