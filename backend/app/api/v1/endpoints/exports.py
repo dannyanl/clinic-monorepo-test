@@ -36,6 +36,10 @@ def _appt_rows(
     ).filter(
         Appointment.tenant_id.in_(ids),
         Appointment.deleted_at.is_(None),
+        Appointment.patient.has(
+            Patient.deleted_at.is_(None) & (Patient.tenant_id == Appointment.tenant_id)
+        ),
+        Appointment.doctor.has(Doctor.tenant_id == Appointment.tenant_id),
     )
     if from_date:
         q = q.filter(
@@ -114,7 +118,11 @@ def patients_csv(request: Request, db: Session = Depends(get_db),
     patients = (
         db.query(Patient)
         .options(joinedload(Patient.user))
-        .filter(Patient.deleted_at.is_(None), Patient.tenant_id.in_(ids))
+        .filter(
+            Patient.deleted_at.is_(None),
+            Patient.tenant_id.in_(ids),
+            Patient.user.has(User.deleted_at.is_(None) & (User.tenant_id == Patient.tenant_id)),
+        )
         .all()
     )
     rows = [[
