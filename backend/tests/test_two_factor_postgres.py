@@ -57,7 +57,7 @@ def test_postgres_migrations_reached_pending_totp_rotation_head():
         revision = db.execute(
             text("SELECT version_num FROM alembic_version")
         ).scalar_one()
-        assert revision == "0021_consent_template_tenant"
+        assert revision == "0022_immutable_consent_signatures"
 
         columns = {
             column["name"]
@@ -85,6 +85,21 @@ def test_postgres_migrations_reached_pending_totp_rotation_head():
             and index.get("unique") is True
             for index in consent_indexes
         )
+
+        signature_columns = {
+            column["name"]
+            for column in inspect(db.get_bind()).get_columns("consent_signatures")
+        }
+        assert {
+            "snapshot_code", "snapshot_title", "snapshot_sha256", "signature_sha256"
+        } <= signature_columns
+        trigger = db.execute(text("""
+            SELECT tgname FROM pg_trigger
+            WHERE tgrelid = 'consent_signatures'::regclass
+              AND tgname = 'trg_consent_signatures_immutable'
+              AND NOT tgisinternal
+        """)).scalar_one_or_none()
+        assert trigger == "trg_consent_signatures_immutable"
     finally:
         db.close()
 
