@@ -253,3 +253,28 @@ def test_receptionist_without_patient_export_permission_cannot_export_patient_cs
         headers={"Authorization": f"Bearer {login.json()['access_token']}"},
     )
     assert response.status_code == 403, response.text
+
+
+
+def test_staff_endpoint_cannot_create_or_promote_clinic_admin(client, admin_token):
+    create = client.post(
+        "/api/v1/staff",
+        headers=_auth_headers(admin_token),
+        json={
+            "email": "staff-admin-escalation@test.local",
+            "full_name": "Forbidden Clinic Admin",
+            "password": "StrongPass123!",
+            "role": "admin",
+        },
+    )
+    assert create.status_code == 422, create.text
+
+    staff = _create_staff(
+        client, admin_token, email="staff-promotion@test.local", role="nurse"
+    )
+    promote = client.patch(
+        f"/api/v1/staff/{staff['id']}",
+        headers=_auth_headers(admin_token),
+        json={"role": "admin"},
+    )
+    assert promote.status_code == 422, promote.text
