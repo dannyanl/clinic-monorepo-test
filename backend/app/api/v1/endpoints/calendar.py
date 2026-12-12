@@ -8,7 +8,7 @@ from app.api.v1.dependencies.auth import get_current_active_user, require_permis
 from app.core.permissions import Role
 from app.core.tenant_guard import tenant_scope_ids
 from app.database.database import get_db
-from app.models import Appointment, AppointmentStatus, Doctor, Patient
+from app.models import Appointment, AppointmentStatus, Doctor, Patient, User
 from app.services import signed_links
 from app.services.ical_service import doctor_calendar
 
@@ -48,7 +48,7 @@ def doctor_ics(doctor_id: int, token: str, db: Session = Depends(get_db)):
         "telemedicine_url": None,
     } for a in appts]
     body = doctor_calendar(doctor.user.full_name, serialized)
-    return Response(body, media_type="text/calendar")
+    return Response(body, media_type="text/calendar", headers={"Cache-Control": "no-store", "Pragma": "no-cache"})
 
 
 @router.get("/doctor/{doctor_id}/subscribe-url")
