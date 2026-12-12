@@ -1,9 +1,10 @@
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy import or_
 from sqlalchemy.orm import Session, joinedload
 
 from app.api.v1.dependencies.auth import get_current_active_user, require_permission
 from app.core.permissions import Role
+from app.core.phi_audit import log_phi_batch
 from app.core.tenant_guard import block_superadmin_phi, tenant_scope_ids
 from app.database.database import get_db
 from app.models import Doctor, Patient, User
@@ -15,6 +16,7 @@ router = APIRouter()
            dependencies=[Depends(require_permission("patients", "read",
                            Role.ADMIN, Role.DOCTOR, Role.RECEPTIONIST))])
 def search(q: str = Query(..., min_length=2),
+           request: Request = None,
            user: User = Depends(get_current_active_user),
            db: Session = Depends(get_db)):
     block_superadmin_phi(user)
@@ -34,6 +36,14 @@ def search(q: str = Query(..., min_length=2),
         .filter(Doctor.tenant_id.in_(ids))
         .filter(or_(User.full_name.ilike(like), Doctor.license_number.ilike(like)))
         .limit(20).all()
+    )
+    log_phi_batch(
+        db, user_id=user.id, action="read", resource="patient_search",
+        request=request,
+        accesses=[
+            {"patient_id": patient.id, "tenant_id": patient.tenant_id, "resource_id": patient.id}
+            for patient in patients
+        ],
     )
     return {
         "patients": [
