@@ -1,9 +1,12 @@
+import io
+
 import pytest
 from fastapi import UploadFile
 from starlette.datastructures import Headers
 
 from app.api.v1.endpoints.files import _safe_attachment_name, _valid_file_signature
 from app.config.settings import settings
+from app.services import storage_service
 from app.services.storage_service import open_for_download, save_upload
 
 
@@ -11,11 +14,11 @@ from app.services.storage_service import open_for_download, save_upload
     ("mime", "header"),
     [
         ("application/pdf", b"%PDF-1.7"),
-        ("image/jpeg", b"\xff\xd8\xff"),
-        ("image/png", b"\x89PNG\r\n\x1a\n"),
+        ("image/jpeg", b"\\xff\\xd8\\xff"),
+        ("image/png", b"\\x89PNG\\r\\n\\x1a\\n"),
         ("image/webp", b"RIFF0000WEBP"),
-        ("application/msword", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"),
-        ("application/vnd.openxmlformats-officedocument.wordprocessingml.document", b"PK\x03\x04"),
+        ("application/msword", b"\\xd0\\xcf\\x11\\xe0\\xa1\\xb1\\x1a\\xe1"),
+        ("application/vnd.openxmlformats-officedocument.wordprocessingml.document", b"PK\\x03\\x04"),
         ("text/plain", b"plain text"),
     ],
 )
@@ -28,11 +31,11 @@ def test_accepts_matching_file_signatures(mime, header):
     [
         ("application/pdf", b"not a pdf"),
         ("image/jpeg", b"plain text"),
-        ("image/png", b"\x89PNG"),
+        ("image/png", b"\\x89PNG"),
         ("image/webp", b"RIFF0000NOPE"),
-        ("application/msword", b"PK\x03\x04"),
+        ("application/msword", b"PK\\x03\\x04"),
         ("application/vnd.openxmlformats-officedocument.wordprocessingml.document", b"not zip"),
-        ("text/plain", b"binary\x00data"),
+        ("text/plain", b"binary\\x00data"),
     ],
 )
 def test_rejects_mismatched_file_signatures(mime, header):
@@ -64,14 +67,13 @@ def test_open_for_download_returns_existing_file_inside_upload_root(tmp_path, mo
 def test_save_upload_rejects_path_traversal_subdirectory(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "UPLOAD_DIR", str(tmp_path / "uploads"))
     upload = UploadFile(
-        file=__import__("io").BytesIO(b"content"),
+        file=io.BytesIO(b"content"),
         filename="file.pdf",
         headers=Headers({"content-type": "application/pdf"}),
     )
 
     with pytest.raises(ValueError):
         save_upload(upload, subdir="../outside")
-
 
 
 def test_attachment_filename_strips_windows_path_components():
@@ -86,10 +88,32 @@ def test_save_upload_rejects_symlinked_subdirectory_escape(tmp_path, monkeypatch
     (upload_root / "patient_1").symlink_to(outside, target_is_directory=True)
     monkeypatch.setattr(settings, "UPLOAD_DIR", str(upload_root))
     upload = UploadFile(
-        file=__import__("io").BytesIO(b"content"),
+        file=io.BytesIO(b"content"),
         filename="file.pdf",
         headers=Headers({"content-type": "application/pdf"}),
     )
 
     with pytest.raises(ValueError):
         save_upload(upload, subdir="patient_1")
+
+
+def test_save_upload_removes_partial_file_when_storage_copy_fails(tmp_path, monkeypatch):
+    upload_root = tmp_path / "uploads"
+    monkeypatch.setattr(settings, "UPLOAD_DIR", str(upload_root))
+    upload = UploadFile(
+        file=io.BytesIO(b"partial medical data"),
+        filename="record.pdf",
+        headers=Headers({"content-type": "application/pdf"}),
+    )
+
+    def fail_after_partial_copy(source, destination):
+        destination.write(source.read(7))
+        raise OSError("simulated storage failure")
+
+    monkeypatch.setattr(storage_service.shutil, "copyfileobj", fail_after_partial_copy)
+
+    with pytest.raises(OSError, match="simulated storage failure"):
+        save_upload(upload, subdir="patient_123")
+
+    patient_dir = upload_root / "patient_123"
+    assert not patient_dir.exists() or list(patient_dir.iterdir()) == []
