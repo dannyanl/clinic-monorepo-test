@@ -25,7 +25,7 @@ def doctor_ics(doctor_id: int, token: str, db: Session = Depends(get_db)):
         raise HTTPException(403, "Token mismatch")
 
     doctor = db.get(Doctor, doctor_id, options=[joinedload(Doctor.user)])
-    if not doctor:
+    if not doctor or not doctor.user or not doctor.user.is_active:
         raise HTTPException(404, "Not found")
 
     horizon = datetime.now(timezone.utc) - timedelta(days=30)
