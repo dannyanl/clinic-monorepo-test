@@ -8,8 +8,8 @@ from app.core.startup_checks import run_startup_checks
 def _production_settings(monkeypatch):
     values = {
         "ENVIRONMENT": "production",
-        "SECRET_KEY": "a" * 48,
-        "SIGNED_LINK_SECRET": "b" * 48,
+        "SECRET_KEY": "TestKey-2026-" + "aB3x" * 10,
+        "SIGNED_LINK_SECRET": "LinkKey-2026-" + "cD4y" * 10,
         "FIRST_ADMIN_PASSWORD": "FirstAdmin-Unique-Password-2026",
         "SUPERADMIN_PASSWORD": "SuperAdmin-Unique-Password-2026",
         "ALGORITHM": "HS256",
@@ -36,7 +36,7 @@ def test_production_startup_accepts_explicit_secure_configuration(monkeypatch):
         ("BACKEND_CORS_ORIGINS", ["*"], "wildcard CORS"),
         ("BACKEND_CORS_ORIGINS", ["http://app.example.com"], "HTTPS origin"),
         ("PUBLIC_FRONTEND_URL", "http://app.example.com", "HTTPS origin"),
-        ("SIGNED_LINK_SECRET", "a" * 48, "different from SECRET_KEY"),
+        ("SIGNED_LINK_SECRET", "TestKey-2026-" + "aB3x" * 10, "different from SECRET_KEY"),
         ("ALGORITHM", "none", "must be HS256"),
     ],
 )
