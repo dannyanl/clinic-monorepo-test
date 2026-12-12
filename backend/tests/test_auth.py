@@ -118,6 +118,8 @@ def test_new_login_invalidates_previous_session(client):
 
 
 def test_public_admin_registration_is_disabled_by_default(client):
+    from app.core.rate_limit import limiter
+    limiter._storage.reset()
     response = client.post("/api/v1/auth/register/admin", json={
         "email": "new-clinic-admin@clinic.app",
         "password": "Strong123!",
@@ -649,6 +651,8 @@ def test_password_change_invalidates_outstanding_reset_links(client):
 
 
 def test_public_clinic_registration_requires_verification_and_onboarding(client, monkeypatch):
+    from app.core.rate_limit import limiter
+    limiter._storage.reset()
     from app.config.settings import settings
     from app.models import EmailVerificationToken, Tenant
     from app.core.security import hash_opaque_token
@@ -771,6 +775,8 @@ def test_public_clinic_registration_requires_verification_and_onboarding(client,
 
 
 def test_clinic_registration_validates_timezone_currency_and_coordinates(client, monkeypatch):
+    from app.core.rate_limit import limiter
+    limiter._storage.reset()
     from app.config.settings import settings
     monkeypatch.setattr(settings, "ALLOW_PUBLIC_CLINIC_REGISTRATION", True)
     base = {
@@ -788,6 +794,8 @@ def test_clinic_registration_validates_timezone_currency_and_coordinates(client,
 
 
 def test_email_verification_resend_is_generic_and_invalidates_previous_token(client, monkeypatch):
+    from app.core.rate_limit import limiter
+    limiter._storage.reset()
     from app.config.settings import settings
     from app.models import EmailVerificationToken, User
     from app.database.database import SessionLocal
