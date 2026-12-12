@@ -57,19 +57,25 @@ def test_postgres_migrations_reached_pending_totp_rotation_head():
         revision = db.execute(
             text("SELECT version_num FROM alembic_version")
         ).scalar_one()
-        assert revision == "0019_unique_consent_signatures"
+        assert revision == "0021_consent_template_tenant"
 
         columns = {
             column["name"]
             for column in inspect(db.get_bind()).get_columns("two_factor_secrets")
         }
-        assert {"secret", "pending_secret", "backup_codes", "pending_backup_codes"} <= columns
+        assert {"secret", "pending_secret", "backup_codes", "pending_backup_codes", "last_used_step"} <= columns
 
         consent_column_info = {
             column["name"]: column
             for column in inspect(db.get_bind()).get_columns("consent_signatures")
         }
         assert "template_version" in consent_column_info
+
+        template_columns = {
+            column["name"]
+            for column in inspect(db.get_bind()).get_columns("consent_templates")
+        }
+        assert "tenant_id" in template_columns
         # Existing signatures cannot be assigned a historical version reliably.
         assert consent_column_info["template_version"]["nullable"] is True
 
