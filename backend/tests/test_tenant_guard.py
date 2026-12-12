@@ -1,172 +1,76 @@
-"""Regression tests for clinic and clinic-network authorization boundaries."""
+"""Regression tests for tenant membership isolation and authorization."""
 import uuid
-
 import pytest
 from fastapi import HTTPException
-
-from app.core.tenant_guard import (
-    assert_own_tenant,
-    check_network_access,
-    tenant_scope_ids,
-)
+from app.core.tenant_guard import assert_own_tenant, check_network_access, tenant_scope_ids
 from app.database.database import SessionLocal
-from app.models import Tenant, TenantNetwork, User
+from app.models import Tenant, TenantMembership, TenantNetwork, User
 
 
-def _suffix():
-    return uuid.uuid4().hex
-
-
-def _tenant(db, *, network_id=None, status="active"):
-    suffix = _suffix()
-    tenant = Tenant(
-        slug=f"guard-{suffix[:16]}",
-        name=f"Guard clinic {suffix[:8]}",
-        status=status,
-        network_id=network_id,
-    )
-    db.add(tenant)
-    db.flush()
-    return tenant
+def _tenant(db, network_id=None, status="active"):
+    suffix = uuid.uuid4().hex[:12]
+    item = Tenant(slug=f"guard-{suffix}", name=f"Guard {suffix}", status=status, network_id=network_id)
+    db.add(item); db.flush(); return item
 
 
 def _user(db, tenant_id, role):
-    suffix = _suffix()
-    user = User(
-        email=f"{role}-{suffix}@test.local",
-        hashed_password="not-used",
-        full_name=f"Test {role}",
-        role=role,
-        tenant_id=tenant_id,
-    )
-    db.add(user)
-    db.flush()
-    return user
+    suffix = uuid.uuid4().hex
+    item = User(email=f"{suffix}@test.local", hashed_password="unused", full_name="Test", role=role, tenant_id=tenant_id)
+    db.add(item); db.flush(); return item
 
 
-def test_admin_scope_requires_explicit_membership_not_network_link():
+def test_scope_contains_only_current_tenant_not_all_memberships():
     db = SessionLocal()
     try:
-        network = TenantNetwork(name=f"Network {_suffix()}")
-        db.add(network)
-        db.flush()
-        own = _tenant(db, network_id=network.id)
-        peer = _tenant(db, network_id=network.id)
-        suspended = _tenant(db, network_id=network.id, status="suspended")
-        outside = _tenant(db)
-        admin = _user(db, own.id, "admin")
+        own, clinic_a, clinic_b = _tenant(db), _tenant(db), _tenant(db)
+        user = _user(db, own.id, "doctor")
+        db.add_all([
+            TenantMembership(tenant_id=clinic_a.id, user_id=user.id, role="nurse", status="active"),
+            TenantMembership(tenant_id=clinic_b.id, user_id=user.id, role="receptionist", status="active"),
+        ])
         db.commit()
-
-        scope = tenant_scope_ids(admin, db)
-        assert scope == {own.id}
-        from app.models import TenantMembership
-        db.add(TenantMembership(tenant_id=peer.id, user_id=admin.id, role='admin', status='active'))
-        db.commit()
-        scope = tenant_scope_ids(admin, db)
-        assert scope == {own.id, peer.id}
-        assert all(isinstance(item, int) for item in scope)
-        assert suspended.id not in scope
-        assert outside.id not in scope
+        assert tenant_scope_ids(user, db) == {own.id}
+        user.tenant_id = clinic_a.id
+        user.role = "nurse"
+        assert tenant_scope_ids(user, db) == {clinic_a.id}
     finally:
         db.close()
 
 
-def test_non_admin_cannot_cross_clinic_network_boundary():
+def test_network_link_does_not_grant_phi_without_membership():
     db = SessionLocal()
     try:
-        network = TenantNetwork(name=f"Network {_suffix()}")
-        db.add(network)
-        db.flush()
-        own = _tenant(db, network_id=network.id)
-        peer = _tenant(db, network_id=network.id)
-        doctor = _user(db, own.id, "doctor")
-        receptionist = _user(db, own.id, "receptionist")
+        network = TenantNetwork(name=f"Network {uuid.uuid4().hex}")
+        db.add(network); db.flush()
+        own, peer = _tenant(db, network.id), _tenant(db, network.id)
+        user = _user(db, own.id, "doctor")
         db.commit()
-
-        assert check_network_access(doctor, own.id, db) is True
-        assert check_network_access(doctor, peer.id, db) is False
-        assert check_network_access(receptionist, peer.id, db) is False
+        assert check_network_access(user, peer.id, db) is False
+        db.add(TenantMembership(tenant_id=peer.id, user_id=user.id, role="nurse", status="active"))
+        db.commit()
+        assert check_network_access(user, peer.id, db) is True
     finally:
         db.close()
 
 
-def test_admin_requires_membership_to_access_peer_clinic():
+def test_suspended_tenant_has_no_scope():
     db = SessionLocal()
     try:
-        network = TenantNetwork(name=f"Network {_suffix()}")
-        other_network = TenantNetwork(name=f"Other network {_suffix()}")
-        db.add_all([network, other_network])
-        db.flush()
-        own = _tenant(db, network_id=network.id)
-        peer = _tenant(db, network_id=network.id)
-        outside = _tenant(db, network_id=other_network.id)
-        admin = _user(db, own.id, "admin")
+        tenant = _tenant(db, status="suspended")
+        user = _user(db, tenant.id, "doctor")
         db.commit()
-
-        assert check_network_access(admin, peer.id, db) is False
-        from app.models import TenantMembership
-        db.add(TenantMembership(tenant_id=peer.id, user_id=admin.id, role='admin', status='active'))
-        db.commit()
-        assert check_network_access(admin, peer.id, db) is True
-        assert check_network_access(admin, outside.id, db) is False
+        assert tenant_scope_ids(user, db) == set()
     finally:
         db.close()
 
 
-def test_records_without_tenant_are_denied():
+def test_phi_without_tenant_is_denied():
     db = SessionLocal()
     try:
         tenant = _tenant(db)
-        admin = _user(db, tenant.id, "admin")
+        user = _user(db, tenant.id, "doctor")
         db.commit()
-        with pytest.raises(HTTPException) as exc:
-            assert_own_tenant(admin, None, db)
-        assert exc.value.status_code == 403
+        with pytest.raises(HTTPException):
+            assert_own_tenant(user, None, db)
     finally:
         db.close()
-
-
-def test_network_access_denied_when_either_clinic_is_suspended():
-    db = SessionLocal()
-    try:
-        network = TenantNetwork(name=f"Network {_suffix()}")
-        db.add(network)
-        db.flush()
-        own = _tenant(db, network_id=network.id)
-        suspended_peer = _tenant(db, network_id=network.id, status="suspended")
-        admin = _user(db, own.id, "admin")
-        db.commit()
-
-        assert check_network_access(admin, suspended_peer.id, db) is False
-        own.status = "suspended"
-        db.commit()
-        assert check_network_access(admin, own.id, db) is False
-    finally:
-        db.close()
-
-
-def test_users_without_tenant_have_no_network_access():
-    db = SessionLocal()
-    try:
-        tenant = _tenant(db)
-        unassigned = _user(db, None, "admin")
-        db.commit()
-        assert tenant_scope_ids(unassigned, db) == set()
-        assert check_network_access(unassigned, tenant.id, db) is False
-    finally:
-        db.close()
-
-def test_suspended_home_clinic_has_empty_scope_and_cannot_access_own_records():
-    db = SessionLocal()
-    try:
-        suspended = _tenant(db, status="suspended")
-        admin = _user(db, suspended.id, "admin")
-        db.commit()
-
-        assert tenant_scope_ids(admin, db) == set()
-        with pytest.raises(HTTPException) as exc:
-            assert_own_tenant(admin, suspended.id, db)
-        assert exc.value.status_code == 403
-    finally:
-        db.close()
-

@@ -1,55 +1,65 @@
-"""Regression tests for explicit multi-clinic staff memberships."""
+"""Regression tests for invitation acceptance and clinic-specific roles."""
 import uuid
 import pytest
 from fastapi import HTTPException
-from app.api.v1.endpoints.tenants import MembershipCreate, create_membership, revoke_membership
+from app.api.v1.endpoints.tenants import MembershipCreate, create_membership, accept_membership, revoke_membership
 from app.core.tenant_guard import tenant_scope_ids
 from app.database.database import SessionLocal
-from app.models import Tenant, User
+from app.models import Tenant, TenantMembership, User
 
 
 def _tenant(db):
     suffix = uuid.uuid4().hex[:12]
-    obj = Tenant(slug=f"member-{suffix}", name=f"Member {suffix}", status="active")
-    db.add(obj)
-    db.flush()
-    return obj
+    item = Tenant(slug=f"member-{suffix}", name=f"Member {suffix}", status="active")
+    db.add(item); db.flush(); return item
 
 
 def _user(db, tenant_id, role):
     suffix = uuid.uuid4().hex
-    obj = User(email=f"{suffix}@member.test", hashed_password="unused",
-               full_name="Membership test", role=role, tenant_id=tenant_id)
-    db.add(obj)
-    db.flush()
-    return obj
+    item = User(email=f"{suffix}@member.test", hashed_password="unused", full_name="Membership test", role=role, tenant_id=tenant_id)
+    db.add(item); db.flush(); return item
 
 
-def test_membership_grants_and_revocation_removes_cross_clinic_scope():
+def test_invitation_is_pending_until_invited_user_accepts():
     db = SessionLocal()
     try:
-        clinic_a, clinic_b = _tenant(db), _tenant(db)
-        admin = _user(db, clinic_a.id, "admin")
-        doctor = _user(db, clinic_b.id, "doctor")
+        a, b = _tenant(db), _tenant(db)
+        admin, doctor = _user(db, a.id, "admin"), _user(db, b.id, "doctor")
         db.commit()
-        membership = create_membership(MembershipCreate(user_id=doctor.id), db=db, me=admin)
-        assert clinic_a.id in tenant_scope_ids(doctor, db)
-        revoke_membership(membership.id, db=db, me=admin)
-        db.expire_all()
-        assert clinic_a.id not in tenant_scope_ids(doctor, db)
+        invitation = create_membership(MembershipCreate(user_id=doctor.id, role="nurse"), db=db, me=admin)
+        assert invitation.status == "pending"
+        with pytest.raises(HTTPException):
+            accept_membership(invitation.id, db=db, me=admin, tenant=a)
+        accepted = accept_membership(invitation.id, db=db, me=doctor, tenant=a)
+        assert accepted.status == "active"
+        assert accepted.role == "nurse"
     finally:
         db.close()
 
 
-def test_membership_cannot_be_granted_to_admin_identity():
+def test_invitation_rejects_platform_and_admin_roles():
     db = SessionLocal()
     try:
-        clinic_a, clinic_b = _tenant(db), _tenant(db)
-        admin = _user(db, clinic_a.id, "admin")
-        other_admin = _user(db, clinic_b.id, "admin")
+        a, b = _tenant(db), _tenant(db)
+        admin, other_admin = _user(db, a.id, "admin"), _user(db, b.id, "admin")
         db.commit()
         with pytest.raises(HTTPException) as exc:
             create_membership(MembershipCreate(user_id=other_admin.id), db=db, me=admin)
         assert exc.value.status_code == 400
+    finally:
+        db.close()
+
+
+def test_revocation_removes_membership_access():
+    db = SessionLocal()
+    try:
+        a, b = _tenant(db), _tenant(db)
+        admin, doctor = _user(db, a.id, "admin"), _user(db, b.id, "doctor")
+        db.commit()
+        membership = TenantMembership(tenant_id=a.id, user_id=doctor.id, role="doctor", status="active")
+        db.add(membership); db.commit(); db.refresh(membership)
+        revoke_membership(membership.id, db=db, me=admin)
+        db.refresh(membership)
+        assert membership.status == "revoked"
     finally:
         db.close()

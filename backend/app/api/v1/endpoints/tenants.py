@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, ConfigDict, EmailStr
+from pydantic import BaseModel, ConfigDict, EmailStr, field_validator
 from sqlalchemy.orm import Session
 
 from app.api.v1.dependencies.auth import get_current_active_user, get_tenant, require_superadmin
@@ -8,10 +8,19 @@ from app.database.database import get_db
 from app.models import RefreshToken, Tenant, TenantMembership, User
 
 router = APIRouter()
+MEMBERSHIP_ROLES = {"doctor", "receptionist", "nurse", "pharmacist"}
 
 
 class MembershipCreate(BaseModel):
     user_id: int
+    role: str | None = None
+
+    @field_validator("role")
+    @classmethod
+    def validate_role(cls, value):
+        if value is not None and value not in MEMBERSHIP_ROLES:
+            raise ValueError("Unsupported clinic staff role")
+        return value
 
 
 class MembershipOut(BaseModel):
@@ -24,7 +33,6 @@ class MembershipOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
-
 def _invalidate_tenant_sessions(db: Session, tenant_id: int) -> None:
     user_ids = db.query(User.id).filter(User.tenant_id == tenant_id)
     db.query(User).filter(User.tenant_id == tenant_id).update(
@@ -34,11 +42,9 @@ def _invalidate_tenant_sessions(db: Session, tenant_id: int) -> None:
         RefreshToken.user_id.in_(user_ids), RefreshToken.revoked.is_(False)
     ).update({"revoked": True}, synchronize_session=False)
 
+
 SUPPORTED_LANGS = {"es", "en", "pt", "fr", "de", "it"}
-SUPPORTED_CURRENCIES = {
-    "USD", "EUR", "ARS", "MXN", "BRL", "CLP", "COP", "PEN",
-    "UYU", "PYG", "BOB", "VES", "GBP", "CAD", "AUD", "CHF",
-}
+SUPPORTED_CURRENCIES = {"USD", "EUR", "ARS", "MXN", "BRL", "CLP", "COP", "PEN", "UYU", "PYG", "BOB", "VES", "GBP", "CAD", "AUD", "CHF"}
 
 
 class TenantOut(BaseModel):
@@ -58,7 +64,6 @@ class TenantOut(BaseModel):
     telemedicine_enabled: bool = True
     inventory_enabled: bool = True
     insurance_enabled: bool = True
-
     model_config = ConfigDict(from_attributes=True)
 
 
@@ -93,14 +98,11 @@ class TenantCreate(BaseModel):
 def list_memberships(db: Session = Depends(get_db), me: User = Depends(get_current_active_user)):
     if me.role != "admin" or not me.tenant_id:
         raise HTTPException(403, "Clinic administrator required")
-    return db.query(TenantMembership).filter(
-        TenantMembership.tenant_id == me.tenant_id
-    ).order_by(TenantMembership.created_at.desc()).all()
+    return db.query(TenantMembership).filter(TenantMembership.tenant_id == me.tenant_id).order_by(TenantMembership.created_at.desc()).all()
 
 
 @router.post("/memberships", response_model=MembershipOut, status_code=201)
-def create_membership(payload: MembershipCreate, db: Session = Depends(get_db),
-                      me: User = Depends(get_current_active_user)):
+def create_membership(payload: MembershipCreate, db: Session = Depends(get_db), me: User = Depends(get_current_active_user)):
     if me.role != "admin" or not me.tenant_id:
         raise HTTPException(403, "Clinic administrator required")
     clinic = db.get(Tenant, me.tenant_id)
@@ -109,44 +111,52 @@ def create_membership(payload: MembershipCreate, db: Session = Depends(get_db),
         raise HTTPException(403, "Clinic is not active")
     if not staff or not staff.is_active or staff.deleted_at is not None:
         raise HTTPException(404, "Active staff identity not found")
-    if staff.role not in {"doctor", "receptionist", "nurse", "pharmacist"}:
-        raise HTTPException(400, "Only clinical staff identities can be added")
+    if staff.role not in MEMBERSHIP_ROLES:
+        raise HTTPException(400, "Only clinical staff identities can be invited")
     if staff.tenant_id == me.tenant_id:
         raise HTTPException(409, "User already belongs to this clinic")
-    membership = db.query(TenantMembership).filter(
-        TenantMembership.tenant_id == me.tenant_id,
-        TenantMembership.user_id == staff.id,
-    ).first()
-    if membership and membership.status == "active":
-        raise HTTPException(409, "Membership already active")
+    role = payload.role or staff.role
+    membership = db.query(TenantMembership).filter(TenantMembership.tenant_id == me.tenant_id, TenantMembership.user_id == staff.id).first()
+    if membership and membership.status in {"pending", "active"}:
+        raise HTTPException(409, "Invitation or membership already exists")
     if membership:
-        membership.role = staff.role
-        membership.status = "active"
-        membership.revoked_at = None
-        membership.created_by_id = me.id
+        membership.role, membership.status, membership.revoked_at, membership.created_by_id = role, "pending", None, me.id
     else:
-        membership = TenantMembership(
-            tenant_id=me.tenant_id, user_id=staff.id, role=staff.role,
-            status="active", created_by_id=me.id,
-        )
+        membership = TenantMembership(tenant_id=me.tenant_id, user_id=staff.id, role=role, status="pending", created_by_id=me.id)
         db.add(membership)
     db.commit()
     db.refresh(membership)
     return membership
 
 
-@router.delete("/memberships/{membership_id}", status_code=204)
-def revoke_membership(membership_id: int, db: Session = Depends(get_db),
-                      me: User = Depends(get_current_active_user)):
-    if me.role != "admin" or not me.tenant_id:
-        raise HTTPException(403, "Clinic administrator required")
+@router.post("/memberships/{membership_id}/accept", response_model=MembershipOut)
+def accept_membership(membership_id: int, db: Session = Depends(get_db), me: User = Depends(get_current_active_user), tenant: Tenant | None = Depends(get_tenant)):
+    if not tenant or tenant.status != "active":
+        raise HTTPException(404, "Invitation clinic not found")
     membership = db.query(TenantMembership).filter(
         TenantMembership.id == membership_id,
-        TenantMembership.tenant_id == me.tenant_id,
-    ).first()
+        TenantMembership.tenant_id == tenant.id,
+        TenantMembership.user_id == me.id,
+        TenantMembership.status == "pending",
+    ).with_for_update().first()
+    if not membership:
+        raise HTTPException(404, "Pending invitation not found")
+    membership.status = "active"
+    db.commit()
+    db.refresh(membership)
+    return membership
+
+
+@router.delete("/memberships/{membership_id}", status_code=204)
+def revoke_membership(membership_id: int, db: Session = Depends(get_db), me: User = Depends(get_current_active_user)):
+    if not me.tenant_id:
+        raise HTTPException(403, "Clinic administrator required")
+    membership = db.query(TenantMembership).filter(TenantMembership.id == membership_id, TenantMembership.tenant_id == me.tenant_id).first()
     if not membership:
         raise HTTPException(404, "Membership not found")
-    if membership.status == "active":
+    if me.role != "admin" and membership.user_id != me.id:
+        raise HTTPException(403, "Clinic administrator required")
+    if membership.status in {"active", "pending"}:
         membership.status = "revoked"
         membership.revoked_at = datetime.now(timezone.utc)
         db.commit()
@@ -154,23 +164,18 @@ def revoke_membership(membership_id: int, db: Session = Depends(get_db),
 
 @router.get("/current", response_model=TenantOut)
 def current(t=Depends(get_tenant)):
-    """Returns the tenant for the current request context (any authenticated user)."""
     if not t:
         raise HTTPException(404, "Tenant not resolved")
     return t
 
 
-@router.get("", response_model=list[TenantOut],
-            dependencies=[Depends(require_superadmin)])
+@router.get("", response_model=list[TenantOut], dependencies=[Depends(require_superadmin)])
 def list_tenants(db: Session = Depends(get_db)):
-    """List all tenants — superadmin only."""
     return db.query(Tenant).all()
 
 
-@router.post("", response_model=TenantOut, status_code=201,
-             dependencies=[Depends(require_superadmin)])
+@router.post("", response_model=TenantOut, status_code=201, dependencies=[Depends(require_superadmin)])
 def create_tenant(payload: TenantCreate, db: Session = Depends(get_db)):
-    """Create a new tenant — superadmin only."""
     if payload.default_lang not in SUPPORTED_LANGS:
         raise HTTPException(400, f"Unsupported language. Choose one of: {sorted(SUPPORTED_LANGS)}")
     if payload.default_currency not in SUPPORTED_CURRENCIES:
@@ -185,10 +190,8 @@ def create_tenant(payload: TenantCreate, db: Session = Depends(get_db)):
     return t
 
 
-@router.patch("/{tid}", response_model=TenantOut,
-              dependencies=[Depends(require_superadmin)])
+@router.patch("/{tid}", response_model=TenantOut, dependencies=[Depends(require_superadmin)])
 def update_tenant(tid: int, payload: TenantUpdate, db: Session = Depends(get_db)):
-    """Update any tenant — superadmin only."""
     t = db.get(Tenant, tid)
     if not t:
         raise HTTPException(404, "Not found")
@@ -203,8 +206,8 @@ def update_tenant(tid: int, payload: TenantUpdate, db: Session = Depends(get_db)
         raise HTTPException(400, f"Unsupported language. Choose one of: {sorted(SUPPORTED_LANGS)}")
     if "default_currency" in data and data["default_currency"] not in SUPPORTED_CURRENCIES:
         raise HTTPException(400, f"Unsupported currency. Choose one of: {sorted(SUPPORTED_CURRENCIES)}")
-    for k, v in data.items():
-        setattr(t, k, v)
+    for key, value in data.items():
+        setattr(t, key, value)
     db.commit()
     db.refresh(t)
     return t
