@@ -17,7 +17,12 @@ def save_upload(file: UploadFile, *, subdir: str = "general") -> tuple[str, int]
     safe_subdir = Path(subdir)
     if safe_subdir.is_absolute() or ".." in safe_subdir.parts:
         raise ValueError("Invalid storage subdirectory")
-    base = Path(settings.UPLOAD_DIR).resolve() / safe_subdir
+    root = Path(settings.UPLOAD_DIR).resolve()
+    base = (root / safe_subdir).resolve()
+    try:
+        base.relative_to(root)
+    except ValueError as exc:
+        raise ValueError("Storage subdirectory escapes upload directory") from exc
     _ensure_dir(base)
     ext = os.path.splitext(file.filename or "")[1].lower()
     if len(ext) > 10 or not ext[1:].isalnum():
