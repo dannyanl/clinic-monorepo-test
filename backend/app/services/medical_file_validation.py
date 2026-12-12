@@ -1,7 +1,7 @@
 """Strict validation for medical uploads.
 
-Validation checks the complete container, not just its magic bytes. Unsupported
-legacy binary Word documents are rejected until a dedicated parser is available.
+Checks file structure, declared MIME type and extension. Legacy binary DOC files
+are intentionally unsupported until a dedicated parser is introduced.
 """
 from __future__ import annotations
 
@@ -22,8 +22,9 @@ MIME_EXTENSIONS = {
     "text/plain": {".txt"},
 }
 
+
 def validate_medical_upload(filename: str | None, mime_type: str, content: bytes) -> bool:
-    """Return True only when extension, MIME and full file structure agree."""
+    """Return True only when extension, MIME and complete file structure agree."""
     suffix = Path((filename or "").replace("\\", "/")).suffix.lower()
     if not content or suffix not in MIME_EXTENSIONS.get(mime_type, set()):
         return False
@@ -33,7 +34,7 @@ def validate_medical_upload(filename: str | None, mime_type: str, content: bytes
             if not content.startswith(b"%PDF-") or b"%%EOF" not in content[-2048:]:
                 return False
             eof = content.rfind(b"%%EOF")
-            if content[eof + 5 :].strip(b"\\r\\n\\t "):
+            if content[eof + 5 :].strip(b"\r\n\t "):
                 return False
             reader = PdfReader(io.BytesIO(content), strict=False)
             if reader.is_encrypted:
@@ -42,12 +43,6 @@ def validate_medical_upload(filename: str | None, mime_type: str, content: bytes
             return True
 
         if mime_type.startswith("image/"):
-            if mime_type == "image/jpeg" and not content.endswith(b"\\xff\\xd9"):
-                return False
-            if mime_type == "image/png" and not content.endswith(b"\\x00\\x00\\x00\\x00IEND\\xaeB`\\x82"):
-                return False
-            if mime_type == "image/webp" and int.from_bytes(content[4:8], "little") + 8 != len(content):
-                return False
             expected = {
                 "image/jpeg": "JPEG",
                 "image/png": "PNG",
@@ -57,6 +52,14 @@ def validate_medical_upload(filename: str | None, mime_type: str, content: bytes
                 if image.format != expected:
                     return False
                 image.verify()
+            if mime_type == "image/jpeg" and not content.endswith(b"\xff\xd9"):
+                return False
+            if mime_type == "image/png" and not content.endswith(bytes.fromhex("0000000049454e44ae426082")):
+                return False
+            if mime_type == "image/webp" and (
+                len(content) < 12 or int.from_bytes(content[4:8], "little") + 8 != len(content)
+            ):
+                return False
             return True
 
         if mime_type == "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
@@ -66,18 +69,14 @@ def validate_medical_upload(filename: str | None, mime_type: str, content: bytes
                     return False
                 if archive.testzip() is not None:
                     return False
-                # Disallow bytes appended after the ZIP end record (common polyglot carrier).
-                data = archive.fp.getvalue()
-                eocd = data.rfind(b"PK\\x05\\x06")
-                if eocd < 0 or eocd + 22 > len(data):
+                eocd = content.rfind(bytes.fromhex("504b0506"))
+                if eocd < 0 or eocd + 22 > len(content):
                     return False
-                comment_length = int.from_bytes(data[eocd + 20 : eocd + 22], "little")
-                if eocd + 22 + comment_length != len(data):
-                    return False
-                return True
+                comment_length = int.from_bytes(content[eocd + 20 : eocd + 22], "little")
+                return eocd + 22 + comment_length == len(content)
 
         if mime_type == "text/plain":
-            if b"\\x00" in content:
+            if b"\x00" in content:
                 return False
             content.decode("utf-8")
             return True
