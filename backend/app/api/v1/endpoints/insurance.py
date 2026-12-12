@@ -1,7 +1,8 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from app.api.v1.dependencies.auth import get_current_active_user, require_permission
+from app.core.phi_audit import log_phi
 from app.database.database import get_db
 from app.models import InsuranceProvider, Patient, PatientInsurance, User
 from app.schemas import (
@@ -25,25 +26,36 @@ def create_provider(payload: InsuranceProviderCreate, db: Session = Depends(get_
     if db.query(InsuranceProvider).filter(InsuranceProvider.name == payload.name).first():
         raise HTTPException(409, "Provider exists")
     obj = InsuranceProvider(**payload.model_dump())
-    db.add(obj); db.commit(); db.refresh(obj)
+    db.add(obj); db.flush()
+    log_phi(db, user_id=user.id, patient_id=p.id, action="create",
+            resource="patient_insurance", resource_id=obj.id,
+            tenant_id=p.tenant_id, request=request)
+    db.refresh(obj)
     return obj
 
 
 def _own_patient(user: User, db: Session) -> Patient:
-    p = db.query(Patient).filter(Patient.user_id == user.id).first()
+    p = db.query(Patient).filter(
+        Patient.user_id == user.id,
+        Patient.tenant_id == user.tenant_id,
+        Patient.deleted_at.is_(None),
+    ).first()
     if not p:
         raise HTTPException(404, "Patient profile missing")
     return p
 
 
 @router.get("/me", response_model=list[PatientInsuranceOut])
-def my_insurances(user: User = Depends(get_current_active_user), db: Session = Depends(get_db)):
+def my_insurances(request: Request, user: User = Depends(get_current_active_user), db: Session = Depends(get_db)):
     p = _own_patient(user, db)
-    return db.query(PatientInsurance).filter(PatientInsurance.patient_id == p.id).all()
+    rows = db.query(PatientInsurance).filter(PatientInsurance.patient_id == p.id).all()
+    log_phi(db, user_id=user.id, patient_id=p.id, action="view",
+            resource="patient_insurance", tenant_id=p.tenant_id, request=request)
+    return rows
 
 
 @router.post("/me", response_model=PatientInsuranceOut, status_code=201)
-def add_my_insurance(payload: PatientInsuranceCreate,
+def add_my_insurance(payload: PatientInsuranceCreate, request: Request,
                      user: User = Depends(get_current_active_user),
                      db: Session = Depends(get_db)):
     p = _own_patient(user, db)
@@ -53,7 +65,7 @@ def add_my_insurance(payload: PatientInsuranceCreate,
 
 
 @router.delete("/me/{ins_id}", status_code=204)
-def delete_my_insurance(ins_id: int,
+def delete_my_insurance(ins_id: int, request: Request,
                         user: User = Depends(get_current_active_user),
                         db: Session = Depends(get_db)):
     p = _own_patient(user, db)
@@ -62,4 +74,7 @@ def delete_my_insurance(ins_id: int,
     ).first()
     if not obj:
         raise HTTPException(404, "Not found")
-    db.delete(obj); db.commit()
+    db.delete(obj)
+    log_phi(db, user_id=user.id, patient_id=p.id, action="delete",
+            resource="patient_insurance", resource_id=ins_id,
+            tenant_id=p.tenant_id, request=request)
