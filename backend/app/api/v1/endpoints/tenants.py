@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.api.v1.dependencies.auth import get_current_active_user, get_tenant, require_superadmin
 from app.database.database import get_db
-from app.models import RefreshToken, Tenant, TenantMembership, User
+from app.models import Location, RefreshToken, Tenant, TenantMembership, User
 
 router = APIRouter()
 MEMBERSHIP_ROLES = {"doctor", "receptionist", "nurse", "pharmacist"}
@@ -269,6 +269,14 @@ def complete_onboarding(
     tenant.city = payload.city
     tenant.country = payload.country
     tenant.phone = payload.phone
+    if db.query(Location).filter(Location.tenant_id == tenant.id).count() == 0:
+        db.add(Location(
+            tenant_id=tenant.id,
+            name=f"{name[:100]} - Main",
+            address=payload.address_line,
+            timezone=payload.timezone,
+            phone=payload.phone,
+        ))
     tenant.onboarding_completed = True
     db.commit()
     db.refresh(tenant)

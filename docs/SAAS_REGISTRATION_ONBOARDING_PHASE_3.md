@@ -18,6 +18,7 @@ Status: implementation on the isolated audit branch; CI verification pending.
 - New owners are routed to `/onboarding`; existing tenants are marked complete by the migration to avoid disrupting current customers.
 - The onboarding API is restricted to the authenticated administrator of their own active tenant.
 - The owner confirms clinic details and regional settings; supported values are validated server-side before marking onboarding complete.
+- On first completion, the system creates a default primary clinic location if one does not already exist; repeated submissions do not duplicate it.
 - On completion the owner is sent to the dashboard.
 
 ## API

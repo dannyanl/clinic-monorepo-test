@@ -736,6 +736,31 @@ def test_public_clinic_registration_requires_verification_and_onboarding(client,
     )
     assert completed.status_code == 200, completed.text
     assert completed.json()["onboarding_completed"] is True
+    from app.models import Location
+    db = SessionLocal()
+    try:
+        first_locations = db.query(Location).filter(Location.tenant_id == completed.json()["tenant_id"]).all()
+        assert len(first_locations) == 1
+        assert first_locations[0].timezone == "America/New_York"
+        assert first_locations[0].name.startswith("Northside Medical Center")
+    finally:
+        db.close()
+    repeated = client.put(
+        "/api/v1/tenants/onboarding",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "name": "Northside Medical Center",
+            "timezone": "America/New_York",
+            "default_currency": "USD",
+            "default_lang": "en",
+        },
+    )
+    assert repeated.status_code == 200
+    db = SessionLocal()
+    try:
+        assert db.query(Location).filter(Location.tenant_id == completed.json()["tenant_id"]).count() == 1
+    finally:
+        db.close()
 
 
 def test_clinic_registration_validates_timezone_currency_and_coordinates(client, monkeypatch):
