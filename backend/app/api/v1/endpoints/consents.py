@@ -9,6 +9,7 @@ from app.core.phi_audit import log_phi
 from app.core.tenant_guard import block_superadmin_phi
 from app.database.database import get_db
 from app.models import ConsentSignature, ConsentTemplate, Patient, User
+from app.models.consent import consent_digest
 
 router = APIRouter()
 
@@ -183,9 +184,19 @@ def sign(payload: SignIn, request: Request,
     if existing:
         raise HTTPException(409, "This consent version has already been signed")
 
+    snapshot_payload = {
+        "template_id": t.id,
+        "code": t.code,
+        "title": t.title,
+        "version": t.version,
+        "body": t.body,
+    }
+    snapshot_hash = consent_digest(snapshot_payload)
     sig = ConsentSignature(
         template_id=t.id, template_version=t.version, patient_id=p.id,
         signature_text=payload.signature_text, snapshot=t.body,
+        snapshot_code=t.code, snapshot_title=t.title,
+        snapshot_sha256=snapshot_hash,
         ip=request.client.host if request.client else None,
         user_agent=request.headers.get("user-agent"),
     )
@@ -195,6 +206,15 @@ def sign(payload: SignIn, request: Request,
         # and its audit event in one transaction.
         db.flush()
         db.refresh(sig)
+        sig.signature_sha256 = consent_digest({
+            "patient_id": p.id,
+            "template_id": t.id,
+            "template_version": t.version,
+            "signature_text": payload.signature_text,
+            "snapshot_sha256": snapshot_hash,
+            "signed_at": sig.signed_at.isoformat() if sig.signed_at else None,
+        })
+        db.flush()
         log_phi(
             db, user_id=user.id, patient_id=p.id, action="edit",
             resource="consent_signature", resource_id=sig.id,
