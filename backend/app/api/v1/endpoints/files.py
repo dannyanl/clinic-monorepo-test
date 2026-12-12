@@ -43,7 +43,9 @@ def _valid_file_signature(mime_type: str, header: bytes) -> bool:
 
 
 def _doctor_for_user(user: User, db: Session) -> Doctor:
-    doctor = db.query(Doctor).filter(Doctor.user_id == user.id).first()
+    doctor = db.query(Doctor).filter(
+        Doctor.user_id == user.id, Doctor.tenant_id == user.tenant_id
+    ).first()
     if not doctor:
         raise HTTPException(403, "Doctor profile required")
     return doctor
@@ -232,7 +234,9 @@ def list_patient_files(patient_id: int, request: Request, db: Session = Depends(
                        user: User = Depends(get_current_active_user)):
     block_superadmin_phi(user)
     patient = db.get(Patient, patient_id)
-    if not patient or patient.deleted_at is not None:
+    if (not patient or patient.deleted_at is not None or not patient.user
+            or patient.user.deleted_at is not None
+            or patient.user.tenant_id != patient.tenant_id):
         raise HTTPException(404, "Patient not found")
 
     if user.role == "doctor":
