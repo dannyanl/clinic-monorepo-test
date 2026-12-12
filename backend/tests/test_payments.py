@@ -40,7 +40,9 @@ def _appointment(client, token: str, fee: str = "125.00") -> int:
     })
     assert patient.status_code == 201, patient.text
 
-    starts = datetime.now(UTC) + timedelta(days=3)
+    # Keep the booking away from the end-of-day boundary so the 30-minute
+    # consultation fits inside the full-day schedule in every CI timezone.
+    starts = datetime.now(UTC).replace(hour=12, minute=0, second=0, microsecond=0) + timedelta(days=3)
     schedule = client.post(
         f"/api/v1/doctors/{doctor.json()['id']}/schedules",
         headers=_auth(token),
