@@ -143,12 +143,12 @@ def _remove_stored_file(path: str) -> None:
 
 @router.post("", status_code=201)
 async def upload_document(
+    request: Request,
     patient_id: int = Form(...),
     title: str = Form(...),
     description: str | None = Form(None),
     document_date: str | None = Form(None),
     file: UploadFile = File(...),
-    request: Request = None,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_active_user),
 ):
