@@ -234,7 +234,7 @@ def test_patient_document_upload_is_bounded_and_sanitizes_filename(
     seeded, _ = _seed_document(db, tmp_path, tenant.id)
     client.app.dependency_overrides[get_current_active_user] = lambda: admin
     try:
-        payload = b"%PDF-1.7\nvalid test payload"
+        payload = _valid_pdf_bytes()
         response = client.post(
             "/api/v1/patient-documents",
             data={"patient_id": str(seeded.patient_id), "title": "Lab result"},
@@ -279,7 +279,7 @@ def test_patient_document_upload_rejects_mime_spoof_and_invalid_date(
                 "title": "Invalid date",
                 "document_date": "not-a-date",
             },
-            files={"file": ("bad.pdf", b"%PDF-1.7\npayload", "application/pdf")},
+            files={"file": ("bad.pdf", _valid_pdf_bytes(), "application/pdf")},
         )
         assert bad_date.status_code == 422
 
