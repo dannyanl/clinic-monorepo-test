@@ -339,3 +339,133 @@ def test_patient_document_storage_rejects_symlink_escape(tmp_path, monkeypatch):
 
     with pytest.raises(ValueError):
         _safe_document_directory(123)
+
+
+@pytest.mark.parametrize(
+    ("payload", "mime", "expected_status"),
+    [
+        (b"", "application/pdf", 400),
+        (b"not really a PDF", "application/pdf", 415),
+        (b"%PDF-1.7\\n" + b"x" * (1024 * 1024 + 1), "application/pdf", 413),
+        (b"\\x89PNG\\r\\n\\x1a\\ninvalid", "image/png", 415),
+    ],
+)
+def test_patient_document_upload_rejects_empty_oversized_and_malformed_files(
+    client, tmp_path, monkeypatch, payload, mime, expected_status
+):
+    from app.config.settings import settings
+
+    monkeypatch.setattr(settings, "UPLOAD_DIR", str(tmp_path))
+    monkeypatch.setattr(settings, "MAX_UPLOAD_MB", 1)
+    db = SessionLocal()
+    tenant = _tenant(db)
+    admin = User(
+        email=f"upload-invalid-{uuid.uuid4().hex}@example.com",
+        hashed_password="not-used",
+        full_name="Clinic admin",
+        role="admin",
+        tenant_id=tenant.id,
+    )
+    db.add(admin)
+    db.commit()
+    seeded, _ = _seed_document(db, tmp_path, tenant.id)
+    initial_count = db.query(PatientDocument).count()
+    client.app.dependency_overrides[get_current_active_user] = lambda: admin
+    try:
+        response = client.post(
+            "/api/v1/patient-documents",
+            data={"patient_id": str(seeded.patient_id), "title": "Rejected upload"},
+            files={"file": ("payload.bin", payload, mime)},
+        )
+        assert response.status_code == expected_status, response.text
+        db.expire_all()
+        assert db.query(PatientDocument).count() == initial_count
+        patient_docs_dir = tmp_path / "patient_docs"
+        assert not patient_docs_dir.exists() or not [
+            item for item in patient_docs_dir.rglob("*") if item.is_file()
+        ]
+    finally:
+        client.app.dependency_overrides.pop(get_current_active_user, None)
+        db.close()
+
+
+def test_patient_document_upload_storage_failure_leaves_no_database_row_or_file(
+    client, tmp_path, monkeypatch
+):
+    from app.config.settings import settings
+
+    monkeypatch.setattr(settings, "UPLOAD_DIR", str(tmp_path))
+    db = SessionLocal()
+    tenant = _tenant(db)
+    admin = User(
+        email=f"upload-storage-error-{uuid.uuid4().hex}@example.com",
+        hashed_password="not-used",
+        full_name="Clinic admin",
+        role="admin",
+        tenant_id=tenant.id,
+    )
+    db.add(admin)
+    db.commit()
+    seeded, _ = _seed_document(db, tmp_path, tenant.id)
+    initial_count = db.query(PatientDocument).count()
+    original_open = Path.open
+
+    def fail_medical_file_creation(path, *args, **kwargs):
+        if "patient_docs" in path.parts and args and args[0] == "xb":
+            raise OSError("simulated disk failure")
+        return original_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", fail_medical_file_creation)
+    client.app.dependency_overrides[get_current_active_user] = lambda: admin
+    try:
+        response = client.post(
+            "/api/v1/patient-documents",
+            data={"patient_id": str(seeded.patient_id), "title": "Storage failure"},
+            files={"file": ("valid.pdf", b"%PDF-1.7\\npayload", "application/pdf")},
+        )
+        assert response.status_code == 503, response.text
+        db.expire_all()
+        assert db.query(PatientDocument).count() == initial_count
+        patient_docs_dir = tmp_path / "patient_docs"
+        assert not patient_docs_dir.exists() or not [
+            item for item in patient_docs_dir.rglob("*") if item.is_file()
+        ]
+    finally:
+        client.app.dependency_overrides.pop(get_current_active_user, None)
+        db.close()
+
+
+def test_patient_document_upload_does_not_trust_filename_extension(
+    client, tmp_path, monkeypatch
+):
+    from app.config.settings import settings
+
+    monkeypatch.setattr(settings, "UPLOAD_DIR", str(tmp_path))
+    db = SessionLocal()
+    tenant = _tenant(db)
+    admin = User(
+        email=f"upload-extension-{uuid.uuid4().hex}@example.com",
+        hashed_password="not-used",
+        full_name="Clinic admin",
+        role="admin",
+        tenant_id=tenant.id,
+    )
+    db.add(admin)
+    db.commit()
+    seeded, _ = _seed_document(db, tmp_path, tenant.id)
+    client.app.dependency_overrides[get_current_active_user] = lambda: admin
+    try:
+        response = client.post(
+            "/api/v1/patient-documents",
+            data={"patient_id": str(seeded.patient_id), "title": "Extension mismatch"},
+            files={"file": ("report.exe", b"%PDF-1.7\\nvalid payload", "application/pdf")},
+        )
+        assert response.status_code == 201, response.text
+        saved = db.get(PatientDocument, response.json()["id"])
+        assert saved is not None
+        assert saved.mime_type == "application/pdf"
+        assert saved.file_name == "report.exe"
+        assert Path(saved.file_path).is_file()
+    finally:
+        client.app.dependency_overrides.pop(get_current_active_user, None)
+        db.close()
