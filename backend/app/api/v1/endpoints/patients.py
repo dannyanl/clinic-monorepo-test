@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from sqlalchemy import or_
 from sqlalchemy.orm import Session, joinedload
 
 from app.api.v1.dependencies.auth import get_current_active_user, require_permission
@@ -7,7 +8,7 @@ from app.core.security import hash_password
 from app.core.phi_audit import log_phi, log_phi_batch
 from app.core.tenant_guard import assert_own_tenant, block_superadmin_phi, tenant_scope_ids
 from app.database.database import get_db
-from app.models import Appointment, Doctor, Patient, RefreshToken, User
+from app.models import Appointment, Doctor, MedicalRecord, Patient, RefreshToken, User
 from app.schemas import AppointmentOut, PatientCreate, PatientOut, PatientUpdate
 
 router = APIRouter()
