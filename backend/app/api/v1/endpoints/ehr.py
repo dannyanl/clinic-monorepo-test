@@ -39,7 +39,7 @@ def _doctor_for_user(user: User, db: Session, doctor_id: int | None = None) -> D
 def _assert_patient_access(patient_id: int, user: User, db: Session) -> Patient:
     """Return Patient if user is allowed to access their records, else raise 403."""
     p = db.get(Patient, patient_id)
-    if not p:
+    if not p or p.deleted_at is not None:
         raise HTTPException(404, "Patient not found")
     if user.role == "patient":
         if p.user_id != user.id or p.tenant_id != user.tenant_id:
@@ -53,7 +53,7 @@ def _assert_patient_access(patient_id: int, user: User, db: Session) -> Patient:
 @router.get("/patient/{patient_id}", response_model=list[MedicalRecordOut],
            dependencies=[Depends(require_permission("medical_records", "read",
                            "doctor", "admin", "receptionist", "patient"))])
-def list_for_patient(patient_id: int, db: Session = Depends(get_db),
+def list_for_patient(patient_id: int, request: Request, db: Session = Depends(get_db),
                      user: User = Depends(get_current_active_user)):
     block_superadmin_phi(user)
     patient = _assert_patient_access(patient_id, user, db)
@@ -68,7 +68,7 @@ def list_for_patient(patient_id: int, db: Session = Depends(get_db),
     rows = query.order_by(MedicalRecord.created_at.desc()).all()
     log_phi(
         db, user_id=user.id, patient_id=patient_id, action="view",
-        resource="medical_record_list", tenant_id=patient.tenant_id,
+        resource="medical_record_list", tenant_id=patient.tenant_id, request=request,
     )
     return rows
 
@@ -157,7 +157,7 @@ def update_record(record_id: int, payload: MedicalRecordUpdate, request: Request
 @router.get("/{record_id}", response_model=MedicalRecordOut,
            dependencies=[Depends(require_permission("medical_records", "read",
                            "doctor", "admin", "receptionist", "patient"))])
-def get_record(record_id: int, db: Session = Depends(get_db),
+def get_record(record_id: int, request: Request, db: Session = Depends(get_db),
                user: User = Depends(get_current_active_user)):
     block_superadmin_phi(user)
     rec = db.get(MedicalRecord, record_id)
@@ -171,6 +171,6 @@ def get_record(record_id: int, db: Session = Depends(get_db),
     log_phi(
         db, user_id=user.id, patient_id=rec.patient_id, action="view",
         resource="medical_record", resource_id=rec.id,
-        tenant_id=patient.tenant_id,
+        tenant_id=patient.tenant_id, request=request,
     )
     return rec
