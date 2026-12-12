@@ -4,7 +4,7 @@ from uuid import uuid4
 import pyotp
 
 from app.core.security import (
-    create_access_token, create_refresh_token, hash_password, new_jti,
+    create_access_token, create_refresh_token, hash_opaque_token, hash_password, new_jti,
     now_utc, verify_password,
 )
 from app.database.database import SessionLocal
@@ -588,3 +588,60 @@ def test_password_reset_tokens_are_stored_as_sha256_digests(client):
         assert all(char in "0123456789abcdef" for char in token.token)
     finally:
         db.close()
+
+
+
+def test_password_change_invalidates_outstanding_reset_links(client):
+    email = f"password-change-reset-link-{uuid4().hex}@clinic.app"
+    old_password = "BeforeChange123!"
+    reset_token = f"outstanding-reset-{uuid4().hex}"
+    db = SessionLocal()
+    try:
+        user = User(
+            email=email,
+            full_name="Password Change Reset Link",
+            hashed_password=hash_password(old_password),
+            role="patient",
+            is_active=True,
+        )
+        db.add(user)
+        db.flush()
+        db.add(PasswordResetToken(
+            user_id=user.id,
+            token=hash_opaque_token(reset_token),
+            expires_at=now_utc() + timedelta(hours=1),
+            used=False,
+        ))
+        db.commit()
+    finally:
+        db.close()
+
+    login = client.post("/api/v1/auth/login", json={
+        "email": email, "password": old_password,
+    })
+    assert login.status_code == 200, login.text
+
+    changed = client.post(
+        "/api/v1/auth/password/change",
+        headers={"Authorization": f"Bearer {login.json()['access_token']}"},
+        json={
+            "current_password": old_password,
+            "new_password": "AfterChange456!",
+        },
+    )
+    assert changed.status_code == 200, changed.text
+
+    db = SessionLocal()
+    try:
+        stored = db.query(PasswordResetToken).filter(
+            PasswordResetToken.token == hash_opaque_token(reset_token)
+        ).one()
+        assert stored.used is True
+    finally:
+        db.close()
+
+    replay = client.post("/api/v1/auth/password/reset", json={
+        "token": reset_token,
+        "new_password": "AttackerPassword789!",
+    })
+    assert replay.status_code == 400
