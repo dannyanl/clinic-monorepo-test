@@ -16,6 +16,7 @@ from app.core.security import (
     create_refresh_token,
     decode_token,
     hash_password,
+    hash_opaque_token,
     new_jti,
     new_random_token,
     now_utc,
@@ -138,7 +139,7 @@ def register_patient(request: Request, payload: PatientRegisterRequest,
 
     token = new_random_token()
     db.add(EmailVerificationToken(
-        user_id=user.id, token=token,
+        user_id=user.id, token=hash_opaque_token(token),
         expires_at=now_utc() + timedelta(days=2),
     ))
     db.commit()
@@ -203,7 +204,7 @@ def register_admin(request: Request, payload: AdminRegisterRequest,
 
     token = new_random_token()
     db.add(EmailVerificationToken(
-        user_id=user.id, token=token,
+        user_id=user.id, token=hash_opaque_token(token),
         expires_at=now_utc() + timedelta(days=2),
     ))
     db.commit()
@@ -259,7 +260,7 @@ def register_staff(request: Request, payload: StaffRegisterRequest,
 
     token = new_random_token()
     db.add(EmailVerificationToken(
-        user_id=user.id, token=token,
+        user_id=user.id, token=hash_opaque_token(token),
         expires_at=now_utc() + timedelta(days=7),
     ))
     db.commit()
@@ -290,7 +291,7 @@ def register(request: Request, payload: RegisterRequest, background: BackgroundT
 
     token = new_random_token()
     db.add(EmailVerificationToken(
-        user_id=user.id, token=token,
+        user_id=user.id, token=hash_opaque_token(token),
         expires_at=now_utc() + timedelta(days=2),
     ))
     db.commit(); db.refresh(user)
@@ -465,7 +466,7 @@ def password_forgot(request: Request, payload: PasswordResetRequest,
     if user:
         token = new_random_token()
         db.add(PasswordResetToken(
-            user_id=user.id, token=token, expires_at=now_utc() + timedelta(hours=1),
+            user_id=user.id, token=hash_opaque_token(token), expires_at=now_utc() + timedelta(hours=1),
         ))
         db.commit()
         url = f"{settings.PUBLIC_FRONTEND_URL}/reset-password?token={quote(token)}"
@@ -479,8 +480,9 @@ def password_reset(payload: PasswordResetConfirm, request: Request, db: Session 
     # Read the owner id first, then always lock the user before locking any
     # reset-token row. This consistent lock order serializes resets without
     # deadlocking when two different outstanding links are used concurrently.
+    token_candidates = [hash_opaque_token(payload.token), payload.token]  # second value supports links issued before token hashing
     token_owner = db.query(PasswordResetToken.user_id).filter(
-        PasswordResetToken.token == payload.token
+        PasswordResetToken.token.in_(token_candidates)
     ).scalar()
     if token_owner is None:
         raise HTTPException(400, "Invalid or expired token")
@@ -492,7 +494,7 @@ def password_reset(payload: PasswordResetConfirm, request: Request, db: Session 
     # Re-read and lock after acquiring the per-user lock: another reset may
     # have consumed this link while this request was waiting.
     tok = db.query(PasswordResetToken).filter(
-        PasswordResetToken.token == payload.token,
+        PasswordResetToken.token.in_(token_candidates),
         PasswordResetToken.user_id == user.id,
     ).with_for_update().first()
     if not tok or tok.used or _aware(tok.expires_at) < now_utc():
@@ -521,8 +523,9 @@ def password_reset(payload: PasswordResetConfirm, request: Request, db: Session 
 @router.post("/email/verify", status_code=200)
 @limiter.limit("10/hour")
 def email_verify(request: Request, payload: EmailVerifyConfirm, db: Session = Depends(get_db)):
+    token_candidates = [hash_opaque_token(payload.token), payload.token]  # accept pre-migration links until they expire
     tok = db.query(EmailVerificationToken).filter(
-        EmailVerificationToken.token == payload.token
+        EmailVerificationToken.token.in_(token_candidates)
     ).with_for_update().first()
     if not tok or tok.used or _aware(tok.expires_at) < now_utc():
         raise HTTPException(400, "Invalid or expired token")
