@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 
 from app.api.v1.dependencies.auth import get_current_active_user, require_permission
 from app.core.phi_audit import log_phi
+from app.core.tenant_guard import block_superadmin_phi
 from app.database.database import get_db
 from app.models import InsuranceProvider, Patient, PatientInsurance, User
 from app.schemas import (
@@ -37,6 +38,7 @@ def create_provider(payload: InsuranceProviderCreate, db: Session = Depends(get_
 
 
 def _own_patient(user: User, db: Session) -> Patient:
+    block_superadmin_phi(user)
     patient = db.query(Patient).filter(
         Patient.user_id == user.id,
         Patient.tenant_id == user.tenant_id,
