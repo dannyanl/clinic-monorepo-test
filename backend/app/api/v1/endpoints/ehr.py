@@ -57,8 +57,9 @@ def list_for_patient(patient_id: int, request: Request, db: Session = Depends(ge
                      user: User = Depends(get_current_active_user)):
     block_superadmin_phi(user)
     patient = _assert_patient_access(patient_id, user, db)
-    query = db.query(MedicalRecord).filter(
-        MedicalRecord.patient_id == patient_id
+    query = db.query(MedicalRecord).join(Doctor, MedicalRecord.doctor_id == Doctor.id).filter(
+        MedicalRecord.patient_id == patient_id,
+        Doctor.tenant_id == patient.tenant_id,
     )
     if user.role == "doctor":
         doctor = db.query(Doctor).filter(Doctor.user_id == user.id).first()
@@ -130,6 +131,8 @@ def update_record(record_id: int, payload: MedicalRecordUpdate, request: Request
         raise HTTPException(404, "Not found")
     # Validate the patient and authoring doctor before allowing edits.
     patient = _assert_patient_access(rec.patient_id, user, db)
+    if not rec.doctor or rec.doctor.tenant_id != patient.tenant_id:
+        raise HTTPException(404, "Medical record not found")
     if user.role == "doctor":
         doctor = db.query(Doctor).filter(Doctor.user_id == user.id).first()
         if not doctor or doctor.id != rec.doctor_id:
@@ -164,6 +167,8 @@ def get_record(record_id: int, request: Request, db: Session = Depends(get_db),
     if not rec:
         raise HTTPException(404, "Not found")
     patient = _assert_patient_access(rec.patient_id, user, db)
+    if not rec.doctor or rec.doctor.tenant_id != patient.tenant_id:
+        raise HTTPException(404, "Medical record not found")
     if user.role == "doctor":
         doctor = db.query(Doctor).filter(Doctor.user_id == user.id).first()
         if not doctor or doctor.id != rec.doctor_id:
