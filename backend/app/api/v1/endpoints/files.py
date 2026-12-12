@@ -182,13 +182,14 @@ async def upload(
     try:
         db.add(att)
         db.flush()
-        # Commit the attachment and its PHI audit event atomically.
+        # Refresh before log_phi commits; no fallible DB work should follow
+        # the commit, otherwise cleanup could remove a file for a committed row.
+        db.refresh(att)
         log_phi(
             db, user_id=user.id, patient_id=patient_id, action="edit",
             resource="attachment_upload", resource_id=att.id,
             tenant_id=patient.tenant_id, request=request,
         )
-        db.refresh(att)
     except Exception:
         db.rollback()
         try:
