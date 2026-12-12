@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session, joinedload
 
 from app.api.v1.dependencies.auth import get_current_active_user, require_permission
@@ -39,6 +39,7 @@ def _guard_patient(p: Patient, user: User, db: Session) -> None:
             dependencies=[Depends(require_permission("patients", "read",
                             Role.ADMIN, Role.DOCTOR, Role.RECEPTIONIST))])
 def list_patients(
+    request: Request,
     db: Session = Depends(get_db),
     me: User = Depends(get_current_active_user),
     q: str | None = Query(None),
@@ -60,12 +61,13 @@ def list_patients(
             {"patient_id": patient.id, "tenant_id": patient.tenant_id, "resource_id": patient.id}
             for patient in patients
         ],
+        request=request,
     )
     return [_to_out(p) for p in patients]
 
 
 @router.get("/me", response_model=PatientOut)
-def get_me_patient(db: Session = Depends(get_db), me: User = Depends(get_current_active_user)):
+def get_me_patient(request: Request, db: Session = Depends(get_db), me: User = Depends(get_current_active_user)):
     block_superadmin_phi(me)
     p = db.query(Patient).options(joinedload(Patient.user)).filter(
         Patient.user_id == me.id,
@@ -74,14 +76,14 @@ def get_me_patient(db: Session = Depends(get_db), me: User = Depends(get_current
     if not p:
         raise HTTPException(404, "Not a patient")
     log_phi(db, user_id=me.id, patient_id=p.id, action="read",
-            resource="patient", resource_id=p.id, tenant_id=p.tenant_id)
+            resource="patient", resource_id=p.id, tenant_id=p.tenant_id, request=request)
     return _to_out(p)
 
 
 @router.get("/{patient_id}", response_model=PatientOut,
             dependencies=[Depends(require_permission("patients", "read",
                             Role.ADMIN, Role.DOCTOR, Role.RECEPTIONIST, Role.PATIENT))])
-def get_patient(patient_id: int, db: Session = Depends(get_db),
+def get_patient(patient_id: int, request: Request, db: Session = Depends(get_db),
                 me: User = Depends(get_current_active_user)):
     block_superadmin_phi(me)
     p = db.get(Patient, patient_id)
@@ -89,14 +91,14 @@ def get_patient(patient_id: int, db: Session = Depends(get_db),
         raise HTTPException(404, "Not found")
     _guard_patient(p, me, db)
     log_phi(db, user_id=me.id, patient_id=p.id, action="read",
-            resource="patient", resource_id=p.id, tenant_id=p.tenant_id)
+            resource="patient", resource_id=p.id, tenant_id=p.tenant_id, request=request)
     return _to_out(p)
 
 
 @router.post("/", response_model=PatientOut, status_code=201,
              dependencies=[Depends(require_permission("patients", "write",
                             Role.ADMIN, Role.RECEPTIONIST))])
-def create_patient(payload: PatientCreate, db: Session = Depends(get_db),
+def create_patient(payload: PatientCreate, request: Request, db: Session = Depends(get_db),
                    me: User = Depends(get_current_active_user)):
     block_superadmin_phi(me)
     if db.query(User).filter(User.email == payload.email).first():
@@ -115,7 +117,7 @@ def create_patient(payload: PatientCreate, db: Session = Depends(get_db),
     db.add(p)
     db.flush()
     log_phi(db, user_id=me.id, patient_id=p.id, action="create",
-            resource="patient", resource_id=p.id, tenant_id=p.tenant_id)
+            resource="patient", resource_id=p.id, tenant_id=p.tenant_id, request=request)
     db.refresh(p)
     return _to_out(p)
 
@@ -123,7 +125,7 @@ def create_patient(payload: PatientCreate, db: Session = Depends(get_db),
 @router.patch("/{patient_id}", response_model=PatientOut,
             dependencies=[Depends(require_permission("patients", "write",
                             Role.ADMIN, Role.DOCTOR, Role.RECEPTIONIST, Role.PATIENT))])
-def update_patient(patient_id: int, payload: PatientUpdate, db: Session = Depends(get_db),
+def update_patient(patient_id: int, payload: PatientUpdate, request: Request, db: Session = Depends(get_db),
                    me: User = Depends(get_current_active_user)):
     block_superadmin_phi(me)
     p = db.get(Patient, patient_id)
@@ -139,7 +141,7 @@ def update_patient(patient_id: int, payload: PatientUpdate, db: Session = Depend
     for k, v in data.items():
         setattr(p, k, v)
     log_phi(db, user_id=me.id, patient_id=p.id, action="update",
-            resource="patient", resource_id=p.id, tenant_id=p.tenant_id)
+            resource="patient", resource_id=p.id, tenant_id=p.tenant_id, request=request)
     db.refresh(p)
     return _to_out(p)
 
@@ -147,7 +149,7 @@ def update_patient(patient_id: int, payload: PatientUpdate, db: Session = Depend
 @router.get("/{patient_id}/history", response_model=list[AppointmentOut],
             dependencies=[Depends(require_permission("patients", "read",
                             Role.ADMIN, Role.DOCTOR, Role.RECEPTIONIST, Role.PATIENT))])
-def patient_history(patient_id: int, db: Session = Depends(get_db),
+def patient_history(patient_id: int, request: Request, db: Session = Depends(get_db),
                     me: User = Depends(get_current_active_user)):
     block_superadmin_phi(me)
     p = db.get(Patient, patient_id)
@@ -168,7 +170,7 @@ def patient_history(patient_id: int, db: Session = Depends(get_db),
     out = []
     log_phi(
         db, user_id=me.id, patient_id=p.id, action="read",
-        resource="patient_history", resource_id=p.id, tenant_id=p.tenant_id,
+        resource="patient_history", resource_id=p.id, tenant_id=p.tenant_id, request=request,
     )
     log_phi_batch(
         db, user_id=me.id, action="read", resource="appointment",
@@ -176,6 +178,7 @@ def patient_history(patient_id: int, db: Session = Depends(get_db),
             {"patient_id": item.patient_id, "tenant_id": item.tenant_id, "resource_id": item.id}
             for item in items
         ],
+        request=request,
     )
     for a in items:
         out.append(AppointmentOut(
@@ -190,7 +193,7 @@ def patient_history(patient_id: int, db: Session = Depends(get_db),
 
 @router.delete("/{patient_id}", status_code=204,
                dependencies=[Depends(require_permission("patients", "delete", Role.ADMIN))])
-def delete_patient(patient_id: int, db: Session = Depends(get_db),
+def delete_patient(patient_id: int, request: Request, db: Session = Depends(get_db),
                    me: User = Depends(get_current_active_user)):
     block_superadmin_phi(me)
     p = db.get(Patient, patient_id)
@@ -204,4 +207,4 @@ def delete_patient(patient_id: int, db: Session = Depends(get_db),
         p.user.deleted_at = now
         p.user.is_active = False
     log_phi(db, user_id=me.id, patient_id=p.id, action="delete",
-            resource="patient", resource_id=p.id, tenant_id=p.tenant_id)
+            resource="patient", resource_id=p.id, tenant_id=p.tenant_id, request=request)
