@@ -476,7 +476,9 @@ def test_patient_document_upload_does_not_trust_filename_extension(
         )
         assert response.status_code == 415, response.text
         db.expire_all()
-        assert db.query(PatientDocument).filter(\n            PatientDocument.tenant_id == tenant.id\n        ).count() == initial_count
+        assert db.query(PatientDocument).filter(
+            PatientDocument.tenant_id == tenant.id
+        ).count() == initial_count
         patient_docs_dir = tmp_path / "patient_docs"
         assert not patient_docs_dir.exists() or not [
             item for item in patient_docs_dir.rglob("*") if item.is_file()
