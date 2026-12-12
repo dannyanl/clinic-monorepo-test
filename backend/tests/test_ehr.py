@@ -170,3 +170,51 @@ def test_attachment_cannot_be_linked_to_another_patients_record(client, admin_to
         files={"file": ("record.pdf", b"%PDF-1.7\\nprivate", "application/pdf")},
     )
     assert response.status_code == 404, response.text
+
+
+
+def test_doctor_cannot_download_another_doctors_prescription_pdf(client, admin_token):
+    suffix = uuid4().hex[:10]
+    doctor_a, _ = _create_doctor(client, admin_token, suffix + "a")
+    _, doctor_b_email = _create_doctor(client, admin_token, suffix + "b")
+    patient_id = _create_patient(client, admin_token, suffix)
+
+    record = client.post("/api/v1/medical-records", headers=_headers(admin_token), json={
+        "patient_id": patient_id,
+        "doctor_id": doctor_a,
+        "diagnosis": "Private prescription record",
+    })
+    assert record.status_code == 201, record.text
+
+    login = client.post("/api/v1/auth/login", json={
+        "email": doctor_b_email, "password": "SecurePass123!",
+    })
+    assert login.status_code == 200, login.text
+    response = client.get(
+        f"/api/v1/medical-records/{record.json()['id']}/pdf",
+        headers=_headers(login.json()["access_token"]),
+    )
+    assert response.status_code == 404, response.text
+
+
+def test_public_prescription_verification_does_not_return_patient_or_drug_details(client, admin_token):
+    from app.services import signed_links
+
+    suffix = uuid4().hex[:10]
+    doctor_id, _ = _create_doctor(client, admin_token, suffix + "d")
+    patient_id = _create_patient(client, admin_token, suffix)
+    record = client.post("/api/v1/medical-records", headers=_headers(admin_token), json={
+        "patient_id": patient_id,
+        "doctor_id": doctor_id,
+        "diagnosis": "Confidential diagnosis",
+    })
+    assert record.status_code == 201, record.text
+
+    token = signed_links.make({"record_id": record.json()["id"]}, salt="rx.verify")
+    response = client.get(f"/api/v1/verify-prescription/{token}")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["valid"] is True
+    assert "patient" not in body
+    assert "items" not in body
+    assert "diagnosis" not in body
