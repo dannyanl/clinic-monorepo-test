@@ -1,5 +1,6 @@
 from .tenant_network import TenantNetwork
 from .tenant import Tenant
+from .tenant_membership import TenantMembership
 from .clinic_role import ClinicRole, RolePermission
 from .user import User
 from .specialty import Specialty
@@ -27,7 +28,7 @@ from .policy import ReminderPolicy, NoShowEvent
 from .compliance import PHIAccessLog, PrivacyPolicy, PolicyAcceptance, DataExportRequest
 
 __all__ = [
-    "TenantNetwork", "Tenant",
+    "TenantNetwork", "Tenant", "TenantMembership",
     "ClinicRole", "RolePermission",
     "User", "Specialty", "Doctor", "Patient", "PatientDocument",
     "Schedule", "Absence",

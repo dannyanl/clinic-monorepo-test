@@ -7,6 +7,7 @@ class ScheduleBase(BaseModel):
     start_time: time
     end_time: time
     slot_minutes: int = 30
+    location_id: int | None = None
 
 
 class ScheduleCreate(ScheduleBase):
@@ -17,6 +18,7 @@ class ScheduleOut(ScheduleBase):
     model_config = ConfigDict(from_attributes=True)
     id: int
     doctor_id: int
+    location_id: int | None = None
 
 
 class AbsenceBase(BaseModel):
