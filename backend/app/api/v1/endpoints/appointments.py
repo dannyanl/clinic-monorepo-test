@@ -435,6 +435,7 @@ def create_series(payload: AppointmentSeriesCreate, request: Request,
            dependencies=[Depends(require_permission("appointments", "read",
                            Role.ADMIN, Role.DOCTOR, Role.RECEPTIONIST, Role.PATIENT))])
 def list_appointments(
+    request: Request,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_active_user),
     status: str | None = None,
@@ -447,17 +448,24 @@ def list_appointments(
     q = db.query(Appointment).filter(
         Appointment.deleted_at.is_(None),
         Appointment.tenant_id.in_(tenant_scope_ids(user, db)),
+        Appointment.patient.has(Patient.deleted_at.is_(None)),
+        Appointment.doctor.has(Doctor.tenant_id == Appointment.tenant_id),
     ).options(
         joinedload(Appointment.doctor).joinedload(Doctor.user),
         joinedload(Appointment.patient).joinedload(Patient.user),
     )
     if user.role == "patient":
-        p = db.query(Patient).filter(Patient.user_id == user.id, Patient.tenant_id == user.tenant_id).first()
+        p = db.query(Patient).filter(
+            Patient.user_id == user.id, Patient.tenant_id == user.tenant_id,
+            Patient.deleted_at.is_(None),
+        ).first()
         if not p:
             return []
         q = q.filter(Appointment.patient_id == p.id)
     elif user.role == "doctor":
-        d = db.query(Doctor).filter(Doctor.user_id == user.id).first()
+        d = db.query(Doctor).filter(
+            Doctor.user_id == user.id, Doctor.tenant_id == user.tenant_id
+        ).first()
         if not d:
             return []
         q = q.filter(Appointment.doctor_id == d.id)
@@ -479,6 +487,7 @@ def list_appointments(
             {"patient_id": item.patient_id, "tenant_id": item.tenant_id, "resource_id": item.id}
             for item in rows
         ],
+        request=request,
     )
     return [_serialize(a) for a in rows]
 
@@ -488,6 +497,7 @@ def list_appointments(
                            Role.ADMIN, Role.DOCTOR, Role.RECEPTIONIST, Role.PATIENT))])
 def get_appointment(
     appt_id: int,
+    request: Request,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_active_user),
 ):
@@ -501,12 +511,17 @@ def get_appointment(
         joinedload(Appointment.patient).joinedload(Patient.user),
     )
     if user.role == "patient":
-        patient = db.query(Patient).filter(Patient.user_id == user.id, Patient.tenant_id == user.tenant_id).first()
+        patient = db.query(Patient).filter(
+            Patient.user_id == user.id, Patient.tenant_id == user.tenant_id,
+            Patient.deleted_at.is_(None),
+        ).first()
         if not patient:
             raise HTTPException(404, "Appointment not found")
         query = query.filter(Appointment.patient_id == patient.id)
     elif user.role == "doctor":
-        doctor = db.query(Doctor).filter(Doctor.user_id == user.id).first()
+        doctor = db.query(Doctor).filter(
+            Doctor.user_id == user.id, Doctor.tenant_id == user.tenant_id
+        ).first()
         if not doctor:
             raise HTTPException(404, "Appointment not found")
         query = query.filter(Appointment.doctor_id == doctor.id)
@@ -517,7 +532,7 @@ def get_appointment(
     log_phi(
         db, user_id=user.id, patient_id=appointment.patient_id,
         action="read", resource="appointment", resource_id=appointment.id,
-        tenant_id=appointment.tenant_id,
+        tenant_id=appointment.tenant_id, request=request,
     )
     return _serialize(appointment)
 
@@ -543,7 +558,10 @@ def update_appointment(appt_id: int, payload: AppointmentUpdate,
         raise HTTPException(400, "No appointment changes supplied")
 
     if user.role == "patient":
-        patient = db.query(Patient).filter(Patient.user_id == user.id, Patient.tenant_id == user.tenant_id).first()
+        patient = db.query(Patient).filter(
+            Patient.user_id == user.id, Patient.tenant_id == user.tenant_id,
+            Patient.deleted_at.is_(None),
+        ).first()
         if not patient or patient.id != a.patient_id:
             raise HTTPException(403, "Forbidden")
         if set(data) != {"status"} or data.get("status") != AppointmentStatus.CANCELLED.value:
