@@ -47,7 +47,7 @@ def get_current_user(
     except (JWTError, ValueError, TypeError):
         raise cred_exc
     user = db.get(User, user_id)
-    if not user:
+    if not user or not user.is_active or user.deleted_at is not None or getattr(user, "is_blocked", False):
         raise cred_exc
     # Single-session: a token minted at an older token_version is stale.
     # A new login increments token_version, invalidating every previously
@@ -58,7 +58,13 @@ def get_current_user(
     # (protects against tenant reassignments after login; superadmin tokens carry no tid)
 
     token_tid = payload.get("tid")
-    if token_tid is not None and user.tenant_id is not None and int(token_tid) != user.tenant_id:
+    # Tenant binding must match exactly, including None. Otherwise an old token
+    # minted before tenant assignment/removal could cross tenant boundaries.
+    try:
+        normalized_token_tid = int(token_tid) if token_tid is not None else None
+    except (TypeError, ValueError):
+        raise cred_exc
+    if normalized_token_tid != user.tenant_id:
         raise cred_exc
     # Block tenant users immediately when their clinic is suspended or pending deletion.
     if user.role != Role.SUPERADMIN and user.tenant_id is not None:
