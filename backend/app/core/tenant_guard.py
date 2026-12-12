@@ -14,6 +14,8 @@ PHI_MSG = "Superadmin cannot access clinic confidential data (PHI)"
 
 def block_superadmin_phi(user) -> None:
     """Call at the top of any PHI endpoint to block superadmin."""
+    if user is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Authentication required")
     if user.role == "superadmin":
         raise HTTPException(status.HTTP_403_FORBIDDEN, PHI_MSG)
 
