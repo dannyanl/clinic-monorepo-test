@@ -2,7 +2,7 @@ import pytest
 from fastapi import UploadFile
 from starlette.datastructures import Headers
 
-from app.api.v1.endpoints.files import _valid_file_signature
+from app.api.v1.endpoints.files import _safe_attachment_name, _valid_file_signature
 from app.config.settings import settings
 from app.services.storage_service import open_for_download, save_upload
 
@@ -71,3 +71,25 @@ def test_save_upload_rejects_path_traversal_subdirectory(tmp_path, monkeypatch):
 
     with pytest.raises(ValueError):
         save_upload(upload, subdir="../outside")
+
+
+
+def test_attachment_filename_strips_windows_path_components():
+    assert _safe_attachment_name(r"C:\\fakepath\\..\\medical.pdf") == "medical.pdf"
+
+
+def test_save_upload_rejects_symlinked_subdirectory_escape(tmp_path, monkeypatch):
+    upload_root = tmp_path / "uploads"
+    outside = tmp_path / "outside"
+    upload_root.mkdir()
+    outside.mkdir()
+    (upload_root / "patient_1").symlink_to(outside, target_is_directory=True)
+    monkeypatch.setattr(settings, "UPLOAD_DIR", str(upload_root))
+    upload = UploadFile(
+        file=__import__("io").BytesIO(b"content"),
+        filename="file.pdf",
+        headers=Headers({"content-type": "application/pdf"}),
+    )
+
+    with pytest.raises(ValueError):
+        save_upload(upload, subdir="patient_1")
