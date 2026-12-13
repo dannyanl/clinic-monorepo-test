@@ -11,7 +11,7 @@ def _headers(token):
 
 def _create_patient(client, token):
     marker = uuid.uuid4().hex[:10]
-    email = f"phase9-{marker}@example.test"
+    email = f"phase9-{marker}@example.com"
     response = client.post("/api/v1/patients/", headers=_headers(token), json={
         "email": email, "full_name": "Phase Nine Patient", "password": "SecurePass123!",
     })
