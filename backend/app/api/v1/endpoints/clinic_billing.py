@@ -48,7 +48,8 @@ def create_invoice(payload: InvoiceCreate, request: Request,
     tenant_ids = tenant_scope_ids(user, db)
     patient = db.query(Patient).filter(
         Patient.id == payload.patient_id, Patient.tenant_id.in_(tenant_ids),
-        Patient.deleted_at.is_(None), Patient.user.has(User.deleted_at.is_(None)),
+        Patient.deleted_at.is_(None),
+        Patient.user.has(User.deleted_at.is_(None) & (User.tenant_id == Patient.tenant_id)),
     ).first()
     if not patient:
         raise HTTPException(404, "Patient not found")

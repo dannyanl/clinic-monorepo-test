@@ -58,7 +58,8 @@ def export_fhir_bundle(request: Request, patient_id: int,
     block_superadmin_phi(user)
     patient = db.query(Patient).options(joinedload(Patient.user)).filter(
         Patient.id == patient_id, Patient.tenant_id.in_(tenant_scope_ids(user, db)),
-        Patient.deleted_at.is_(None), Patient.user.has(User.deleted_at.is_(None)),
+        Patient.deleted_at.is_(None),
+        Patient.user.has(User.deleted_at.is_(None) & (User.tenant_id == Patient.tenant_id)),
     ).first()
     if not patient:
         raise HTTPException(404, "Patient not found")

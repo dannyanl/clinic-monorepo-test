@@ -122,3 +122,18 @@ def test_invoice_model_is_registered():
         assert db.query(ClinicInvoice).count() >= 0
     finally:
         db.close()
+
+def test_patient_fhir_export_is_limited_to_own_profile(client, admin_token):
+    own_id, own_email = _create_patient(client, admin_token)
+    other_id, _ = _create_patient(client, admin_token)
+    login = client.post("/api/v1/auth/login", json={
+        "email": own_email, "password": "SecurePass123!",
+    })
+    assert login.status_code == 200, login.text
+    token = login.json()["access_token"]
+    own = client.get(f"/api/v1/integrations/fhir/Bundle?patient_id={own_id}",
+                     headers=_headers(token))
+    assert own.status_code == 200, own.text
+    other = client.get(f"/api/v1/integrations/fhir/Bundle?patient_id={other_id}",
+                       headers=_headers(token))
+    assert other.status_code == 403
