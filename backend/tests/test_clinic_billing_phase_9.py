@@ -102,6 +102,9 @@ def test_fhir_r4_metadata_and_patient_bundle(client, admin_token):
     assert bundle.status_code == 200, bundle.text
     assert bundle.json()["resourceType"] == "Bundle"
     assert bundle.json()["entry"][0]["resource"]["resourceType"] == "Patient"
+    for entry in bundle.json()["entry"]:
+        assert entry["fullUrl"].startswith("urn:uuid:")
+        uuid.UUID(entry["fullUrl"].split(":")[-1])
 
 
 def test_invoice_can_only_be_voided_before_payments_or_claims(client, admin_token):

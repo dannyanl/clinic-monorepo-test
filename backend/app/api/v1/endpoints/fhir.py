@@ -1,4 +1,5 @@
 from datetime import date, timezone
+import uuid
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session, joinedload
 from app.api.v1.dependencies.auth import get_current_active_user, require_permission
@@ -8,6 +9,10 @@ from app.database.database import get_db
 from app.models import Appointment, Doctor, MedicalRecord, Patient, User
 
 router = APIRouter()
+
+def _full_url(resource_type: str, resource_id: int | str) -> str:
+    stable_id = uuid.uuid5(uuid.NAMESPACE_URL, f"clinix-fhir:{resource_type}:{resource_id}")
+    return f"urn:uuid:{stable_id}"
 
 def _iso(value):
     if value is None:
@@ -41,7 +46,7 @@ def _observation(record, code, display, value, unit, unit_code):
             "category": [{"coding": [{"system": "http://terminology.hl7.org/CodeSystem/observation-category",
                                       "code": "vital-signs"}]}],
             "code": {"coding": [{"system": "http://loinc.org", "code": code, "display": display}]},
-            "subject": {"reference": f"urn:uuid:patient-{record.patient_id}"},
+            "subject": {"reference": _full_url("Patient", record.patient_id)},
             "effectiveDateTime": _iso(record.created_at),
             "valueQuantity": {"value": value, "unit": unit,
                               "system": "http://unitsofmeasure.org", "code": unit_code}}
@@ -85,31 +90,31 @@ def export_fhir_bundle(request: Request, patient_id: int,
         joinedload(Appointment.doctor).joinedload(Doctor.user)
     ).filter(Appointment.patient_id == patient.id, Appointment.tenant_id == patient.tenant_id,
              Appointment.deleted_at.is_(None)).order_by(Appointment.starts_at.asc()).all()
-    entries = [{"fullUrl": f"urn:uuid:patient-{patient.id}", "resource": _patient_resource(patient)}]
+    entries = [{"fullUrl": _full_url("Patient", patient.id), "resource": _patient_resource(patient)}]
     seen = set()
     status_map = {"pending":"proposed","confirmed":"booked","cancelled":"cancelled",
                   "completed":"fulfilled","no_show":"noshow","checked_in":"arrived"}
     for appt in appointments:
         doctor = appt.doctor
         if doctor.id not in seen:
-            entries.append({"fullUrl": f"urn:uuid:practitioner-{doctor.id}", "resource": _doctor_resource(doctor)})
+            entries.append({"fullUrl": _full_url("Practitioner", doctor.id), "resource": _doctor_resource(doctor)})
             seen.add(doctor.id)
-        entries.append({"fullUrl": f"urn:uuid:appointment-{appt.id}", "resource": {
+        entries.append({"fullUrl": _full_url("Appointment", appt.id), "resource": {
             "resourceType": "Appointment", "id": str(appt.id),
             "status": status_map.get(appt.status, "proposed"), "start": _iso(appt.starts_at),
             "end": _iso(appt.ends_at), "participant": [
-                {"actor": {"reference": f"urn:uuid:patient-{patient.id}"}, "status": "accepted"},
-                {"actor": {"reference": f"urn:uuid:practitioner-{doctor.id}"}, "status": "accepted"}]}})
+                {"actor": {"reference": _full_url("Patient", patient.id)}, "status": "accepted"},
+                {"actor": {"reference": _full_url("Practitioner", doctor.id)}, "status": "accepted"}]}})
     for record in records:
         if record.doctor_id not in seen:
-            entries.append({"fullUrl": f"urn:uuid:practitioner-{record.doctor_id}", "resource": _doctor_resource(record.doctor)})
+            entries.append({"fullUrl": _full_url("Practitioner", record.doctor_id), "resource": _doctor_resource(record.doctor)})
             seen.add(record.doctor_id)
-        entries.append({"fullUrl": f"urn:uuid:encounter-{record.id}", "resource": {
+        entries.append({"fullUrl": _full_url("Encounter", record.id), "resource": {
             "resourceType": "Encounter", "id": str(record.id), "status": "finished",
             "class": {"system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
                       "code": "AMB", "display": "ambulatory"},
-            "subject": {"reference": f"urn:uuid:patient-{patient.id}"},
-            "participant": [{"individual": {"reference": f"urn:uuid:practitioner-{record.doctor_id}"}}],
+            "subject": {"reference": _full_url("Patient", patient.id)},
+            "participant": [{"individual": {"reference": _full_url("Practitioner", record.doctor_id)}}],
             "period": {"start": _iso(record.created_at)},
             "reasonCode": [{"text": record.chief_complaint}] if record.chief_complaint else []}})
         if record.diagnosis or record.icd10_code or record.icd11_code:
@@ -118,25 +123,25 @@ def export_fhir_bundle(request: Request, patient_id: int,
                 coding.append({"system": "http://hl7.org/fhir/sid/icd-10", "code": record.icd10_code})
             if record.icd11_code:
                 coding.append({"system": "http://id.who.int/icd/release/11/mms", "code": record.icd11_code})
-            entries.append({"fullUrl": f"urn:uuid:condition-{record.id}", "resource": {
+            entries.append({"fullUrl": _full_url("Condition", record.id), "resource": {
                 "resourceType": "Condition", "id": str(record.id),
                 "clinicalStatus": {"coding": [{"system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
                                                 "code": "unknown"}]},
                 "code": {"coding": coding, "text": record.diagnosis},
-                "subject": {"reference": f"urn:uuid:patient-{patient.id}"},
-                "encounter": {"reference": f"urn:uuid:encounter-{record.id}"},
+                "subject": {"reference": _full_url("Patient", patient.id)},
+                "encounter": {"reference": _full_url("Encounter", record.id)},
                 "recordedDate": _iso(record.created_at)}})
         for prescription in record.prescriptions:
             dosage = "; ".join(part for part in [
                 prescription.dosage, prescription.frequency, prescription.duration,
                 prescription.instructions,
             ] if part)
-            entries.append({"fullUrl": f"urn:uuid:medication-request-{prescription.id}", "resource": {
+            entries.append({"fullUrl": _full_url("MedicationRequest", prescription.id), "resource": {
                 "resourceType": "MedicationRequest", "id": str(prescription.id),
                 "status": "unknown", "intent": "order",
                 "medicationCodeableConcept": {"text": prescription.drug},
-                "subject": {"reference": f"urn:uuid:patient-{patient.id}"},
-                "encounter": {"reference": f"urn:uuid:encounter-{record.id}"},
+                "subject": {"reference": _full_url("Patient", patient.id)},
+                "encounter": {"reference": _full_url("Encounter", record.id)},
                 "authoredOn": _iso(prescription.created_at),
                 "dosageInstruction": [{"text": dosage}] if dosage else []}})
         vitals = [
@@ -150,7 +155,7 @@ def export_fhir_bundle(request: Request, patient_id: int,
             ("8302-2","Body height",record.height_cm,"cm","cm")]
         for code, display, value, unit, unit_code in vitals:
             if value is not None:
-                entries.append({"fullUrl": f"urn:uuid:observation-{record.id}-{code}",
+                entries.append({"fullUrl": _full_url("Observation", f"{record.id}-{code}"),
                                 "resource": _observation(record, code, display, value, unit, unit_code)})
     log_phi_batch(db, user_id=user.id, action="export", resource="fhir_bundle", request=request,
                   accesses=[{"patient_id": patient.id, "tenant_id": patient.tenant_id, "resource_id": r.id}
