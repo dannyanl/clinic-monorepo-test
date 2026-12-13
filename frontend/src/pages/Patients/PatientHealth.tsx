@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Activity, CalendarDays, FileText, FolderOpen, UserRound } from "lucide-react";
+import { Activity, CalendarDays, FileText, FolderOpen, User } from "lucide-react";
 import { getMyPatient } from "../../services/patients";
 import { listAppointments } from "../../services/appointments";
 import { listRecordsForPatient } from "../../services/ehr";
@@ -23,7 +23,7 @@ export default function PatientHealth() {
     {to:"/medical-records",label:"Mi historial clínico",description:"Consultar las consultas registradas",icon:Activity},
     {to:"/my-documents",label:"Mis documentos",description:"Subir y descargar documentos médicos",icon:FolderOpen},
     {to:"/consents",label:"Consentimientos",description:"Revisar y gestionar consentimientos",icon:FileText},
-    {to:"/profile",label:"Mi perfil",description:"Actualizar tus datos de contacto",icon:UserRound},
+    {to:"/profile",label:"Mi perfil",description:"Actualizar tus datos de contacto",icon:User},
   ];
 
   return <div className="max-w-5xl mx-auto p-4 md:p-8 space-y-6">
