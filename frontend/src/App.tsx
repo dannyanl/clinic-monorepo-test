@@ -35,6 +35,7 @@ const PatientsList = lazy(() => import("./pages/Patients/PatientsList"));
 const PatientDetail = lazy(() => import("./pages/Patients/PatientDetail"));
 const MedicalRecords = lazy(() => import("./pages/MedicalRecords"));
 const Payments = lazy(() => import("./pages/Payments"));
+const ClinicInvoices = lazy(() => import("./pages/Clinic/ClinicInvoices"));
 const Reports = lazy(() => import("./pages/Reports/Reports"));
 const AdminPanel = lazy(() => import("./pages/Admin/AdminPanel"));
 const PHILogsViewer = lazy(() => import("./pages/Admin/PHILogsViewer"));
@@ -134,6 +135,7 @@ export default function App() {
             </Route>
             <Route element={<RequirePermission resource="payments" allow={["admin", "receptionist"]} />}>
               <Route path="/payments" element={<Payments />} />
+              <Route path="/clinic-invoices" element={<ClinicInvoices />} />
             </Route>
             <Route element={<RequirePermission resource="insurance" allow={["admin", "receptionist", "patient"]} />}>
               <Route path="/insurance" element={<Insurance />} />

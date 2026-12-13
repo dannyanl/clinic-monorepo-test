@@ -44,6 +44,7 @@ export default {
   'nav.reports': 'Reportes',
   'nav.admin': 'Administración',
   'nav.billing': 'Facturación',
+  'nav.clinic_invoices': 'Facturas clínicas',
   'nav.phi_audit': 'Auditoría PHI',
   'nav.roles': 'Roles y permisos',
   'nav.superadmin': 'Red de clínicas',

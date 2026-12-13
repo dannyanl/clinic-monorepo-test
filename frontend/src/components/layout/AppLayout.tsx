@@ -50,6 +50,7 @@ export default function AppLayout() {
 
   const CLINICAL_NAV: NavItemDef[] = [
     { to: "/payments",        labelKey: "nav.payments",       icon: CreditCard,       roles: ["admin","receptionist"], resource: "payments" },
+    { to: "/clinic-invoices",  labelKey: "nav.clinic_invoices", icon: FileText,          roles: ["admin","receptionist"], resource: "payments" },
     { to: "/insurance",       labelKey: "nav.insurance",      icon: Shield,           roles: ["admin","receptionist","patient"], resource: "insurance" },
     { to: "/inventory",       labelKey: "nav.inventory",      icon: Package,          roles: ["admin","receptionist","doctor"], resource: "inventory" },
     { to: "/reports",         labelKey: "nav.reports",        icon: BarChart3,        roles: ["admin","receptionist"], resource: "reports" },
