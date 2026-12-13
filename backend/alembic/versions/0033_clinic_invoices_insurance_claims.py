@@ -6,7 +6,7 @@ Revises: 0032_tenant_message_templates
 from alembic import op
 import sqlalchemy as sa
 
-revision = "0033_clinic_invoices_insurance_claims"
+revision = "0033_clinic_billing_claims"
 down_revision = "0032_tenant_message_templates"
 branch_labels = None
 depends_on = None

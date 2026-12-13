@@ -27,4 +27,4 @@ This phase adds clinic-to-patient billing and clinical data interoperability. It
 - GET /api/v1/integrations/fhir/Bundle?patient_id=... — patient export Bundle.
 
 ## Deployment
-Run Alembic migration 0033_clinic_invoices_insurance_claims. No new third-party credentials or outbound network access are required. Confirm local currency, tax policy and insurer submission requirements with the clinic before issuing invoices; this phase does not claim tax or payer-network certification.
+Run Alembic revision 0033_clinic_billing_claims (file 0033_clinic_invoices_insurance_claims.py). No new third-party credentials or outbound network access are required. Confirm local currency, tax policy and insurer submission requirements with the clinic before issuing invoices; this phase does not claim tax or payer-network certification.
