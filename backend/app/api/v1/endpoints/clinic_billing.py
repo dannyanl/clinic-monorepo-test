@@ -281,7 +281,7 @@ def create_insurance_claim(invoice_id: int, payload: InsuranceClaimCreate, reque
         raise HTTPException(404, "Patient coverage not found")
     existing_claims = db.query(func.coalesce(func.sum(InsuranceClaim.amount_claimed), 0)).filter(
         InsuranceClaim.invoice_id == invoice.id,
-        InsuranceClaim.status.notin_({"rejected", "cancelled"}),
+        InsuranceClaim.status.notin_({"rejected", "cancelled", "paid"}),
     ).scalar() or Decimal("0.00")
     if payload.amount_claimed > invoice.total - invoice.amount_paid - existing_claims:
         raise HTTPException(409, "Claim exceeds the unallocated outstanding balance")
