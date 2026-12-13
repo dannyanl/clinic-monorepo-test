@@ -60,3 +60,14 @@ def test_message_template_rejects_unsupported_channel(client, admin_token):
                            headers={"Authorization": f"Bearer {admin_token}"},
                            json={"name": "Bad", "channel": "push", "event": "custom", "body": "x"})
     assert response.status_code == 422
+
+
+
+def test_template_renderer_supports_single_and_double_brace_variables():
+    from app.services.scheduler_service import _render_template
+
+    context = {"patient_name": "Ada", "date": "13/12/2026", "time": "09:30"}
+    assert _render_template("Hi {patient_name}", context) == "Hi Ada"
+    assert _render_template("Hi {{patient_name}} on {{date}} at {{time}}", context) == (
+        "Hi Ada on 13/12/2026 at 09:30"
+    )

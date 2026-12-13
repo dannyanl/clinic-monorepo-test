@@ -61,7 +61,8 @@ def _release_reminder_lock(connection) -> None:
 def _render_template(value: str | None, context: dict[str, str]) -> str:
     if not value:
         return ""
-    return re.sub(r"\{([a-z_]+)\}", lambda match: context.get(match.group(1), ""), value)
+    # Accept both {variable} and {{variable}} syntax used by existing templates/UI.
+    return re.sub(r"\{\{?([a-z_]+)\}\}?", lambda match: context.get(match.group(1), ""), value)
 
 
 def _deliver(channel: str, appointment: Appointment, when: str,
@@ -75,6 +76,8 @@ def _deliver(channel: str, appointment: Appointment, when: str,
         "patient_name": patient_user.full_name or "",
         "doctor_name": doctor_user.full_name or "",
         "when": when,
+        "date": when.split(" ", 1)[0],
+        "time": when.split(" ", 1)[1] if " " in when else "",
         "confirm_url": confirm_url,
         "cancel_url": cancel_url,
         "clinic_name": clinic_name,
