@@ -1,5 +1,6 @@
 import asyncio
 from datetime import datetime, timedelta, timezone
+import re
 from urllib.parse import quote
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -13,9 +14,9 @@ from app.core.logging import log
 from app.core.security import new_random_token
 from app.database.database import SessionLocal, engine
 from app.models import (Appointment, AppointmentStatus, Doctor, NoShowEvent, Patient,
-                        ReminderDelivery, ReminderPolicy, SurveyResponse, Tenant)
+                        MessageTemplate, ReminderDelivery, ReminderPolicy, SurveyResponse, Tenant)
 from app.services import signed_links
-from app.services.notification_service import send_appointment_reminder_with_links, send_sms
+from app.services.notification_service import send_appointment_reminder_with_links, send_email, send_sms
 from app.services.whatsapp_service import send_whatsapp
 
 scheduler = BackgroundScheduler()
@@ -57,12 +58,39 @@ def _release_reminder_lock(connection) -> None:
         connection.commit()
 
 
+def _render_template(value: str | None, context: dict[str, str]) -> str:
+    if not value:
+        return ""
+    return re.sub(r"\{([a-z_]+)\}", lambda match: context.get(match.group(1), ""), value)
+
+
 def _deliver(channel: str, appointment: Appointment, when: str,
-             confirm_url: str, cancel_url: str) -> bool:
+             confirm_url: str, cancel_url: str, template: MessageTemplate | None = None,
+             clinic_name: str = "") -> bool:
     patient_user = appointment.patient.user if appointment.patient else None
     doctor_user = appointment.doctor.user if appointment.doctor else None
     if not patient_user or not doctor_user or not patient_user.is_active or patient_user.is_blocked:
         return False
+    context = {
+        "patient_name": patient_user.full_name or "",
+        "doctor_name": doctor_user.full_name or "",
+        "when": when,
+        "confirm_url": confirm_url,
+        "cancel_url": cancel_url,
+        "clinic_name": clinic_name,
+    }
+    if template:
+        body = _render_template(template.body, context)
+        subject = _render_template(template.subject, context) or "Appointment reminder"
+        if channel == "email":
+            return bool(_run_async(send_email(patient_user.email, subject, body, user_id=patient_user.id))) if patient_user.email else False
+        recipient = appointment.patient.phone_e164 or patient_user.phone
+        if not recipient:
+            return False
+        if channel == "sms":
+            return bool(_run_async(send_sms(recipient, body, user_id=patient_user.id)))
+        if channel == "whatsapp":
+            return bool(_run_async(send_whatsapp(recipient, body, user_id=patient_user.id)))
     if channel == "email":
         if not patient_user.email:
             return False
@@ -116,6 +144,14 @@ def reminders_job() -> None:
                 for channel in channels:
                     if channel not in {"email", "sms", "whatsapp"}:
                         continue
+                    locale = (appointment.patient.preferred_lang if appointment.patient else None) or tenant.default_lang or settings.DEFAULT_LANG
+                    template = (db.query(MessageTemplate)
+                        .filter(MessageTemplate.tenant_id == tenant.id,
+                                MessageTemplate.event == "appointment_reminder",
+                                MessageTemplate.channel == channel,
+                                MessageTemplate.locale == locale,
+                                MessageTemplate.is_active.is_(True))
+                        .order_by(MessageTemplate.id.desc()).first())
                     delivery = (db.query(ReminderDelivery)
                         .filter(ReminderDelivery.appointment_id == appointment.id,
                                 ReminderDelivery.policy_id == policy.id,
@@ -129,7 +165,7 @@ def reminders_job() -> None:
                         db.flush()
                     delivery.attempted_at = datetime.now(timezone.utc)
                     try:
-                        sent = _deliver(channel, appointment, when, confirm_url, cancel_url)
+                        sent = _deliver(channel, appointment, when, confirm_url, cancel_url, template, tenant.name)
                         delivery.status = "sent" if sent else "failed"
                         delivery.sent_at = datetime.now(timezone.utc) if sent else None
                         delivery.error = None if sent else "Provider did not accept delivery"
