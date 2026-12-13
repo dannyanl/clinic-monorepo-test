@@ -42,6 +42,9 @@ export default function MedicalRecords() {
   const [form, setForm] = useState({
     patient_id: "", chief_complaint: "", diagnosis: "",
     treatment_plan: "", notes: "", drug: "", dosage: "", frequency: "",
+    systolic_bp_mm_hg: "", diastolic_bp_mm_hg: "", heart_rate_bpm: "",
+    respiratory_rate_min: "", temperature_celsius: "", oxygen_saturation_pct: "",
+    weight_kg: "", height_cm: "",
   });
   const [prescriptions, setPrescriptions] = useState<{ drug: string; dosage: string; frequency: string }[]>([]);
   const [err, setErr] = useState<string | null>(null);
@@ -83,13 +86,21 @@ export default function MedicalRecords() {
       diagnosis: form.diagnosis || undefined,
       treatment_plan: form.treatment_plan || undefined,
       notes: form.notes || undefined,
+      systolic_bp_mm_hg: form.systolic_bp_mm_hg ? Number(form.systolic_bp_mm_hg) : undefined,
+      diastolic_bp_mm_hg: form.diastolic_bp_mm_hg ? Number(form.diastolic_bp_mm_hg) : undefined,
+      heart_rate_bpm: form.heart_rate_bpm ? Number(form.heart_rate_bpm) : undefined,
+      respiratory_rate_min: form.respiratory_rate_min ? Number(form.respiratory_rate_min) : undefined,
+      temperature_celsius: form.temperature_celsius ? Number(form.temperature_celsius) : undefined,
+      oxygen_saturation_pct: form.oxygen_saturation_pct ? Number(form.oxygen_saturation_pct) : undefined,
+      weight_kg: form.weight_kg ? Number(form.weight_kg) : undefined,
+      height_cm: form.height_cm ? Number(form.height_cm) : undefined,
       prescriptions: prescriptions.length ? prescriptions : undefined,
     }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["ehr"] });
       setCreateOpen(false);
       setPrescriptions([]);
-      setForm({ patient_id: "", chief_complaint: "", diagnosis: "", treatment_plan: "", notes: "", drug: "", dosage: "", frequency: "" });
+      setForm({ patient_id: "", chief_complaint: "", diagnosis: "", treatment_plan: "", notes: "", drug: "", dosage: "", frequency: "", systolic_bp_mm_hg: "", diastolic_bp_mm_hg: "", heart_rate_bpm: "", respiratory_rate_min: "", temperature_celsius: "", oxygen_saturation_pct: "", weight_kg: "", height_cm: "" });
     },
     onError: (e: any) => setErr(e?.response?.data?.detail ?? t("common.error")),
   });
@@ -291,6 +302,22 @@ export default function MedicalRecords() {
           {expanded === r.id && (
             <div className="mt-4 pt-4 border-t border-ink-100 space-y-3 text-sm">
               {r.diagnosis && <div><span className="font-semibold text-ink-800">{t("records.diagnosis")}:</span> <span className="text-ink-700">{r.diagnosis}</span></div>}
+              {(r.systolic_bp_mm_hg != null || r.heart_rate_bpm != null || r.respiratory_rate_min != null || r.temperature_celsius != null || r.oxygen_saturation_pct != null || r.weight_kg != null || r.height_cm != null) && (
+                <section className="rounded-xl border border-ink-200 bg-ink-50 p-3 space-y-2">
+                  <div className="font-semibold text-ink-800">Signos vitales</div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
+                    {r.systolic_bp_mm_hg != null && r.diastolic_bp_mm_hg != null && <div><div className="text-xs text-ink-500">Presión arterial</div><strong>{r.systolic_bp_mm_hg}/{r.diastolic_bp_mm_hg} mmHg</strong></div>}
+                    {r.heart_rate_bpm != null && <div><div className="text-xs text-ink-500">Frecuencia cardíaca</div><strong>{r.heart_rate_bpm} lpm</strong></div>}
+                    {r.respiratory_rate_min != null && <div><div className="text-xs text-ink-500">Frecuencia respiratoria</div><strong>{r.respiratory_rate_min} rpm</strong></div>}
+                    {r.temperature_celsius != null && <div><div className="text-xs text-ink-500">Temperatura</div><strong>{r.temperature_celsius} °C</strong></div>}
+                    {r.oxygen_saturation_pct != null && <div><div className="text-xs text-ink-500">Saturación O₂</div><strong>{r.oxygen_saturation_pct}%</strong></div>}
+                    {r.weight_kg != null && <div><div className="text-xs text-ink-500">Peso</div><strong>{r.weight_kg} kg</strong></div>}
+                    {r.height_cm != null && <div><div className="text-xs text-ink-500">Talla</div><strong>{r.height_cm} cm</strong></div>}
+                    {r.bmi != null && <div><div className="text-xs text-ink-500">IMC calculado</div><strong>{r.bmi} kg/m²</strong></div>}
+                  </div>
+                </section>
+              )}
+
               {r.treatment_plan && <div><span className="font-semibold text-ink-800">{t("records.treatment")}:</span> <span className="text-ink-700">{r.treatment_plan}</span></div>}
               {r.notes && <div><span className="font-semibold text-ink-800">{t("records.notes")}:</span> <span className="text-ink-600 italic">{r.notes}</span></div>}
               {r.prescriptions?.length > 0 && (
@@ -439,6 +466,22 @@ export default function MedicalRecords() {
             <label className="label">{t("records.notes")}</label>
             <textarea className="input" rows={2} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder={t("records.notesPh")} />
           </div>
+          <section className="border border-ink-200 rounded-xl p-4 space-y-3">
+            <div>
+              <div className="font-semibold text-sm">Signos vitales</div>
+              <p className="text-xs text-ink-500">Registra solo las mediciones tomadas durante esta consulta.</p>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <label className="text-xs text-ink-600">PA sistólica (mmHg)<input className="input mt-1" type="number" min="40" max="300" value={form.systolic_bp_mm_hg} onChange={e => setForm({...form, systolic_bp_mm_hg:e.target.value})} /></label>
+              <label className="text-xs text-ink-600">PA diastólica (mmHg)<input className="input mt-1" type="number" min="20" max="200" value={form.diastolic_bp_mm_hg} onChange={e => setForm({...form, diastolic_bp_mm_hg:e.target.value})} /></label>
+              <label className="text-xs text-ink-600">Frecuencia cardíaca (lpm)<input className="input mt-1" type="number" min="20" max="250" value={form.heart_rate_bpm} onChange={e => setForm({...form, heart_rate_bpm:e.target.value})} /></label>
+              <label className="text-xs text-ink-600">Frecuencia respiratoria (rpm)<input className="input mt-1" type="number" min="4" max="80" value={form.respiratory_rate_min} onChange={e => setForm({...form, respiratory_rate_min:e.target.value})} /></label>
+              <label className="text-xs text-ink-600">Temperatura (°C)<input className="input mt-1" type="number" min="25" max="45" step="0.1" value={form.temperature_celsius} onChange={e => setForm({...form, temperature_celsius:e.target.value})} /></label>
+              <label className="text-xs text-ink-600">Saturación O₂ (%)<input className="input mt-1" type="number" min="50" max="100" step="0.1" value={form.oxygen_saturation_pct} onChange={e => setForm({...form, oxygen_saturation_pct:e.target.value})} /></label>
+              <label className="text-xs text-ink-600">Peso (kg)<input className="input mt-1" type="number" min="0.2" max="500" step="0.1" value={form.weight_kg} onChange={e => setForm({...form, weight_kg:e.target.value})} /></label>
+              <label className="text-xs text-ink-600">Talla (cm)<input className="input mt-1" type="number" min="20" max="250" step="0.1" value={form.height_cm} onChange={e => setForm({...form, height_cm:e.target.value})} /></label>
+            </div>
+          </section>
           <div className="border border-ink-200 rounded-xl p-4 space-y-3">
             <div className="font-semibold text-sm">{t("records.prescriptions")}</div>
             {prescriptions.map((p, i) => (

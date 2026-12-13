@@ -254,3 +254,64 @@ def test_doctor_patient_directory_and_search_are_assignment_scoped(client, admin
     assert search.status_code == 200, search.text
     search_ids = {item["id"] for item in search.json()["patients"]}
     assert patient_b not in search_ids
+
+
+def test_clinical_vitals_are_saved_and_bmi_is_calculated(client, admin_token):
+    suffix = uuid4().hex[:10]
+    doctor_id, _ = _create_doctor(client, admin_token, suffix)
+    patient_id = _create_patient(client, admin_token, suffix)
+    created = client.post("/api/v1/medical-records", headers=_headers(admin_token), json={
+        "patient_id": patient_id, "doctor_id": doctor_id, "diagnosis": "Routine examination",
+        "systolic_bp_mm_hg": 120, "diastolic_bp_mm_hg": 80, "heart_rate_bpm": 72,
+        "respiratory_rate_min": 16, "temperature_celsius": 36.7,
+        "oxygen_saturation_pct": 98, "weight_kg": 72, "height_cm": 180,
+    })
+    assert created.status_code == 201, created.text
+    body = created.json()
+    assert body["systolic_bp_mm_hg"] == 120
+    assert body["diastolic_bp_mm_hg"] == 80
+    assert body["heart_rate_bpm"] == 72
+    assert body["oxygen_saturation_pct"] == 98
+    assert body["bmi"] == 22.2
+    detail = client.get(f"/api/v1/medical-records/{body['id']}", headers=_headers(admin_token))
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["temperature_celsius"] == 36.7
+    assert detail.json()["weight_kg"] == 72
+
+
+def test_clinical_vitals_reject_out_of_range_and_incomplete_blood_pressure(client, admin_token):
+    suffix = uuid4().hex[:10]
+    doctor_id, _ = _create_doctor(client, admin_token, suffix)
+    patient_id = _create_patient(client, admin_token, suffix)
+    base = {"patient_id": patient_id, "doctor_id": doctor_id}
+    invalid_range = client.post("/api/v1/medical-records", headers=_headers(admin_token), json={
+        **base, "oxygen_saturation_pct": 101,
+    })
+    assert invalid_range.status_code == 422
+    incomplete_pressure = client.post("/api/v1/medical-records", headers=_headers(admin_token), json={
+        **base, "systolic_bp_mm_hg": 120,
+    })
+    assert incomplete_pressure.status_code == 422
+    invalid_pressure = client.post("/api/v1/medical-records", headers=_headers(admin_token), json={
+        **base, "systolic_bp_mm_hg": 70, "diastolic_bp_mm_hg": 90,
+    })
+    assert invalid_pressure.status_code == 422
+
+
+def test_partial_vital_update_preserves_blood_pressure_consistency(client, admin_token):
+    suffix = uuid4().hex[:10]
+    doctor_id, _ = _create_doctor(client, admin_token, suffix)
+    patient_id = _create_patient(client, admin_token, suffix)
+    created = client.post("/api/v1/medical-records", headers=_headers(admin_token), json={
+        "patient_id": patient_id, "doctor_id": doctor_id,
+        "systolic_bp_mm_hg": 120, "diastolic_bp_mm_hg": 80,
+    })
+    assert created.status_code == 201, created.text
+    rejected = client.patch(f"/api/v1/medical-records/{created.json()['id']}",
+        headers=_headers(admin_token), json={"systolic_bp_mm_hg": 70})
+    assert rejected.status_code == 422
+    updated = client.patch(f"/api/v1/medical-records/{created.json()['id']}",
+        headers=_headers(admin_token), json={"systolic_bp_mm_hg": 130})
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["systolic_bp_mm_hg"] == 130
+    assert updated.json()["diastolic_bp_mm_hg"] == 80

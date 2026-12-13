@@ -1,6 +1,6 @@
 from datetime import datetime
 from typing import Optional
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class PrescriptionBase(BaseModel):
@@ -36,6 +36,21 @@ class MedicalRecordBase(BaseModel):
     icd11_code: str | None = None
     treatment_plan: str | None = None
     notes: str | None = None
+    systolic_bp_mm_hg: int | None = Field(default=None, ge=40, le=300)
+    diastolic_bp_mm_hg: int | None = Field(default=None, ge=20, le=200)
+    heart_rate_bpm: int | None = Field(default=None, ge=20, le=250)
+    respiratory_rate_min: int | None = Field(default=None, ge=4, le=80)
+    temperature_celsius: float | None = Field(default=None, ge=25, le=45)
+    oxygen_saturation_pct: float | None = Field(default=None, ge=50, le=100)
+    weight_kg: float | None = Field(default=None, ge=0.2, le=500)
+    height_cm: float | None = Field(default=None, ge=20, le=250)
+
+    @model_validator(mode="after")
+    def validate_blood_pressure(self):
+        if (self.systolic_bp_mm_hg is not None and self.diastolic_bp_mm_hg is not None
+                and self.systolic_bp_mm_hg <= self.diastolic_bp_mm_hg):
+            raise ValueError("Systolic blood pressure must be greater than diastolic pressure")
+        return self
 
 
 class MedicalRecordCreate(MedicalRecordBase):
@@ -57,6 +72,7 @@ class MedicalRecordOut(MedicalRecordBase):
     appointment_id: int | None = None
     created_at: datetime
     updated_at: datetime
+    bmi: float | None = None
     prescriptions: list[PrescriptionOut] = []
     attachments: list[AttachmentOut] = []
 

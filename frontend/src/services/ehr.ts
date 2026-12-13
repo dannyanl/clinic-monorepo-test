@@ -18,6 +18,15 @@ export interface MedicalRecord {
   diagnosis?: string | null;
   treatment_plan?: string | null;
   notes?: string | null;
+  systolic_bp_mm_hg?: number | null;
+  diastolic_bp_mm_hg?: number | null;
+  heart_rate_bpm?: number | null;
+  respiratory_rate_min?: number | null;
+  temperature_celsius?: number | null;
+  oxygen_saturation_pct?: number | null;
+  weight_kg?: number | null;
+  height_cm?: number | null;
+  bmi?: number | null;
   created_at: string;
   prescriptions: Prescription[];
   attachments: { id: number; filename: string; url?: string }[];
@@ -36,6 +45,14 @@ export const createRecord = (data: {
   diagnosis?: string;
   treatment_plan?: string;
   notes?: string;
+  systolic_bp_mm_hg?: number;
+  diastolic_bp_mm_hg?: number;
+  heart_rate_bpm?: number;
+  respiratory_rate_min?: number;
+  temperature_celsius?: number;
+  oxygen_saturation_pct?: number;
+  weight_kg?: number;
+  height_cm?: number;
   prescriptions?: Omit<Prescription, "id">[];
 }): Promise<MedicalRecord> =>
   api.post<MedicalRecord>("/medical-records", data).then((r) => r.data);

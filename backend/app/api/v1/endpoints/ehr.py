@@ -84,6 +84,8 @@ def create_record(payload: MedicalRecordCreate, request: Request,
                   db: Session = Depends(get_db)):
     block_superadmin_phi(user)
     patient = _assert_patient_access(payload.patient_id, user, db)
+    if (payload.systolic_bp_mm_hg is None) != (payload.diastolic_bp_mm_hg is None):
+        raise HTTPException(422, "Systolic and diastolic blood pressure must be recorded together")
     doctor = _doctor_for_user(user, db, getattr(payload, "doctor_id", None))
     if patient.tenant_id != doctor.tenant_id:
         raise HTTPException(409, "Patient and authoring doctor must belong to the same clinic")
@@ -105,6 +107,13 @@ def create_record(payload: MedicalRecordCreate, request: Request,
         appointment_id=payload.appointment_id,
         chief_complaint=payload.chief_complaint, diagnosis=payload.diagnosis,
         treatment_plan=payload.treatment_plan, notes=payload.notes,
+        systolic_bp_mm_hg=payload.systolic_bp_mm_hg,
+        diastolic_bp_mm_hg=payload.diastolic_bp_mm_hg,
+        heart_rate_bpm=payload.heart_rate_bpm,
+        respiratory_rate_min=payload.respiratory_rate_min,
+        temperature_celsius=payload.temperature_celsius,
+        oxygen_saturation_pct=payload.oxygen_saturation_pct,
+        weight_kg=payload.weight_kg, height_cm=payload.height_cm,
     )
     db.add(rec); db.flush()
     for pr in payload.prescriptions:
@@ -141,6 +150,12 @@ def update_record(record_id: int, payload: MedicalRecordUpdate, request: Request
             raise HTTPException(403, "Doctors may only edit their own medical records")
     data = payload.model_dump(exclude_unset=True)
     prescriptions = data.pop("prescriptions", None)
+    merged_systolic = data.get("systolic_bp_mm_hg", rec.systolic_bp_mm_hg)
+    merged_diastolic = data.get("diastolic_bp_mm_hg", rec.diastolic_bp_mm_hg)
+    if (merged_systolic is None) != (merged_diastolic is None):
+        raise HTTPException(422, "Systolic and diastolic blood pressure must be recorded together")
+    if merged_systolic is not None and merged_systolic <= merged_diastolic:
+        raise HTTPException(422, "Systolic blood pressure must be greater than diastolic pressure")
     for k, v in data.items():
         setattr(rec, k, v)
     if prescriptions is not None:
