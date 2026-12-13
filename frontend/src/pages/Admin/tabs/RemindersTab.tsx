@@ -51,7 +51,7 @@ export default function RemindersTab() {
               className="input"
               type="number"
               min={1}
-              max={168}
+              max={720}
               value={hours}
               onChange={(e) => setHours(Number(e.target.value))}
             />

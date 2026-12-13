@@ -68,7 +68,8 @@ def _deliver(channel: str, appointment: Appointment, when: str,
             return False
         return bool(_run_async(send_appointment_reminder_with_links(
             patient_user.email, patient_user.full_name, doctor_user.full_name,
-            when, confirm_url, cancel_url, user_id=patient_user.id)))
+            when, confirm_url, cancel_url, user_id=patient_user.id,
+            lang=(appointment.patient.preferred_lang or settings.DEFAULT_LANG))))
     recipient = appointment.patient.phone_e164 or patient_user.phone
     if not recipient:
         return False
