@@ -38,6 +38,13 @@ export async function uploadPatientDocument(
   return data;
 }
 
+export async function downloadPatientDocument(id: number): Promise<Blob> {
+  const { data } = await api.get<Blob>(`/patient-documents/${id}/download`, {
+    responseType: "blob",
+  });
+  return data;
+}
+
 export async function deletePatientDocument(id: number): Promise<void> {
   await api.delete(`/patient-documents/${id}`);
 }

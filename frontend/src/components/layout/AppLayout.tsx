@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { NavLink, Outlet, Link, useNavigate } from "react-router-dom";
 import {
-  CalendarDays, LayoutDashboard, Stethoscope, Users, BarChart3, ShieldCheck,
+  CalendarDays, LayoutDashboard, Stethoscope, Users, BarChart3, ShieldCheck, HeartPulse, FolderOpen,
   LogOut, FileText, CreditCard, KeyRound, Menu, FileLock2, Download, FileSearch,
   Package, Shield, Clock, Search, Calendar, User, ChevronDown,
   Globe, FileCheck, CalendarClock, HelpCircle,
@@ -36,6 +36,8 @@ export default function AppLayout() {
 
   const MAIN_NAV: NavItemDef[] = [
     { to: "/dashboard",       labelKey: "nav.dashboard",      icon: LayoutDashboard,  roles: ["superadmin","admin","doctor","receptionist","patient"] },
+    { to: "/my-health",       labelKey: "Mi salud",              icon: HeartPulse,        roles: ["patient"] },
+    { to: "/my-documents",    labelKey: "Mis documentos",        icon: FolderOpen,        roles: ["patient"] },
     { to: "/appointments",    labelKey: "nav.appointments",   icon: CalendarDays,     roles: ["admin","doctor","receptionist","patient"], resource: "appointments" },
     { to: "/calendar",        labelKey: "nav.calendar",       icon: Calendar,         roles: ["admin","doctor","receptionist"], resource: "appointments" },
     { to: "/waiting-room",    labelKey: "nav.waiting_room",   icon: Clock,            roles: ["admin","doctor","receptionist"], resource: "appointments" },

@@ -22,6 +22,8 @@ const ResetPassword = lazy(() => import("./pages/ResetPassword"));
 const VerifyEmail = lazy(() => import("./pages/VerifyEmail"));
 
 const Dashboard = lazy(() => import("./pages/Dashboard/Dashboard"));
+const PatientHealth = lazy(() => import("./pages/Patients/PatientHealth"));
+const PatientDocuments = lazy(() => import("./pages/Documents/PatientDocuments"));
 const ClinicOnboardingPage = lazy(() => import("./pages/Clinic/Onboarding"));
 const BillingPage = lazy(() => import("./pages/Clinic/Billing"));
 const AppointmentBooking = lazy(() => import("./pages/Appointments/AppointmentBooking"));
@@ -87,6 +89,8 @@ export default function App() {
           <Route element={<AppLayout />}>
             <Route path="/app" element={<Navigate to="/dashboard" replace />} />
             <Route path="/dashboard" element={<Dashboard />} />
+            <Route path="/my-health" element={<PatientHealth />} />
+            <Route path="/my-documents" element={<PatientDocuments />} />
             <Route path="/onboarding" element={<ClinicOnboardingPage />} />
 
             {/* Turnos */}
