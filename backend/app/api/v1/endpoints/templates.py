@@ -10,6 +10,7 @@ from app.models import MessageTemplate, User
 
 router = APIRouter(dependencies=[Depends(require_permission("admin", "read", "admin"))])
 CHANNELS = {"email", "sms", "whatsapp"}
+LOCALES = {"en", "es", "pt", "fr"}
 EVENTS = {
     "appointment_confirmed", "appointment_reminder", "appointment_cancelled",
     "appointment_completed", "payment_received", "welcome", "custom",
@@ -38,6 +39,14 @@ class TemplateIn(BaseModel):
             raise ValueError("Unsupported message event")
         return value
 
+    @field_validator("locale")
+    @classmethod
+    def validate_locale(cls, value):
+        value = value.lower()
+        if value not in LOCALES:
+            raise ValueError("Unsupported message locale")
+        return value
+
 
 class TemplateUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
@@ -60,6 +69,16 @@ class TemplateUpdate(BaseModel):
     def validate_event(cls, value):
         if value is not None and value not in EVENTS:
             raise ValueError("Unsupported message event")
+        return value
+
+    @field_validator("locale")
+    @classmethod
+    def validate_locale(cls, value):
+        if value is None:
+            return value
+        value = value.lower()
+        if value not in LOCALES:
+            raise ValueError("Unsupported message locale")
         return value
 
 

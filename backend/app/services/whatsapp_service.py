@@ -34,3 +34,4 @@ async def send_whatsapp(to: str, body: str, *, user_id: int | None = None) -> bo
         log.exception("whatsapp_failed", error=str(exc))
         _store(user_id=user_id, type="whatsapp", recipient=to, body=body,
                status="failed", error=str(exc))
+        return False

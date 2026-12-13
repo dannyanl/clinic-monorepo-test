@@ -149,7 +149,8 @@ def reminders_job() -> None:
                 for channel in channels:
                     if channel not in {"email", "sms", "whatsapp"}:
                         continue
-                    locale = (appointment.patient.preferred_lang if appointment.patient else None) or tenant.default_lang or settings.DEFAULT_LANG
+                    locale = ((appointment.patient.preferred_lang if appointment.patient else None)
+                      or tenant.default_lang or settings.DEFAULT_LANG).split("-", 1)[0].lower()
                     template = (db.query(MessageTemplate)
                         .filter(MessageTemplate.tenant_id == tenant.id,
                                 MessageTemplate.event == "appointment_reminder",

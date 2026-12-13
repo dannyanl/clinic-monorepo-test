@@ -82,6 +82,7 @@ export default function TemplatesTab() {
                   <span className="font-bold">{t.name}</span>
                   <span className="badge-blue text-xs">{CHANNELS.find(c => c.value === t.channel)?.label ?? t.channel}</span>
                   <span className="badge-slate text-xs">{EVENT_LABELS[t.event] ?? t.event}</span>
+                  <span className="badge-slate text-xs">{(t.locale ?? "en").toUpperCase()}</span>
                   {!t.is_active && <span className="badge-rose text-xs">Inactivo</span>}
                 </div>
                 {t.subject && <div className="text-sm text-ink-600 mt-1">Asunto: {t.subject}</div>}
