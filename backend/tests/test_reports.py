@@ -74,3 +74,12 @@ def test_executive_analytics_rejects_reversed_dates(client, admin_token):
         headers=_headers(admin_token),
     )
     assert response.status_code == 422
+
+
+def test_executive_analytics_is_admin_only(client, receptionist_token):
+    response = client.get(
+        "/api/v1/reports/executive",
+        params={"date_from": "2026-01-01", "date_to": "2026-01-07"},
+        headers=_headers(receptionist_token),
+    )
+    assert response.status_code == 403, response.text

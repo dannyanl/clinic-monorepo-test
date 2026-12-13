@@ -10,7 +10,7 @@ from app.api.v1.dependencies.auth import get_current_active_user, require_permis
 from app.core.permissions import Role
 from app.core.tenant_guard import block_superadmin_phi, tenant_scope_ids
 from app.database.database import get_db
-from app.models import Appointment, AppointmentStatus, Doctor, Patient, User, ClinicInvoice
+from app.models import Appointment, AppointmentStatus, Doctor, Patient, User, ClinicInvoice, ClinicInvoicePayment
 from app.schemas import (
     CancellationReport,
     DashboardMetrics,
@@ -390,16 +390,24 @@ def executive_analytics(
         invoice_rows = db.query(
             ClinicInvoice.currency,
             func.coalesce(func.sum(ClinicInvoice.total), 0),
-            func.coalesce(func.sum(ClinicInvoice.amount_paid), 0),
             func.count(ClinicInvoice.id),
         ).filter(
             ClinicInvoice.tenant_id.in_(ids),
             ClinicInvoice.issue_date >= start.date(),
             ClinicInvoice.issue_date < end.date(),
-            ClinicInvoice.status != "void",
+            ClinicInvoice.status.in_(("issued", "partially_paid", "paid", "overdue")),
         ).group_by(ClinicInvoice.currency).all()
-        billed = {str(c): str(total_amount or 0) for c, total_amount, _, _ in invoice_rows}
-        collected = {str(c): str(paid or 0) for c, _, paid, _ in invoice_rows}
+        billed = {str(currency): str(total_amount or 0) for currency, total_amount, _ in invoice_rows}
+        payment_rows = db.query(
+            ClinicInvoicePayment.currency,
+            func.coalesce(func.sum(ClinicInvoicePayment.amount), 0),
+        ).join(ClinicInvoice, ClinicInvoice.id == ClinicInvoicePayment.invoice_id).filter(
+            ClinicInvoice.tenant_id.in_(ids),
+            ClinicInvoice.status != "void",
+            ClinicInvoicePayment.received_at >= start,
+            ClinicInvoicePayment.received_at < end,
+        ).group_by(ClinicInvoicePayment.currency).all()
+        collected = {str(currency): str(amount or 0) for currency, amount in payment_rows}
         cancelled = counts.get(AppointmentStatus.CANCELLED.value, 0)
         no_show = counts.get(AppointmentStatus.NO_SHOW.value, 0)
         completed = counts.get(AppointmentStatus.COMPLETED.value, 0)
@@ -407,7 +415,7 @@ def executive_analytics(
             "appointments": total, "completed": completed, "cancelled": cancelled,
             "no_show": no_show, "unique_patients": int(patients),
             "cancellation_rate": round((cancelled + no_show) / total, 4) if total else 0.0,
-            "invoices": sum(int(row[3] or 0) for row in invoice_rows),
+            "invoices": sum(int(row[2] or 0) for row in invoice_rows),
             "billed_by_currency": billed, "collected_by_currency": collected,
         }
 
