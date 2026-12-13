@@ -270,9 +270,16 @@ def void_invoice(invoice_id: int, request: Request, user: User = Depends(get_cur
              dependencies=[Depends(require_permission("payments", "write", "admin", "receptionist"))])
 def create_insurance_claim(invoice_id: int, payload: InsuranceClaimCreate, request: Request,
                            user: User = Depends(get_current_active_user), db: Session = Depends(get_db)):
-    invoice = _invoice_query(db, user).filter(ClinicInvoice.id == invoice_id).first()
+    block_superadmin_phi(user)
+    # Serialize claim allocation against concurrent payments and other claims.
+    invoice = db.query(ClinicInvoice).filter(
+        ClinicInvoice.id == invoice_id,
+        ClinicInvoice.tenant_id.in_(tenant_scope_ids(user, db)),
+    ).with_for_update().first()
     if not invoice:
         raise HTTPException(404, "Invoice not found")
+    if invoice.status == "void":
+        raise HTTPException(409, "Voided invoices cannot receive insurance claims")
     coverage = db.query(PatientInsurance).filter(
         PatientInsurance.id == payload.patient_insurance_id,
         PatientInsurance.patient_id == invoice.patient_id,

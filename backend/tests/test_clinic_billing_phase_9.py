@@ -150,3 +150,55 @@ def test_patient_fhir_export_is_limited_to_own_profile(client, admin_token):
     other = client.get(f"/api/v1/integrations/fhir/Bundle?patient_id={other_id}",
                        headers=_headers(token))
     assert other.status_code == 403
+
+
+def test_voided_invoice_rejects_new_insurance_claim(client, admin_token):
+    patient_id, email = _create_patient(client, admin_token)
+    provider = client.post("/api/v1/insurance/providers", headers=_headers(admin_token),
+                           json={"name": f"Phase9 Void Payer {uuid.uuid4().hex[:8]}"})
+    assert provider.status_code == 201, provider.text
+    login = client.post("/api/v1/auth/login", json={"email": email, "password": "SecurePass123!"})
+    assert login.status_code == 200, login.text
+    coverage = client.post("/api/v1/insurance/me", headers=_headers(login.json()["access_token"]), json={
+        "provider_id": provider.json()["id"], "membership_number": "MEM-VOID", "plan": "Gold",
+    })
+    assert coverage.status_code == 201, coverage.text
+    invoice = _create_invoice(client, admin_token, patient_id)
+    voided = client.post(f"/api/v1/clinic-invoices/{invoice['id']}/void",
+                         headers=_headers(admin_token))
+    assert voided.status_code == 200, voided.text
+    claim = client.post(f"/api/v1/clinic-invoices/{invoice['id']}/claims",
+                        headers=_headers(admin_token), json={
+        "patient_insurance_id": coverage.json()["id"],
+        "claim_number": f"CLM-{uuid.uuid4().hex[:8]}", "amount_claimed": "10.00",
+    })
+    assert claim.status_code == 409
+
+
+def test_invoice_payment_rejects_subcent_amount(client, admin_token):
+    patient_id, _ = _create_patient(client, admin_token)
+    invoice = _create_invoice(client, admin_token, patient_id)
+    response = client.post(f"/api/v1/clinic-invoices/{invoice['id']}/payments",
+                           headers=_headers(admin_token),
+                           json={"amount": "0.001", "method": "cash"})
+    assert response.status_code == 422
+
+
+def test_insurance_claim_rejects_subcent_amount(client, admin_token):
+    patient_id, email = _create_patient(client, admin_token)
+    provider = client.post("/api/v1/insurance/providers", headers=_headers(admin_token),
+                           json={"name": f"Phase9 Precision Payer {uuid.uuid4().hex[:8]}"})
+    assert provider.status_code == 201, provider.text
+    login = client.post("/api/v1/auth/login", json={"email": email, "password": "SecurePass123!"})
+    assert login.status_code == 200, login.text
+    coverage = client.post("/api/v1/insurance/me", headers=_headers(login.json()["access_token"]), json={
+        "provider_id": provider.json()["id"], "membership_number": "MEM-PREC", "plan": "Gold",
+    })
+    assert coverage.status_code == 201, coverage.text
+    invoice = _create_invoice(client, admin_token, patient_id)
+    response = client.post(f"/api/v1/clinic-invoices/{invoice['id']}/claims",
+                           headers=_headers(admin_token), json={
+        "patient_insurance_id": coverage.json()["id"],
+        "claim_number": f"CLM-{uuid.uuid4().hex[:8]}", "amount_claimed": "10.001",
+    })
+    assert response.status_code == 422

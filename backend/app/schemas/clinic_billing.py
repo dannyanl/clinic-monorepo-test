@@ -4,9 +4,9 @@ from pydantic import BaseModel, ConfigDict, Field
 
 class InvoiceItemCreate(BaseModel):
     description: str = Field(min_length=2, max_length=255)
-    quantity: Decimal = Field(gt=0, le=100000)
-    unit_price: Decimal = Field(ge=0, le=100000000)
-    tax_rate: Decimal = Field(default=0, ge=0, le=100)
+    quantity: Decimal = Field(gt=0, le=100000, max_digits=10, decimal_places=2)
+    unit_price: Decimal = Field(ge=0, le=100000000, max_digits=12, decimal_places=2)
+    tax_rate: Decimal = Field(default=0, ge=0, le=100, max_digits=5, decimal_places=2)
 
 class InvoiceCreate(BaseModel):
     patient_id: int = Field(gt=0)
@@ -14,23 +14,23 @@ class InvoiceCreate(BaseModel):
     currency: str = Field(default="USD", min_length=3, max_length=3, pattern=r"^[A-Za-z]{3}$")
     issue_date: date | None = None
     due_date: date | None = None
-    discount_total: Decimal = Field(default=0, ge=0)
+    discount_total: Decimal = Field(default=0, ge=0, max_digits=12, decimal_places=2)
     notes: str | None = Field(default=None, max_length=2000)
     items: list[InvoiceItemCreate] = Field(min_length=1, max_length=100)
 
 class InvoicePaymentCreate(BaseModel):
-    amount: Decimal = Field(gt=0, le=100000000)
+    amount: Decimal = Field(gt=0, le=100000000, max_digits=12, decimal_places=2)
     method: str = Field(default="cash", pattern=r"^(cash|card|bank_transfer|insurance|online|other)$")
     reference: str | None = Field(default=None, max_length=120)
 
 class InsuranceClaimCreate(BaseModel):
     patient_insurance_id: int = Field(gt=0)
     claim_number: str = Field(min_length=3, max_length=64)
-    amount_claimed: Decimal = Field(gt=0, le=100000000)
+    amount_claimed: Decimal = Field(gt=0, le=100000000, max_digits=12, decimal_places=2)
 
 class InsuranceClaimUpdate(BaseModel):
     status: str = Field(pattern=r"^(submitted|accepted|partially_approved|rejected|paid|cancelled)$")
-    amount_approved: Decimal = Field(default=0, ge=0, le=100000000)
+    amount_approved: Decimal = Field(default=0, ge=0, le=100000000, max_digits=12, decimal_places=2)
     payer_reference: str | None = Field(default=None, max_length=120)
     response_notes: str | None = Field(default=None, max_length=2000)
 
