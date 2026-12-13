@@ -90,6 +90,16 @@ def test_insurance_claim_lifecycle_posts_approved_amount_as_invoice_payment(clie
     detail = client.get(f"/api/v1/clinic-invoices/{invoice['id']}", headers=_headers(admin_token))
     assert Decimal(detail.json()["amount_paid"]) == Decimal("40.00")
     assert detail.json()["status"] == "partially_paid"
+    remaining_claim = client.post(
+        f"/api/v1/clinic-invoices/{invoice['id']}/claims",
+        headers=_headers(admin_token),
+        json={
+            "patient_insurance_id": coverage.json()["id"],
+            "claim_number": f"CLM-{uuid.uuid4().hex[:8]}",
+            "amount_claimed": "60.00",
+        },
+    )
+    assert remaining_claim.status_code == 201, remaining_claim.text
 
 
 def test_fhir_r4_metadata_and_patient_bundle(client, admin_token):

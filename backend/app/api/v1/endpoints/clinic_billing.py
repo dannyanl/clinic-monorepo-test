@@ -256,7 +256,7 @@ def void_invoice(invoice_id: int, request: Request, user: User = Depends(get_cur
         raise HTTPException(409, "Invoice is already void")
     active_claim = db.query(InsuranceClaim.id).filter(
         InsuranceClaim.invoice_id == invoice.id,
-        InsuranceClaim.status.notin_({"rejected", "cancelled"}),
+        InsuranceClaim.status.notin_({"rejected", "cancelled", "paid"}),
     ).first()
     if invoice.amount_paid > 0 or active_claim:
         raise HTTPException(409, "Invoices with payments or active insurance claims cannot be voided")
