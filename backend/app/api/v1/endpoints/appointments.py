@@ -29,6 +29,7 @@ from app.schemas import (
     AppointmentSlot,
     AppointmentUpdate,
 )
+from app.services.saas_billing_service import assert_plan_feature, assert_plan_limit, record_usage
 from app.services.notification_service import (
     send_appointment_cancellation,
     send_appointment_confirmation,
@@ -260,6 +261,7 @@ def create_appointment(payload: AppointmentCreate, request: Request,
     if not doctor:
         raise HTTPException(404, "Doctor not found")
     assert_own_tenant(user, doctor.tenant_id, db)
+    assert_plan_limit(db, doctor.tenant_id, "appointments_month")
 
     patient = _patient_for_user(user, db, payload.patient_id)
     if patient.tenant_id != doctor.tenant_id:
@@ -275,6 +277,8 @@ def create_appointment(payload: AppointmentCreate, request: Request,
 
     appt_type = getattr(payload, "appointment_type", AppointmentType.CONSULTATION)
     is_tele = payload.is_telemedicine or appt_type == AppointmentType.TELEMEDICINE
+    if is_tele:
+        assert_plan_feature(db, doctor.tenant_id, "telemedicine")
 
     try:
         appt_type = AppointmentType(appt_type)
@@ -311,6 +315,7 @@ def create_appointment(payload: AppointmentCreate, request: Request,
     )
     db.add(appt)
     db.flush()
+    record_usage(db, doctor.tenant_id, "appointments_month", 1)
     log_phi(
         db, user_id=user.id, patient_id=patient.id,
         action="create", resource="appointment", resource_id=appt.id,
@@ -344,6 +349,7 @@ def create_series(payload: AppointmentSeriesCreate, request: Request,
     if not doctor:
         raise HTTPException(404, "Doctor not found")
     assert_own_tenant(user, doctor.tenant_id, db)
+    assert_plan_limit(db, doctor.tenant_id, "appointments_month", payload.occurrences)
     patient = _patient_for_user(user, db, payload.patient_id)
     if patient.tenant_id != doctor.tenant_id:
         raise HTTPException(403, "Patient and doctor must belong to the same clinic")
@@ -358,6 +364,8 @@ def create_series(payload: AppointmentSeriesCreate, request: Request,
     except ValueError as exc:
         raise HTTPException(400, "Invalid appointment type") from exc
     is_telemedicine = payload.is_telemedicine or appt_type == AppointmentType.TELEMEDICINE
+    if is_telemedicine:
+        assert_plan_feature(db, doctor.tenant_id, "telemedicine")
     if is_telemedicine and not doctor.accepts_telemedicine:
         raise HTTPException(409, "Doctor does not accept telemedicine appointments")
 
@@ -412,6 +420,7 @@ def create_series(payload: AppointmentSeriesCreate, request: Request,
         created.append(appointment)
 
     db.flush()
+    record_usage(db, doctor.tenant_id, "appointments_month", len(created))
     log_phi_batch(
         db,
         user_id=user.id,

@@ -43,6 +43,7 @@ export default {
   'nav.inventory': 'Inventory',
   'nav.reports': 'Reports',
   'nav.admin': 'Administration',
+  'nav.billing': 'Billing',
   'nav.phi_audit': 'PHI Audit',
   'nav.roles': 'Roles & permissions',
   'nav.superadmin': 'Clinic network',

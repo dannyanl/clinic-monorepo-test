@@ -165,6 +165,8 @@ def register_patient(request: Request, payload: PatientRegisterRequest,
         if not t:
             raise HTTPException(400, "Selected clinic not found or inactive")
         tenant_id = t.id
+        from app.services.saas_billing_service import assert_plan_limit
+        assert_plan_limit(db, tenant_id, "patients")
 
     user = User(
         email=payload.email, full_name=payload.full_name, phone=payload.phone,
@@ -300,6 +302,11 @@ def register_staff(request: Request, payload: StaffRegisterRequest,
 
     if payload.role not in {"doctor", "receptionist", "nurse", "pharmacist"}:
         raise HTTPException(403, "This endpoint cannot create privileged system roles")
+
+    from app.services.saas_billing_service import assert_plan_limit
+    assert_plan_limit(db, current_admin.tenant_id, "staff")
+    if payload.role == "doctor":
+        assert_plan_limit(db, current_admin.tenant_id, "doctors")
 
     if payload.clinic_role_id is not None:
         clinic_role = db.query(ClinicRole).filter(

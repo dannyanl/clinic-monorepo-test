@@ -14,7 +14,7 @@ from app.core.tenant_guard import (
 )
 from app.database.database import get_db
 from app.models import Absence, Appointment, AppointmentStatus, Doctor, Schedule, Specialty, User
-from app.schemas import (
+from app.services.saas_billing_service import assert_plan_limit\nfrom app.schemas import (
     AbsenceCreate,
     AbsenceOut,
     DoctorCreate,

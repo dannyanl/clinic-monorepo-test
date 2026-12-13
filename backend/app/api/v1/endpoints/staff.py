@@ -16,6 +16,7 @@ from app.core.security import hash_password
 from app.core.tenant_guard import assert_own_tenant, block_superadmin_phi
 from app.database.database import get_db
 from app.models import ClinicRole, Doctor, RefreshToken, Specialty, User
+from app.services.saas_billing_service import assert_plan_limit
 
 router = APIRouter()
 
@@ -134,12 +135,15 @@ def create_staff(
     if me.role != Role.ADMIN or me.tenant_id is None:
         raise HTTPException(403, "Clinic administrator membership required")
 
+    base_role = payload.role or "receptionist"
+    assert_plan_limit(db, me.tenant_id, "staff")
+    if base_role == "doctor":
+        assert_plan_limit(db, me.tenant_id, "doctors")
+
     if db.query(User).filter(User.email == payload.email).first():
         raise HTTPException(409, "Email already registered")
 
     _validate_clinic_role(db, payload.clinic_role_id, me.tenant_id)
-
-    base_role = payload.role or "receptionist"  # custom roles default to a neutral base role
 
     user = User(
         email=payload.email,

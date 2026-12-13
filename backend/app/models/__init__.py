@@ -26,6 +26,7 @@ from .survey import SurveyResponse
 from .ehr_version import MedicalRecordVersion
 from .policy import ReminderPolicy, NoShowEvent
 from .compliance import PHIAccessLog, PrivacyPolicy, PolicyAcceptance, DataExportRequest
+from .saas_billing import SaaSPlan, SaaSSubscription, SaaSInvoice, SaaSUsageCounter
 
 __all__ = [
     "TenantNetwork", "Tenant", "TenantMembership",
@@ -46,4 +47,5 @@ __all__ = [
     "MedicalRecordVersion",
     "ReminderPolicy", "NoShowEvent",
     "PHIAccessLog", "PrivacyPolicy", "PolicyAcceptance", "DataExportRequest",
+    "SaaSPlan", "SaaSSubscription", "SaaSInvoice", "SaaSUsageCounter",
 ]

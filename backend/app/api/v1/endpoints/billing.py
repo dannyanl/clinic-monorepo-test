@@ -1,0 +1,452 @@
+from datetime import datetime, timezone
+from typing import Literal
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from pydantic import BaseModel, Field, model_validator
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.api.v1.dependencies.auth import get_current_active_user, require_superadmin
+from app.config.settings import settings
+from app.database.database import get_db
+from app.models import SaaSInvoice, SaaSPlan, SaaSSubscription, Tenant, User, WebhookEvent
+from app.services.saas_billing_service import get_tenant_plan, get_usage_snapshot
+
+router = APIRouter()
+
+
+def _clinic_admin(me: User) -> int:
+    if me.role != "admin" or not me.tenant_id:
+        raise HTTPException(403, "Clinic administrator required")
+    return me.tenant_id
+
+
+def _plan_out(plan: SaaSPlan) -> dict:
+    return {
+        "id": plan.id, "code": plan.code, "name": plan.name,
+        "description": plan.description, "currency": plan.currency,
+        "monthly_price_cents": plan.monthly_price_cents,
+        "yearly_price_cents": plan.yearly_price_cents,
+        "max_staff": plan.max_staff, "max_doctors": plan.max_doctors,
+        "max_patients": plan.max_patients,
+        "max_appointments_month": plan.max_appointments_month,
+        "features": plan.features or [], "is_active": plan.is_active,
+        "available_monthly": plan.monthly_price_cents is not None,
+        "available_yearly": plan.yearly_price_cents is not None,
+    }
+
+
+class PlanCreate(BaseModel):
+    code: str = Field(min_length=2, max_length=32, pattern=r"^[a-z0-9][a-z0-9_-]*$")
+    name: str = Field(min_length=2, max_length=100)
+    description: str | None = None
+    currency: str = Field(default="USD", min_length=3, max_length=8)
+    monthly_price_cents: int | None = Field(default=None, ge=0)
+    yearly_price_cents: int | None = Field(default=None, ge=0)
+    max_staff: int | None = Field(default=None, ge=1)
+    max_doctors: int | None = Field(default=None, ge=1)
+    max_patients: int | None = Field(default=None, ge=1)
+    max_appointments_month: int | None = Field(default=None, ge=1)
+    features: list[str] = Field(default_factory=list)
+    is_active: bool = True
+    sort_order: int = 0
+
+    @model_validator(mode="after")
+    def validate_currency(self):
+        self.currency = self.currency.upper()
+        return self
+
+
+class PlanUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=100)
+    description: str | None = None
+    currency: str | None = Field(default=None, min_length=3, max_length=8)
+    monthly_price_cents: int | None = Field(default=None, ge=0)
+    yearly_price_cents: int | None = Field(default=None, ge=0)
+    max_staff: int | None = Field(default=None, ge=1)
+    max_doctors: int | None = Field(default=None, ge=1)
+    max_patients: int | None = Field(default=None, ge=1)
+    max_appointments_month: int | None = Field(default=None, ge=1)
+    features: list[str] | None = None
+    is_active: bool | None = None
+    sort_order: int | None = None
+
+
+class CheckoutRequest(BaseModel):
+    plan_code: str = Field(min_length=2, max_length=32)
+    interval: Literal["month", "year"]
+
+
+def _active_subscription(db: Session, tenant_id: int):
+    return (
+        db.query(SaaSSubscription)
+        .filter(
+            SaaSSubscription.tenant_id == tenant_id,
+            SaaSSubscription.status.in_(["incomplete", "trialing", "active", "past_due", "unpaid"]),
+        )
+        .order_by(SaaSSubscription.created_at.desc())
+        .first()
+    )
+
+
+@router.get("/plans")
+def list_public_plans(db: Session = Depends(get_db)):
+    plans = db.query(SaaSPlan).filter(SaaSPlan.is_active.is_(True)).order_by(
+        SaaSPlan.sort_order.asc(), SaaSPlan.id.asc()
+    ).all()
+    return [_plan_out(plan) for plan in plans]
+
+
+@router.get("/subscription")
+def current_subscription(
+    db: Session = Depends(get_db),
+    me: User = Depends(get_current_active_user),
+):
+    tenant_id = _clinic_admin(me)
+    subscription = _active_subscription(db, tenant_id)
+    tenant = db.get(Tenant, tenant_id)
+    plan = subscription.plan if subscription else get_tenant_plan(db, tenant)
+    return {
+        "subscription": {
+            "id": subscription.id, "status": subscription.status,
+            "billing_interval": subscription.billing_interval,
+            "current_period_start": subscription.current_period_start,
+            "current_period_end": subscription.current_period_end,
+            "cancel_at_period_end": subscription.cancel_at_period_end,
+            "trial_ends_at": subscription.trial_ends_at,\n            "can_cancel": bool(subscription.provider_subscription_id),
+        } if subscription else None,
+        "plan": _plan_out(plan) if plan else None,
+    }
+
+
+@router.get("/usage")
+def current_usage(
+    db: Session = Depends(get_db),
+    me: User = Depends(get_current_active_user),
+):
+    tenant_id = _clinic_admin(me)
+    tenant = db.get(Tenant, tenant_id)
+    plan = get_tenant_plan(db, tenant)
+    usage = get_usage_snapshot(db, tenant_id)
+    return {
+        "plan": plan.code if plan else tenant.plan,
+        "usage": usage,
+        "limits": {
+            "staff": plan.max_staff if plan else None,
+            "doctors": plan.max_doctors if plan else None,
+            "patients": plan.max_patients if plan else None,
+            "appointments_month": plan.max_appointments_month if plan else None,
+        },
+    }
+
+
+@router.get("/invoices")
+def list_invoices(
+    db: Session = Depends(get_db),
+    me: User = Depends(get_current_active_user),
+):
+    tenant_id = _clinic_admin(me)
+    rows = db.query(SaaSInvoice).filter(SaaSInvoice.tenant_id == tenant_id).order_by(
+        SaaSInvoice.created_at.desc()
+    ).limit(100).all()
+    return [{
+        "id": row.id, "invoice_number": row.invoice_number, "status": row.status,
+        "amount_due_cents": row.amount_due_cents, "amount_paid_cents": row.amount_paid_cents,
+        "currency": row.currency, "hosted_invoice_url": row.hosted_invoice_url,
+        "invoice_pdf_url": row.invoice_pdf_url, "period_start": row.period_start,
+        "period_end": row.period_end, "due_at": row.due_at, "paid_at": row.paid_at,
+        "created_at": row.created_at,
+    } for row in rows]
+
+
+@router.post("/checkout")
+def create_checkout(
+    payload: CheckoutRequest,
+    db: Session = Depends(get_db),
+    me: User = Depends(get_current_active_user),
+):
+    tenant_id = _clinic_admin(me)
+    tenant = db.query(Tenant).filter(Tenant.id == tenant_id).with_for_update().first()
+    if not tenant or tenant.status != "active":
+        raise HTTPException(403, "Active clinic required")
+    existing = _active_subscription(db, tenant_id)
+    plan = db.query(SaaSPlan).filter(
+        SaaSPlan.code == payload.plan_code, SaaSPlan.is_active.is_(True)
+    ).first()
+    if not plan:
+        raise HTTPException(404, "Plan not found")
+    amount = plan.monthly_price_cents if payload.interval == "month" else plan.yearly_price_cents
+    if amount is None:
+        raise HTTPException(409, "This plan is not configured for online purchase yet")
+
+    if existing and (
+        existing.provider_subscription_id
+        or existing.status not in {"active", "trialing"}
+        or existing.plan.monthly_price_cents != 0
+    ):
+        raise HTTPException(409, "A paid subscription already exists; manage it through the billing portal")
+
+    subscription = existing or SaaSSubscription(
+        tenant_id=tenant_id, plan_id=plan.id, billing_interval=payload.interval,
+        provider="stripe", status="incomplete",
+    )
+    subscription.plan_id = plan.id
+    subscription.billing_interval = payload.interval
+    if amount == 0:
+        subscription.status = "active"
+        tenant.plan = plan.code
+        db.add(subscription)
+        db.commit()
+        db.refresh(subscription)
+        return {"subscription_id": subscription.id, "status": subscription.status, "checkout_url": None}
+
+    if not settings.STRIPE_SECRET_KEY:
+        db.rollback()
+        raise HTTPException(503, "SaaS billing provider is not configured")
+
+    # Persist the local subscription before contacting Stripe so a fast webhook
+    # can always resolve the metadata ID, even if it arrives before Checkout returns.
+    subscription.status = "incomplete"
+    db.add(subscription)
+    db.commit()
+    db.refresh(subscription)
+    subscription_id = subscription.id
+    try:
+        import stripe
+        stripe.api_key = settings.STRIPE_SECRET_KEY
+        session = stripe.checkout.Session.create(
+            mode="subscription",
+            line_items=[{
+                "price_data": {
+                    "currency": plan.currency.lower(),
+                    "unit_amount": amount,
+                    "recurring": {"interval": payload.interval},
+                    "product_data": {"name": f"{settings.BRAND_NAME} — {plan.name}"},
+                },
+                "quantity": 1,
+            }],
+            customer_email=tenant.contact_email,
+            success_url=f"{settings.PUBLIC_FRONTEND_URL.rstrip('/')}/billing?checkout=success",
+            cancel_url=f"{settings.PUBLIC_FRONTEND_URL.rstrip('/')}/billing?checkout=cancelled",
+            metadata={
+                "saas_subscription_id": str(subscription_id),
+                "tenant_id": str(tenant_id),
+                "plan_code": plan.code,
+            },
+            subscription_data={"metadata": {
+                "saas_subscription_id": str(subscription_id),
+                "tenant_id": str(tenant_id),
+                "plan_code": plan.code,
+            }},
+            idempotency_key=f"saas-checkout-{subscription_id}",
+        )
+        if not session.id or not session.url:
+            raise ValueError("Stripe did not return a checkout session")
+        subscription = db.get(SaaSSubscription, subscription_id)
+        subscription.checkout_session_id = session.id
+        db.commit()
+        return {"subscription_id": subscription.id, "status": subscription.status, "checkout_url": session.url}
+    except Exception as exc:
+        db.rollback()
+        subscription = db.get(SaaSSubscription, subscription_id)
+        if subscription and subscription.status == "incomplete":
+            subscription.status = "incomplete_expired"
+            db.commit()
+        from app.core.logging import log
+        log.exception("saas_stripe_checkout_failed", error=str(exc))
+        raise HTTPException(502, "Could not create subscription checkout") from exc
+
+
+@router.post("/portal")
+def create_billing_portal(
+    db: Session = Depends(get_db),
+    me: User = Depends(get_current_active_user),
+):
+    tenant_id = _clinic_admin(me)
+    subscription = _active_subscription(db, tenant_id)
+    if not subscription or not subscription.provider_customer_id:
+        raise HTTPException(404, "No billing customer is available for this clinic")
+    if not settings.STRIPE_SECRET_KEY:
+        raise HTTPException(503, "SaaS billing provider is not configured")
+    try:
+        import stripe
+        stripe.api_key = settings.STRIPE_SECRET_KEY
+        session = stripe.billing_portal.Session.create(
+            customer=subscription.provider_customer_id,
+            return_url=f"{settings.PUBLIC_FRONTEND_URL.rstrip('/')}/billing",
+        )
+        return {"url": session.url}
+    except Exception as exc:
+        from app.core.logging import log
+        log.exception("saas_stripe_portal_failed", error=str(exc))
+        raise HTTPException(502, "Could not open billing portal") from exc
+
+
+@router.post("/cancel")
+def schedule_cancellation(
+    db: Session = Depends(get_db),
+    me: User = Depends(get_current_active_user),
+):
+    tenant_id = _clinic_admin(me)
+    subscription = _active_subscription(db, tenant_id)
+    if not subscription or not subscription.provider_subscription_id:
+        raise HTTPException(404, "No active paid subscription was found")
+    if not settings.STRIPE_SECRET_KEY:
+        raise HTTPException(503, "SaaS billing provider is not configured")
+    try:
+        import stripe
+        stripe.api_key = settings.STRIPE_SECRET_KEY
+        updated = stripe.Subscription.modify(
+            subscription.provider_subscription_id, cancel_at_period_end=True
+        )
+        subscription.cancel_at_period_end = bool(updated.get("cancel_at_period_end"))
+        db.commit()
+        return {"status": subscription.status, "cancel_at_period_end": subscription.cancel_at_period_end}
+    except Exception as exc:
+        db.rollback()
+        from app.core.logging import log
+        log.exception("saas_subscription_cancel_failed", error=str(exc))
+        raise HTTPException(502, "Could not schedule subscription cancellation") from exc
+
+
+@router.get("/admin/plans", dependencies=[Depends(require_superadmin)])
+def list_admin_plans(db: Session = Depends(get_db)):
+    plans = db.query(SaaSPlan).order_by(SaaSPlan.sort_order.asc(), SaaSPlan.id.asc()).all()
+    return [_plan_out(plan) for plan in plans]
+
+
+@router.post("/admin/plans", dependencies=[Depends(require_superadmin)], status_code=201)
+def create_plan(payload: PlanCreate, db: Session = Depends(get_db)):
+    if db.query(SaaSPlan).filter(SaaSPlan.code == payload.code).first():
+        raise HTTPException(409, "Plan code already exists")
+    plan = SaaSPlan(**payload.model_dump())
+    db.add(plan)
+    db.commit()
+    db.refresh(plan)
+    return _plan_out(plan)
+
+
+@router.patch("/admin/plans/{plan_id}", dependencies=[Depends(require_superadmin)])
+def update_plan(plan_id: int, payload: PlanUpdate, db: Session = Depends(get_db)):
+    plan = db.get(SaaSPlan, plan_id)
+    if not plan:
+        raise HTTPException(404, "Plan not found")
+    for key, value in payload.model_dump(exclude_unset=True).items():
+        if key == "currency" and value is not None:
+            value = value.upper()
+        setattr(plan, key, value)
+    db.commit()
+    db.refresh(plan)
+    return _plan_out(plan)
+
+
+def _claim_billing_event(db: Session, event_id: str, event_type: str) -> bool:
+    if not event_id or len(event_id) > 255:
+        raise HTTPException(400, "Invalid Stripe event identifier")
+    db.add(WebhookEvent(
+        provider="stripe_saas", event_id=event_id, event_type=(event_type or "unknown")[:128]
+    ))
+    try:
+        db.flush()
+        return True
+    except IntegrityError:
+        db.rollback()
+        return False
+
+
+@router.post("/webhook/stripe", status_code=200)
+async def stripe_saas_webhook(
+    request: Request,
+    stripe_signature: str | None = Header(default=None, alias="Stripe-Signature"),
+    db: Session = Depends(get_db),
+):
+    if not settings.STRIPE_WEBHOOK_SECRET or not stripe_signature:
+        raise HTTPException(400, "Webhook is not configured or signature is missing")
+    try:
+        import stripe
+        event = stripe.Webhook.construct_event(
+            payload=await request.body(), sig_header=stripe_signature,
+            secret=settings.STRIPE_WEBHOOK_SECRET,
+        )
+    except Exception as exc:
+        raise HTTPException(400, "Invalid Stripe signature") from exc
+
+    event_id = str(event.get("id") or "")
+    event_type = str(event.get("type") or "unknown")
+    if not _claim_billing_event(db, event_id, event_type):
+        return {"received": True, "duplicate": True}
+
+    obj = (event.get("data") or {}).get("object") or {}
+    if event_type == "checkout.session.expired":
+        local_id = (obj.get("metadata") or {}).get("saas_subscription_id")
+        subscription = db.get(SaaSSubscription, int(local_id)) if str(local_id or "").isdigit() else None
+        if subscription and subscription.status == "incomplete":
+            subscription.status = "incomplete_expired"
+    elif event_type == "checkout.session.completed":
+        local_id = (obj.get("metadata") or {}).get("saas_subscription_id")
+        subscription = db.get(SaaSSubscription, int(local_id)) if str(local_id or "").isdigit() else None
+        if subscription:
+            subscription.provider_customer_id = str(obj.get("customer") or "") or None
+            subscription.provider_subscription_id = str(obj.get("subscription") or "") or None
+    elif event_type in {"customer.subscription.created", "customer.subscription.updated", "customer.subscription.deleted"}:
+        metadata = obj.get("metadata") or {}
+        local_id = metadata.get("saas_subscription_id")
+        subscription = db.get(SaaSSubscription, int(local_id)) if str(local_id or "").isdigit() else None
+        if not subscription and obj.get("id"):
+            subscription = db.query(SaaSSubscription).filter(
+                SaaSSubscription.provider_subscription_id == str(obj.get("id"))
+            ).first()
+        if subscription:
+            subscription.provider_customer_id = str(obj.get("customer") or subscription.provider_customer_id or "") or None
+            subscription.provider_subscription_id = str(obj.get("id") or subscription.provider_subscription_id or "") or None
+            subscription.status = str(obj.get("status") or ("canceled" if event_type.endswith("deleted") else subscription.status))
+            subscription.cancel_at_period_end = bool(obj.get("cancel_at_period_end", False))
+            subscription.current_period_start = datetime.fromtimestamp(obj["current_period_start"], timezone.utc) if obj.get("current_period_start") else subscription.current_period_start
+            subscription.current_period_end = datetime.fromtimestamp(obj["current_period_end"], timezone.utc) if obj.get("current_period_end") else subscription.current_period_end
+            subscription.trial_ends_at = datetime.fromtimestamp(obj["trial_end"], timezone.utc) if obj.get("trial_end") else None
+            subscription.canceled_at = datetime.fromtimestamp(obj["canceled_at"], timezone.utc) if obj.get("canceled_at") else None
+            tenant = db.get(Tenant, subscription.tenant_id)
+            if tenant and subscription.status in {"active", "trialing", "past_due"}:
+                tenant.plan = subscription.plan.code
+            elif tenant and subscription.status in {"canceled", "unpaid", "incomplete_expired"}:
+                tenant.plan = "starter"
+    elif event_type in {"invoice.finalized", "invoice.paid", "invoice.payment_failed", "invoice.payment_action_required"}:
+        stripe_sub_id = obj.get("subscription")
+        subscription = db.query(SaaSSubscription).filter(
+            SaaSSubscription.provider_subscription_id == str(stripe_sub_id or "")
+        ).first()
+        if subscription:
+            paid = event_type == "invoice.paid"
+            failed = event_type in {"invoice.payment_failed", "invoice.payment_action_required"}
+            if paid:
+                subscription.status = "active"
+            elif failed:
+                subscription.status = "past_due"
+            invoice_id = str(obj.get("id") or "")
+            if invoice_id:
+                invoice = db.query(SaaSInvoice).filter(SaaSInvoice.provider_invoice_id == invoice_id).first()
+                if not invoice:
+                    invoice = SaaSInvoice(
+                        tenant_id=subscription.tenant_id,
+                        subscription_id=subscription.id,
+                        provider_invoice_id=invoice_id,
+                        invoice_number=obj.get("number"),
+                        status="paid" if paid else "open",
+                        amount_due_cents=int(obj.get("amount_due") or 0),
+                        amount_paid_cents=int(obj.get("amount_paid") or 0),
+                        currency=str(obj.get("currency") or subscription.plan.currency).upper(),
+                        hosted_invoice_url=obj.get("hosted_invoice_url"),
+                        invoice_pdf_url=obj.get("invoice_pdf"),
+                        period_start=datetime.fromtimestamp(obj["period_start"], timezone.utc) if obj.get("period_start") else None,
+                        period_end=datetime.fromtimestamp(obj["period_end"], timezone.utc) if obj.get("period_end") else None,
+                        due_at=datetime.fromtimestamp(obj["due_date"], timezone.utc) if obj.get("due_date") else None,
+                        paid_at=datetime.now(timezone.utc) if paid else None,
+                    )
+                    db.add(invoice)
+                else:
+                    invoice.status = "paid" if paid else "open"
+                    invoice.amount_due_cents = int(obj.get("amount_due") or 0)
+                    invoice.amount_paid_cents = int(obj.get("amount_paid") or 0)
+                    invoice.paid_at = datetime.now(timezone.utc) if paid else None
+    db.commit()
+    return {"received": True}

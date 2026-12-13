@@ -43,6 +43,7 @@ export default {
   'nav.inventory': 'Estoque',
   'nav.reports': 'Relatórios',
   'nav.admin': 'Administração',
+  'nav.billing': 'Faturamento',
   'nav.phi_audit': 'Auditoria PHI',
   'nav.roles': 'Funções e permissões',
   'nav.superadmin': 'Rede de clínicas',

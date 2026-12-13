@@ -1,0 +1,201 @@
+from uuid import uuid4
+
+from app.models import (
+    Doctor, SaaSPlan, Tenant, User,
+)
+from app.services.saas_billing_service import assert_plan_feature, assert_plan_limit, get_usage_snapshot, record_usage
+from app.database.database import SessionLocal
+from app.core.security import hash_password
+
+
+def _tenant(db):
+    suffix = uuid4().hex[:10]
+    tenant = Tenant(slug=f"billing-{suffix}", name="Billing Clinic", plan="starter", status="active")
+    db.add(tenant)
+    db.flush()
+    return tenant
+
+
+def _seed_plans(db):
+    defaults = [
+        ("starter", "Starter", 0, 0, 5, 2, 250, 500),
+        ("professional", "Professional", None, None, 20, 10, 2500, 5000),
+        ("business", "Business", None, None, 100, 50, 25000, 50000),
+        ("enterprise", "Enterprise", None, None, None, None, None, None),
+    ]
+    for code, name, monthly, yearly, staff, doctors, patients, appointments in defaults:
+        if not db.query(SaaSPlan).filter(SaaSPlan.code == code).first():
+            db.add(SaaSPlan(
+                code=code, name=name, currency="USD",
+                monthly_price_cents=monthly, yearly_price_cents=yearly,
+                max_staff=staff, max_doctors=doctors, max_patients=patients,
+                max_appointments_month=appointments, features=[], is_active=True,
+            ))
+    db.commit()
+
+
+def test_public_plan_catalog_is_available(client):
+    db = SessionLocal()
+    try:
+        _seed_plans(db)
+    finally:
+        db.close()
+    response = client.get("/api/v1/billing/plans")
+    assert response.status_code == 200, response.text
+    codes = {item["code"] for item in response.json()}
+    assert {"starter", "professional", "business", "enterprise"} <= codes
+
+
+def test_billing_endpoints_require_clinic_admin(client):
+    email = f"billing-patient-{uuid4().hex}@clinic.app"
+    db = SessionLocal()
+    try:
+        tenant = _tenant(db)
+        user = User(
+            email=email, full_name="Billing Patient",
+            hashed_password=hash_password("BillingPatientPassword123!"), role="patient",
+            tenant_id=tenant.id, is_active=True, email_verified=True,
+        )
+        db.add(user)
+        db.commit()
+    finally:
+        db.close()
+
+    login = client.post("/api/v1/auth/login", json={
+        "email": email, "password": "BillingPatientPassword123!",
+    })
+    assert login.status_code == 200, login.text
+    response = client.get(
+        "/api/v1/billing/subscription",
+        headers={"Authorization": f"Bearer {login.json()['access_token']}"},
+    )
+    assert response.status_code == 403
+
+
+def test_plan_limit_raises_payment_required_for_exhausted_doctor_quota():
+    db = SessionLocal()
+    try:
+        plan_code = f"limited-{uuid4().hex[:8]}"
+        plan = SaaSPlan(
+            code=plan_code, name="Limited", currency="USD", monthly_price_cents=0,
+            yearly_price_cents=0, max_staff=5, max_doctors=1, max_patients=100,
+            max_appointments_month=100, features=[], is_active=True,
+        )
+        db.add(plan)
+        tenant = _tenant(db)
+        tenant.plan = plan_code
+        from app.models import Specialty
+        specialty = Specialty(name=f"Billing Specialty {uuid4().hex[:8]}")
+        db.add(specialty)
+        db.flush()
+        first_user = User(
+            email=f"bill-doc-{uuid4().hex}@clinic.app", full_name="First Doctor",
+            hashed_password="x", role="doctor", tenant_id=tenant.id,
+        )
+        db.add(first_user)
+        db.flush()
+        db.add(Doctor(user_id=first_user.id, specialty_id=specialty.id, tenant_id=tenant.id, license_number=f"LIC-{uuid4().hex[:10]}"))
+        db.commit()
+        from fastapi import HTTPException
+        try:
+            assert_plan_limit(db, tenant.id, "doctors")
+            assert False, "Expected plan limit to reject a second doctor"
+        except HTTPException as exc:
+            assert exc.status_code == 402
+            assert exc.detail["code"] == "plan_limit_reached"
+    finally:
+        db.rollback()
+        db.close()
+
+
+def test_clinic_admin_can_select_free_plan(client):
+    seed_db = SessionLocal()
+    try:
+        _seed_plans(seed_db)
+    finally:
+        seed_db.close()
+    email = f"billing-admin-{uuid4().hex}@clinic.app"
+    db = SessionLocal()
+    try:
+        tenant = _tenant(db)
+        user = User(
+            email=email, full_name="Clinic Billing Admin",
+            hashed_password=hash_password("BillingAdminPassword123!"),
+            role="admin", tenant_id=tenant.id, is_active=True, email_verified=True,
+        )
+        db.add(user)
+        db.commit()
+    finally:
+        db.close()
+
+    login = client.post("/api/v1/auth/login", json={
+        "email": email, "password": "BillingAdminPassword123!",
+    })
+    assert login.status_code == 200, login.text
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    checkout = client.post(
+        "/api/v1/billing/checkout",
+        headers=headers,
+        json={"plan_code": "starter", "interval": "month"},
+    )
+    assert checkout.status_code == 200, checkout.text
+    assert checkout.json()["status"] == "active"
+    current = client.get("/api/v1/billing/subscription", headers=headers)
+    assert current.status_code == 200, current.text
+    assert current.json()["plan"]["code"] == "starter"
+
+
+def test_usage_counter_increments_within_the_tenant_period():
+    db = SessionLocal()
+    try:
+        tenant = _tenant(db)
+        record_usage(db, tenant.id, "appointments_month", 3)
+        db.commit()
+        from app.models import SaaSUsageCounter
+        counter = db.query(SaaSUsageCounter).filter(
+            SaaSUsageCounter.tenant_id == tenant.id,
+            SaaSUsageCounter.metric == "appointments_month",
+        ).one()
+        assert counter.quantity == 3
+    finally:
+        db.rollback()
+        db.close()
+
+
+def test_usage_snapshot_is_tenant_scoped():
+    db = SessionLocal()
+    try:
+        tenant_a = _tenant(db)
+        tenant_b = _tenant(db)
+        result_a = get_usage_snapshot(db, tenant_a.id)
+        result_b = get_usage_snapshot(db, tenant_b.id)
+        assert result_a["doctors"] == 0
+        assert result_b["doctors"] == 0
+        assert result_a["period_start"].tzinfo is not None
+    finally:
+        db.rollback()
+        db.close()
+
+
+
+def test_plan_feature_gate_rejects_features_not_included_in_plan():
+    db = SessionLocal()
+    try:
+        plan_code = f"no-tele-{uuid4().hex[:8]}"
+        db.add(SaaSPlan(
+            code=plan_code, name="No Telemedicine", currency="USD",
+            monthly_price_cents=0, yearly_price_cents=0, features=[], is_active=True,
+        ))
+        tenant = _tenant(db)
+        tenant.plan = plan_code
+        db.commit()
+        from fastapi import HTTPException
+        try:
+            assert_plan_feature(db, tenant.id, "telemedicine")
+            assert False, "Expected feature gate to reject telemedicine"
+        except HTTPException as exc:
+            assert exc.status_code == 402
+            assert exc.detail["code"] == "plan_feature_unavailable"
+    finally:
+        db.rollback()
+        db.close()

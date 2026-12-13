@@ -22,7 +22,7 @@ const ResetPassword = lazy(() => import("./pages/ResetPassword"));
 const VerifyEmail = lazy(() => import("./pages/VerifyEmail"));
 
 const Dashboard = lazy(() => import("./pages/Dashboard/Dashboard"));
-const ClinicOnboardingPage = lazy(() => import("./pages/Clinic/Onboarding"));
+const ClinicOnboardingPage = lazy(() => import("./pages/Clinic/Onboarding"));\nconst BillingPage = lazy(() => import("./pages/Clinic/Billing"));
 const AppointmentBooking = lazy(() => import("./pages/Appointments/AppointmentBooking"));
 const MyAppointments = lazy(() => import("./pages/Appointments/MyAppointments"));
 const DoctorsList = lazy(() => import("./pages/Doctors/DoctorsList"));
@@ -165,7 +165,7 @@ export default function App() {
 
             {/* Admin de tenant — sólo admin del tenant */}
             <Route element={<RequirePermission resource="admin" allow={["admin"]} />}>
-              <Route path="/admin" element={<AdminPanel />} />
+              <Route path="/admin" element={<AdminPanel />} />\n              <Route path="/billing" element={<BillingPage />} />
               <Route path="/admin/phi-logs" element={<PHILogsViewer />} />
             </Route>
 

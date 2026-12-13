@@ -8,7 +8,7 @@ from .endpoints import (
     inventory, prescriptions_pdf, surveys, calendar, templates, branding,
     trash, policies, prescription_verify,
     clinic_roles, tenant_networks, patient_documents, staff, medical_certificates,
-    certificate_verify,
+    certificate_verify, billing,
 )
 
 api_router = APIRouter()
@@ -31,6 +31,7 @@ api_router.include_router(files.router, prefix="/files", tags=["files"])
 api_router.include_router(insurance.router, prefix="/insurance", tags=["insurance"])
 api_router.include_router(payments.router, prefix="/payments", tags=["payments"])
 api_router.include_router(webhooks.router, prefix="/webhooks", tags=["webhooks"])
+api_router.include_router(billing.router, prefix="/billing", tags=["billing"])
 api_router.include_router(reports.router, prefix="/reports", tags=["reports"])
 api_router.include_router(tenants.router, prefix="/tenants", tags=["tenants"])
 api_router.include_router(compliance.router, prefix="/compliance", tags=["compliance"])

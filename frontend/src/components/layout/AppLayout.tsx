@@ -55,6 +55,7 @@ export default function AppLayout() {
 
   const ADMIN_NAV: NavItemDef[] = [
     { to: "/admin",           labelKey: "nav.admin",          icon: ShieldCheck,      roles: ["admin"], resource: "admin" },
+    { to: "/billing",         labelKey: "nav.billing",        icon: CreditCard,       roles: ["admin"], resource: "admin" },
     { to: "/admin/phi-logs",  labelKey: "nav.phi_audit",      icon: FileSearch,       roles: ["admin"], resource: "admin" },
     { to: "/roles",           labelKey: "nav.roles",          icon: HelpCircle,       roles: ["admin"], resource: "admin" },
   ];
