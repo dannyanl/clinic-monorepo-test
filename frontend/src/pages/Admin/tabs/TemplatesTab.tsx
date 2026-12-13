@@ -30,15 +30,15 @@ export default function TemplatesTab() {
   const qc = useQueryClient();
   const [modal, setModal] = useState(false);
   const [editing, setEditing] = useState<MessageTemplate | null>(null);
-  const [form, setForm] = useState({ name: "", channel: "email", event: "appointment_confirmed", subject: "", body: "" });
+  const [form, setForm] = useState({ name: "", channel: "email", event: "appointment_reminder", locale: "en", subject: "", body: "" });
   const [err, setErr] = useState<string | null>(null);
 
   const { data: templates = [], isLoading } = useQuery({ queryKey: ["templates"], queryFn: listTemplates });
 
   const save = useMutation({
     mutationFn: () => editing
-      ? updateTemplate(editing.id, { name: form.name, subject: form.subject, body: form.body, channel: form.channel as any, event: form.event, is_active: true })
-      : createTemplate({ name: form.name, channel: form.channel, event: form.event, subject: form.subject || undefined, body: form.body }),
+      ? updateTemplate(editing.id, { name: form.name, subject: form.subject, body: form.body, channel: form.channel as any, event: form.event, locale: form.locale, is_active: true })
+      : createTemplate({ name: form.name, channel: form.channel, event: form.event, locale: form.locale, subject: form.subject || undefined, body: form.body }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["templates"] }); setModal(false); setEditing(null); },
     onError: (e: any) => setErr(e?.response?.data?.detail ?? "Error al guardar"),
   });
@@ -49,12 +49,12 @@ export default function TemplatesTab() {
   });
 
   function openCreate() {
-    setForm({ name: "", channel: "email", event: "appointment_confirmed", subject: "", body: "" });
+    setForm({ name: "", channel: "email", event: "appointment_reminder", locale: "en", subject: "", body: "" });
     setEditing(null); setErr(null); setModal(true);
   }
 
   function openEdit(t: MessageTemplate) {
-    setForm({ name: t.name, channel: t.channel, event: t.event, subject: t.subject ?? "", body: t.body });
+    setForm({ name: t.name, channel: t.channel, event: t.event, locale: t.locale ?? "en", subject: t.subject ?? "", body: t.body });
     setEditing(t); setErr(null); setModal(true);
   }
 
@@ -113,6 +113,15 @@ export default function TemplatesTab() {
               <label className="label">Canal</label>
               <select className="select" value={form.channel} onChange={(e) => setForm({ ...form, channel: e.target.value })}>
                 {CHANNELS.map(c => <option key={c.value} value={c.value}>{c.icon} {c.label}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="label">Idioma</label>
+              <select className="select" value={form.locale} onChange={(e) => setForm({ ...form, locale: e.target.value })}>
+                <option value="en">English</option>
+                <option value="es">Español</option>
+                <option value="pt">Português</option>
+                <option value="fr">Français</option>
               </select>
             </div>
             <div>

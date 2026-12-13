@@ -22,6 +22,8 @@ from app.services.whatsapp_service import send_whatsapp
 scheduler = BackgroundScheduler()
 _loop: asyncio.AbstractEventLoop | None = None
 _REMINDER_LOCK_ID = 731904821
+_NO_SHOW_LOCK_ID = 731904822
+_SURVEY_LOCK_ID = 731904823
 
 
 def _get_loop() -> asyncio.AbstractEventLoop:
@@ -45,11 +47,11 @@ def _local_time(value: datetime, timezone_name: str) -> str:
     return value.astimezone(tz).strftime("%d/%m/%Y %H:%M")
 
 
-def _acquire_reminder_lock(connection) -> bool:
+def _acquire_job_lock(connection, lock_id: int) -> bool:
     if connection.dialect.name != "postgresql":
         return True
     return bool(connection.execute(text("SELECT pg_try_advisory_lock(:lock_id)"),
-                                   {"lock_id": _REMINDER_LOCK_ID}).scalar())
+                                   {"lock_id": lock_id}).scalar())
 
 
 def _release_reminder_lock(connection) -> None:
@@ -117,7 +119,7 @@ def reminders_job() -> None:
     lock_connection = engine.connect()
     locked = False
     try:
-        locked = _acquire_reminder_lock(lock_connection)
+        locked = _acquire_job_lock(lock_connection, _REMINDER_LOCK_ID)
         if not locked:
             log.info("reminders_skipped_lock_held")
             return
@@ -193,7 +195,12 @@ def reminders_job() -> None:
 
 def no_show_job() -> None:
     db: Session = SessionLocal()
+    lock_connection = engine.connect()
+    locked = False
     try:
+        locked = _acquire_job_lock(lock_connection, _NO_SHOW_LOCK_ID)
+        if not locked:
+            return
         cutoff = datetime.now(timezone.utc) - timedelta(minutes=settings.NO_SHOW_GRACE_MINUTES)
         items = db.query(Appointment).filter(
             Appointment.starts_at <= cutoff,
@@ -205,13 +212,24 @@ def no_show_job() -> None:
             db.add(NoShowEvent(appointment_id=appointment.id, patient_id=appointment.patient_id,
                                fee_charged=settings.NO_SHOW_FEE))
         db.commit()
+    except Exception:
+        db.rollback()
+        log.exception("no_show_job_failed")
     finally:
+        if locked:
+            _release_reminder_lock(lock_connection)
         db.close()
+        lock_connection.close()
 
 
 def survey_dispatch_job() -> None:
     db: Session = SessionLocal()
+    lock_connection = engine.connect()
+    locked = False
     try:
+        locked = _acquire_job_lock(lock_connection, _SURVEY_LOCK_ID)
+        if not locked:
+            return
         items = db.query(Appointment).outerjoin(SurveyResponse).filter(
             Appointment.status == AppointmentStatus.COMPLETED.value,
             SurveyResponse.id.is_(None), Appointment.deleted_at.is_(None),
@@ -220,8 +238,14 @@ def survey_dispatch_job() -> None:
             db.add(SurveyResponse(appointment_id=appointment.id, patient_id=appointment.patient_id,
                                   token=new_random_token(), sent_at=datetime.now(timezone.utc)))
         db.commit()
+    except Exception:
+        db.rollback()
+        log.exception("survey_dispatch_job_failed")
     finally:
+        if locked:
+            _release_reminder_lock(lock_connection)
         db.close()
+        lock_connection.close()
 
 
 def start_scheduler() -> None:

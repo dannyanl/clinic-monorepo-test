@@ -8,6 +8,7 @@ export interface MessageTemplate {
   subject?: string;
   body: string;
   is_active: boolean;
+  locale: string;
   created_at: string;
 }
 
@@ -20,6 +21,7 @@ export const createTemplate = (data: {
   event: string;
   subject?: string;
   body: string;
+  locale: string;
 }): Promise<MessageTemplate> =>
   api.post<MessageTemplate>("/templates", data).then((r) => r.data);
 
