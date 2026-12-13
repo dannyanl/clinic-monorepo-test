@@ -12,7 +12,8 @@ import {
   type SuperAdminStats, requestTenantDeletion, restoreTenant,
 } from "../../services/superadmin";
 import type { Tenant } from "../../types";
-import { useI18n } from "../../i18n";\nimport SuperAdminSaaSPanel from "./SuperAdminSaaSPanel";
+import { useI18n } from "../../i18n";
+import SuperAdminSaaSPanel from "./SuperAdminSaaSPanel";
 
 const PLAN_OPTIONS = [
   { value: "starter", label: "Starter" },
