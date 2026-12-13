@@ -1,7 +1,7 @@
 from fastapi import APIRouter
 
 from .endpoints import (
-    tenants, compliance, superadmin,
+    tenants, compliance, superadmin, superadmin_saas,
     auth, users, doctors, patients, specialties, appointments, reports, admin,
     locations, insurance, ehr, payments, files, waiting_list,
     two_factor, webhooks, search, exports, links, consents, waiting_room,
@@ -47,7 +47,7 @@ api_router.include_router(templates.router, prefix="/templates", tags=["admin"])
 api_router.include_router(branding.router, prefix="/branding", tags=["branding"])
 api_router.include_router(trash.router, prefix="/trash", tags=["admin"])
 api_router.include_router(policies.router, prefix="/policies", tags=["admin"])
-api_router.include_router(superadmin.router, prefix="/superadmin", tags=["superadmin"])
+api_router.include_router(superadmin.router, prefix="/superadmin", tags=["superadmin"])\napi_router.include_router(superadmin_saas.router, prefix="/superadmin/saas", tags=["superadmin-saas"])
 # v6 routes
 api_router.include_router(clinic_roles.router, prefix="/clinic-roles", tags=["clinic-roles"])
 api_router.include_router(tenant_networks.router, prefix="/clinics", tags=["clinics"])
