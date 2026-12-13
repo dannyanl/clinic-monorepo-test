@@ -111,6 +111,10 @@ def get_doctor(doctor_id: int, db: Session = Depends(get_db),
 def create_doctor(payload: DoctorCreate, db: Session = Depends(get_db),
                   me: User = Depends(get_current_active_user)):
     block_superadmin_phi(me)
+    if me.tenant_id is None:
+        raise HTTPException(403, "Clinic membership required")
+    assert_plan_limit(db, me.tenant_id, "staff")
+    assert_plan_limit(db, me.tenant_id, "doctors")
     if not db.get(Specialty, payload.specialty_id):
         raise HTTPException(400, "Specialty not found")
     if db.query(User).filter(User.email == payload.email).first():

@@ -10,6 +10,7 @@ from app.core.tenant_guard import assert_own_tenant, block_superadmin_phi, tenan
 from app.database.database import get_db
 from app.models import Appointment, Doctor, MedicalRecord, Patient, RefreshToken, User
 from app.schemas import AppointmentOut, PatientCreate, PatientOut, PatientUpdate
+from app.services.saas_billing_service import assert_plan_limit
 
 router = APIRouter()
 
@@ -144,6 +145,7 @@ def create_patient(payload: PatientCreate, request: Request, db: Session = Depen
     block_superadmin_phi(me)
     if me.tenant_id is None:
         raise HTTPException(403, "Clinic membership required")
+    assert_plan_limit(db, me.tenant_id, "patients")
     if db.query(User).filter(User.email == payload.email).first():
         raise HTTPException(409, "Email in use")
     user = User(

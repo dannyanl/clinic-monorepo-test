@@ -1,7 +1,7 @@
 from uuid import uuid4
 
 from app.models import (
-    Doctor, SaaSPlan, Tenant, User,
+    Doctor, Patient, SaaSPlan, Tenant, User,
 )
 from app.services.saas_billing_service import assert_plan_feature, assert_plan_limit, get_usage_snapshot, record_usage
 from app.database.database import SessionLocal
@@ -196,6 +196,40 @@ def test_plan_feature_gate_rejects_features_not_included_in_plan():
         except HTTPException as exc:
             assert exc.status_code == 402
             assert exc.detail["code"] == "plan_feature_unavailable"
+    finally:
+        db.rollback()
+        db.close()
+
+
+
+def test_plan_limit_raises_payment_required_for_exhausted_patient_quota():
+    db = SessionLocal()
+    try:
+        plan_code = f"patient-limited-{uuid4().hex[:8]}"
+        db.add(SaaSPlan(
+            code=plan_code, name="Patient Limited", currency="USD",
+            monthly_price_cents=0, yearly_price_cents=0,
+            max_staff=5, max_doctors=2, max_patients=1,
+            max_appointments_month=100, features=[], is_active=True,
+        ))
+        tenant = _tenant(db)
+        tenant.plan = plan_code
+        user = User(
+            email=f"bill-patient-{uuid4().hex}@clinic.app",
+            full_name="Existing Patient", hashed_password="x",
+            role="patient", tenant_id=tenant.id,
+        )
+        db.add(user)
+        db.flush()
+        db.add(Patient(user_id=user.id, tenant_id=tenant.id))
+        db.commit()
+        from fastapi import HTTPException
+        try:
+            assert_plan_limit(db, tenant.id, "patients")
+            assert False, "Expected plan limit to reject an additional patient"
+        except HTTPException as exc:
+            assert exc.status_code == 402
+            assert exc.detail["code"] == "plan_limit_reached"
     finally:
         db.rollback()
         db.close()
