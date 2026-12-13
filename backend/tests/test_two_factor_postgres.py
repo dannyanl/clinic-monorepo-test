@@ -51,13 +51,13 @@ def _create_enabled_factor():
         db.close()
 
 
-def test_postgres_migrations_reached_pending_totp_rotation_head():
+def test_postgres_migrations_reach_current_head():
     db = SessionLocal()
     try:
         revision = db.execute(
             text("SELECT version_num FROM alembic_version")
         ).scalar_one()
-        assert revision == "0029_saas_billing"
+        assert revision == "0030_clinical_vitals"
 
         columns = {
             column["name"]
