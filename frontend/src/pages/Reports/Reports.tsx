@@ -6,6 +6,7 @@ import { BarChart3, TrendingUp, DollarSign, CalendarX, Download, Star, ThumbsUp,
 import { Spinner } from "../../components/ui/Spinner";
 import { getCancellations, getOccupancy, getRevenue, getNpsAggregate, buildExportUrl } from "../../services/reports";
 import { useAuthStore } from "../../store/authStore";
+import { api } from "../../services/api";
 import { useI18n } from "../../i18n";
 
 function Bar({ value, max, color = "bg-brand-500" }: { value: number; max: number; color?: string }) {
@@ -42,6 +43,11 @@ export default function Reports() {
   const cancel = useQuery({ queryKey: ["canc", from, to], queryFn: () => getCancellations(from, to) });
   const revenue = useQuery({ queryKey: ["rev", from, to], queryFn: () => getRevenue(from, to), enabled: isAdmin });
   const nps = useQuery({ queryKey: ["nps-agg"], queryFn: getNpsAggregate, enabled: isAdmin });
+  const executive = useQuery({
+    queryKey: ["executive-analytics", from, to],
+    queryFn: async () => (await api.get("/reports/executive", { params: { date_from: from, date_to: to } })).data,
+    enabled: isAdmin,
+  });
 
   const maxRev = Math.max(...Object.values((revenue.data?.by_doctor ?? {}) as Record<string, number>), 1);
 

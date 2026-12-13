@@ -1,5 +1,6 @@
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from pydantic import BaseModel
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import case, func
@@ -9,7 +10,7 @@ from app.api.v1.dependencies.auth import get_current_active_user, require_permis
 from app.core.permissions import Role
 from app.core.tenant_guard import block_superadmin_phi, tenant_scope_ids
 from app.database.database import get_db
-from app.models import Appointment, AppointmentStatus, Doctor, Patient, User
+from app.models import Appointment, AppointmentStatus, Doctor, Patient, User, ClinicInvoice
 from app.schemas import (
     CancellationReport,
     DashboardMetrics,
@@ -321,4 +322,121 @@ def revenue(
         period_end=date_to,
         total_revenue=total_revenue,
         by_doctor=by_doctor,
+    )
+
+
+class ExecutiveSnapshot(BaseModel):
+    appointments: int
+    completed: int
+    cancelled: int
+    no_show: int
+    unique_patients: int
+    cancellation_rate: float
+    invoices: int
+    billed_by_currency: dict[str, str]
+    collected_by_currency: dict[str, str]
+
+
+class ExecutiveTrendPoint(BaseModel):
+    date: date
+    appointments: int
+
+
+class ExecutiveInsight(BaseModel):
+    code: str
+    severity: str
+    value: float
+
+
+class ExecutiveAnalytics(BaseModel):
+    period_start: date
+    period_end: date
+    current: ExecutiveSnapshot
+    previous: ExecutiveSnapshot
+    appointment_change_pct: float
+    trend: list[ExecutiveTrendPoint]
+    insights: list[ExecutiveInsight]
+
+
+@router.get("/executive", response_model=ExecutiveAnalytics,
+            dependencies=[Depends(require_permission("reports", "read", Role.ADMIN))])
+def executive_analytics(
+    date_from: date = Query(...),
+    date_to: date = Query(...),
+    db: Session = Depends(get_db),
+    me: User = Depends(get_current_active_user),
+):
+    """Tenant-scoped operational analytics; returns aggregates, never patient details."""
+    block_superadmin_phi(me)
+    _validate_report_range(date_from, date_to)
+    ids = tenant_scope_ids(me, db)
+    start_dt, end_dt = _report_bounds(date_from, date_to)
+    days = (date_to - date_from).days + 1
+    previous_to = date_from - timedelta(days=1)
+    previous_from = previous_to - timedelta(days=days - 1)
+    previous_start, previous_end = _report_bounds(previous_from, previous_to)
+
+    def snapshot(start, end):
+        rows = db.query(Appointment.status, func.count(Appointment.id)).filter(
+            Appointment.tenant_id.in_(ids), Appointment.deleted_at.is_(None),
+            Appointment.starts_at >= start, Appointment.starts_at < end,
+        ).group_by(Appointment.status).all()
+        counts = {str(status): int(count or 0) for status, count in rows}
+        total = sum(counts.values())
+        patients = db.query(func.count(func.distinct(Appointment.patient_id))).filter(
+            Appointment.tenant_id.in_(ids), Appointment.deleted_at.is_(None),
+            Appointment.starts_at >= start, Appointment.starts_at < end,
+        ).scalar() or 0
+        invoice_rows = db.query(
+            ClinicInvoice.currency,
+            func.coalesce(func.sum(ClinicInvoice.total), 0),
+            func.coalesce(func.sum(ClinicInvoice.amount_paid), 0),
+            func.count(ClinicInvoice.id),
+        ).filter(
+            ClinicInvoice.tenant_id.in_(ids),
+            ClinicInvoice.issue_date >= start.date(),
+            ClinicInvoice.issue_date < end.date(),
+            ClinicInvoice.status != "void",
+        ).group_by(ClinicInvoice.currency).all()
+        billed = {str(c): str(total_amount or 0) for c, total_amount, _, _ in invoice_rows}
+        collected = {str(c): str(paid or 0) for c, _, paid, _ in invoice_rows}
+        cancelled = counts.get(AppointmentStatus.CANCELLED.value, 0)
+        no_show = counts.get(AppointmentStatus.NO_SHOW.value, 0)
+        completed = counts.get(AppointmentStatus.COMPLETED.value, 0)
+        return {
+            "appointments": total, "completed": completed, "cancelled": cancelled,
+            "no_show": no_show, "unique_patients": int(patients),
+            "cancellation_rate": round((cancelled + no_show) / total, 4) if total else 0.0,
+            "invoices": sum(int(row[3] or 0) for row in invoice_rows),
+            "billed_by_currency": billed, "collected_by_currency": collected,
+        }
+
+    current, previous = snapshot(start_dt, end_dt), snapshot(previous_start, previous_end)
+    daily_rows = db.query(func.date(Appointment.starts_at), func.count(Appointment.id)).filter(
+        Appointment.tenant_id.in_(ids), Appointment.deleted_at.is_(None),
+        Appointment.starts_at >= start_dt, Appointment.starts_at < end_dt,
+    ).group_by(func.date(Appointment.starts_at)).all()
+    daily = {str(day): int(count or 0) for day, count in daily_rows}
+    trend = [{"date": (date_from + timedelta(days=i)).isoformat(),
+              "appointments": daily.get((date_from + timedelta(days=i)).isoformat(), 0)}
+             for i in range(days)]
+
+    def pct_change(now, before):
+        return round((now - before) / before * 100, 1) if before else (100.0 if now else 0.0)
+
+    appointment_change = pct_change(current["appointments"], previous["appointments"])
+    insights = []
+    if current["appointments"] >= 5 and current["cancellation_rate"] >= 0.20:
+        insights.append({"code": "high_cancellation", "severity": "warning", "value": current["cancellation_rate"]})
+    if current["appointments"] >= 5 and current["no_show"] / current["appointments"] >= 0.10:
+        insights.append({"code": "high_no_show", "severity": "warning",
+                         "value": round(current["no_show"] / current["appointments"], 4)})
+    if previous["appointments"] >= 5 and appointment_change <= -20:
+        insights.append({"code": "appointment_drop", "severity": "info", "value": appointment_change})
+    if current["appointments"] >= 5 and current["completed"] / current["appointments"] >= 0.75:
+        insights.append({"code": "strong_completion", "severity": "success",
+                         "value": round(current["completed"] / current["appointments"], 4)})
+    return ExecutiveAnalytics(
+        period_start=date_from, period_end=date_to, current=current, previous=previous,
+        appointment_change_pct=appointment_change, trend=trend, insights=insights,
     )
