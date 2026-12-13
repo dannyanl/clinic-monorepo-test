@@ -54,9 +54,9 @@ def _acquire_job_lock(connection, lock_id: int) -> bool:
                                    {"lock_id": lock_id}).scalar())
 
 
-def _release_reminder_lock(connection) -> None:
+def _release_job_lock(connection, lock_id: int) -> None:
     if connection.dialect.name == "postgresql":
-        connection.execute(text("SELECT pg_advisory_unlock(:lock_id)"), {"lock_id": _REMINDER_LOCK_ID})
+        connection.execute(text("SELECT pg_advisory_unlock(:lock_id)"), {"lock_id": lock_id})
         connection.commit()
 
 
@@ -186,7 +186,7 @@ def reminders_job() -> None:
     finally:
         if locked:
             try:
-                _release_reminder_lock(lock_connection)
+                _release_job_lock(lock_connection, _REMINDER_LOCK_ID)
             except Exception:
                 log.exception("reminders_lock_release_failed")
         db.close()
@@ -217,7 +217,7 @@ def no_show_job() -> None:
         log.exception("no_show_job_failed")
     finally:
         if locked:
-            _release_reminder_lock(lock_connection)
+            _release_job_lock(lock_connection, _NO_SHOW_LOCK_ID)
         db.close()
         lock_connection.close()
 
@@ -243,7 +243,7 @@ def survey_dispatch_job() -> None:
         log.exception("survey_dispatch_job_failed")
     finally:
         if locked:
-            _release_reminder_lock(lock_connection)
+            _release_job_lock(lock_connection, _SURVEY_LOCK_ID)
         db.close()
         lock_connection.close()
 
