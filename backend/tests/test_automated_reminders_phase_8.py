@@ -32,3 +32,31 @@ def test_reminder_delivery_has_idempotency_constraint():
 
 def test_legacy_policies_are_not_global_scheduler_defaults():
     assert ReminderPolicy.__table__.c.tenant_id.nullable is True
+
+
+def test_message_templates_are_tenant_owned_and_frontend_contract_works(client, admin_token):
+    headers = {"Authorization": f"Bearer {admin_token}"}
+    created = client.post("/api/v1/templates", headers=headers, json={
+        "name": "Reminder 24h", "channel": "email", "event": "appointment_reminder",
+        "subject": "Appointment reminder", "body": "Hello {patient_name}",
+    })
+    assert created.status_code == 201, created.text
+    item = created.json()
+    assert item["name"] == "Reminder 24h"
+    assert item["event"] == "appointment_reminder"
+
+    updated = client.patch(f"/api/v1/templates/{item['id']}", headers=headers,
+                           json={"is_active": False})
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["is_active"] is False
+
+    listed = client.get("/api/v1/templates", headers=headers)
+    assert listed.status_code == 200
+    assert any(row["id"] == item["id"] for row in listed.json())
+
+
+def test_message_template_rejects_unsupported_channel(client, admin_token):
+    response = client.post("/api/v1/templates",
+                           headers={"Authorization": f"Bearer {admin_token}"},
+                           json={"name": "Bad", "channel": "push", "event": "custom", "body": "x"})
+    assert response.status_code == 422
