@@ -1,28 +1,26 @@
 import asyncio
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.interval import IntervalTrigger
+from sqlalchemy import text
 from sqlalchemy.orm import Session, joinedload
 
 from app.config.settings import settings
 from app.core.logging import log
 from app.core.security import new_random_token
 from app.database.database import SessionLocal
-from app.models import (
-    Appointment, AppointmentStatus, Doctor, NoShowEvent, Patient,
-    ReminderPolicy, SurveyResponse, User,
-)
+from app.models import (Appointment, AppointmentStatus, Doctor, NoShowEvent, Patient,
+                        ReminderDelivery, ReminderPolicy, SurveyResponse, Tenant)
 from app.services import signed_links
-from app.services.notification_service import (
-    send_appointment_reminder_with_links, send_sms,
-)
+from app.services.notification_service import send_appointment_reminder_with_links, send_sms
 from app.services.whatsapp_service import send_whatsapp
 
 scheduler = BackgroundScheduler()
-
 _loop: asyncio.AbstractEventLoop | None = None
+_REMINDER_LOCK_ID = 731904821
 
 
 def _get_loop() -> asyncio.AbstractEventLoop:
@@ -33,71 +31,120 @@ def _get_loop() -> asyncio.AbstractEventLoop:
 
 
 def _run_async(coro):
-    loop = _get_loop()
-    return loop.run_until_complete(coro)
+    return _get_loop().run_until_complete(coro)
 
 
-def _send_for_window(db: Session, hours: int, channels: list[str]) -> int:
-    now = datetime.now(timezone.utc)
-    upper = now + timedelta(hours=hours)
-    lower = now + timedelta(hours=hours - 1)
-    items = (
-        db.query(Appointment)
-        .options(
-            joinedload(Appointment.doctor).joinedload(Doctor.user),
-            joinedload(Appointment.patient).joinedload(Patient.user),
-        )
-        .filter(Appointment.starts_at >= lower)
-        .filter(Appointment.starts_at <= upper)
-        .filter(Appointment.deleted_at.is_(None))
-        .filter(Appointment.status.in_([
-            AppointmentStatus.PENDING.value, AppointmentStatus.CONFIRMED.value,
-        ]))
-        .filter(Appointment.reminder_sent_at.is_(None))
-        .all()
-    )
-    sent = 0
-    for a in items:
-        when = a.starts_at.strftime("%d/%m/%Y %H:%M")
-        confirm = signed_links.make({"appt_id": a.id}, salt="appt.confirm")
-        cancel = signed_links.make({"appt_id": a.id}, salt="appt.cancel")
-        confirm_url = f"{settings.PUBLIC_FRONTEND_URL}/api/v1/links/appointment/{quote(confirm)}/confirm"
-        cancel_url = f"{settings.PUBLIC_FRONTEND_URL}/api/v1/links/appointment/{quote(cancel)}/cancel"
-        try:
-            if "email" in channels:
-                _run_async(send_appointment_reminder_with_links(
-                    a.patient.user.email, a.patient.user.full_name,
-                    a.doctor.user.full_name, when, confirm_url, cancel_url,
-                    user_id=a.patient.user_id,
-                ))
-            if "sms" in channels and a.patient.user.phone:
-                _run_async(send_sms(
-                    a.patient.user.phone,
-                    f"Recordatorio: turno con {a.doctor.user.full_name} {when}.",
-                    user_id=a.patient.user_id,
-                ))
-            if "whatsapp" in channels and a.patient.user.phone:
-                _run_async(send_whatsapp(
-                    a.patient.user.phone,
-                    f"Recordatorio: turno con {a.doctor.user.full_name} {when}.",
-                    user_id=a.patient.user_id,
-                ))
-            a.reminder_sent_at = datetime.now(timezone.utc)
-            db.commit(); sent += 1
-        except Exception as exc:
-            log.exception("reminder_failed", appt=a.id, error=str(exc))
-    return sent
+def _local_time(value: datetime, timezone_name: str) -> str:
+    try:
+        tz = ZoneInfo(timezone_name)
+    except (ZoneInfoNotFoundError, ValueError):
+        tz = ZoneInfo("UTC")
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(tz).strftime("%d/%m/%Y %H:%M")
+
+
+def _acquire_reminder_lock(db: Session) -> bool:
+    if db.get_bind().dialect.name != "postgresql":
+        return True
+    return bool(db.execute(text("SELECT pg_try_advisory_lock(:lock_id)"),
+                           {"lock_id": _REMINDER_LOCK_ID}).scalar())
+
+
+def _release_reminder_lock(db: Session) -> None:
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_unlock(:lock_id)"), {"lock_id": _REMINDER_LOCK_ID})
+
+
+def _deliver(channel: str, appointment: Appointment, when: str,
+             confirm_url: str, cancel_url: str) -> bool:
+    patient_user = appointment.patient.user if appointment.patient else None
+    doctor_user = appointment.doctor.user if appointment.doctor else None
+    if not patient_user or not doctor_user or not patient_user.is_active or patient_user.is_blocked:
+        return False
+    if channel == "email":
+        if not patient_user.email:
+            return False
+        return bool(_run_async(send_appointment_reminder_with_links(
+            patient_user.email, patient_user.full_name, doctor_user.full_name,
+            when, confirm_url, cancel_url, user_id=patient_user.id)))
+    recipient = appointment.patient.phone_e164 or patient_user.phone
+    if not recipient:
+        return False
+    message = f"Appointment reminder: {doctor_user.full_name}, {when}."
+    if channel == "sms":
+        return bool(_run_async(send_sms(recipient, message, user_id=patient_user.id)))
+    if channel == "whatsapp":
+        return bool(_run_async(send_whatsapp(recipient, message, user_id=patient_user.id)))
+    return False
 
 
 def reminders_job() -> None:
     db: Session = SessionLocal()
+    locked = False
     try:
-        policies = db.query(ReminderPolicy).filter(ReminderPolicy.enabled.is_(True)).all()
-        if not policies:
-            policies = [ReminderPolicy(name="default", hours_before=24, channels="email", enabled=True)]
-        for p in policies:
-            _send_for_window(db, p.hours_before, [c.strip() for c in p.channels.split(",")])
+        locked = _acquire_reminder_lock(db)
+        if not locked:
+            log.info("reminders_skipped_lock_held")
+            return
+        policies = (db.query(ReminderPolicy, Tenant)
+                    .join(Tenant, Tenant.id == ReminderPolicy.tenant_id)
+                    .filter(ReminderPolicy.enabled.is_(True), Tenant.status == "active")
+                    .order_by(ReminderPolicy.tenant_id, ReminderPolicy.id).all())
+        now = datetime.now(timezone.utc)
+        for policy, tenant in policies:
+            lower = now + timedelta(hours=policy.hours_before) - timedelta(minutes=15)
+            upper = now + timedelta(hours=policy.hours_before)
+            channels = [c.strip() for c in policy.channels.split(",") if c.strip()]
+            appointments = (db.query(Appointment)
+                .options(joinedload(Appointment.doctor).joinedload(Doctor.user),
+                         joinedload(Appointment.patient).joinedload(Patient.user))
+                .filter(Appointment.tenant_id == tenant.id,
+                        Appointment.starts_at > lower, Appointment.starts_at <= upper,
+                        Appointment.deleted_at.is_(None),
+                        Appointment.status.in_([AppointmentStatus.PENDING.value,
+                                                 AppointmentStatus.CONFIRMED.value])).all())
+            for appointment in appointments:
+                when = _local_time(appointment.starts_at, tenant.timezone or "UTC")
+                confirm = signed_links.make({"appt_id": appointment.id}, salt="appt.confirm")
+                cancel = signed_links.make({"appt_id": appointment.id}, salt="appt.cancel")
+                confirm_url = f"{settings.PUBLIC_FRONTEND_URL}/api/v1/links/appointment/{quote(confirm)}/confirm"
+                cancel_url = f"{settings.PUBLIC_FRONTEND_URL}/api/v1/links/appointment/{quote(cancel)}/cancel"
+                for channel in channels:
+                    if channel not in {"email", "sms", "whatsapp"}:
+                        continue
+                    delivery = (db.query(ReminderDelivery)
+                        .filter(ReminderDelivery.appointment_id == appointment.id,
+                                ReminderDelivery.policy_id == policy.id,
+                                ReminderDelivery.channel == channel).first())
+                    if delivery and delivery.status == "sent":
+                        continue
+                    if delivery is None:
+                        delivery = ReminderDelivery(tenant_id=tenant.id, appointment_id=appointment.id,
+                                                    policy_id=policy.id, channel=channel, status="pending")
+                        db.add(delivery)
+                        db.flush()
+                    delivery.attempted_at = datetime.now(timezone.utc)
+                    try:
+                        sent = _deliver(channel, appointment, when, confirm_url, cancel_url)
+                        delivery.status = "sent" if sent else "failed"
+                        delivery.sent_at = datetime.now(timezone.utc) if sent else None
+                        delivery.error = None if sent else "Provider did not accept delivery"
+                    except Exception as exc:
+                        delivery.status = "failed"
+                        delivery.error = str(exc)[:500]
+                        log.exception("reminder_delivery_failed", appointment_id=appointment.id,
+                                      policy_id=policy.id, channel=channel)
+                    db.commit()
+    except Exception:
+        db.rollback()
+        log.exception("reminders_job_failed")
     finally:
+        if locked:
+            try:
+                _release_reminder_lock(db)
+            except Exception:
+                log.exception("reminders_lock_release_failed")
         db.close()
 
 
@@ -107,40 +154,28 @@ def no_show_job() -> None:
         cutoff = datetime.now(timezone.utc) - timedelta(minutes=settings.NO_SHOW_GRACE_MINUTES)
         items = db.query(Appointment).filter(
             Appointment.starts_at <= cutoff,
-            Appointment.status.in_([
-                AppointmentStatus.PENDING.value, AppointmentStatus.CONFIRMED.value,
-            ]),
+            Appointment.status.in_([AppointmentStatus.PENDING.value, AppointmentStatus.CONFIRMED.value]),
             Appointment.deleted_at.is_(None),
         ).all()
-        for a in items:
-            a.status = AppointmentStatus.NO_SHOW.value
-            db.add(NoShowEvent(appointment_id=a.id, patient_id=a.patient_id,
+        for appointment in items:
+            appointment.status = AppointmentStatus.NO_SHOW.value
+            db.add(NoShowEvent(appointment_id=appointment.id, patient_id=appointment.patient_id,
                                fee_charged=settings.NO_SHOW_FEE))
-            count = db.query(NoShowEvent).filter(NoShowEvent.patient_id == a.patient_id).count()
-            if count >= settings.NO_SHOW_BLOCK_THRESHOLD:
-                p = db.get(Patient, a.patient_id)
-                if p and p.user:
-                    p.user.is_blocked = True
         db.commit()
     finally:
         db.close()
 
 
 def survey_dispatch_job() -> None:
-    """Create surveys for completed appointments without one."""
     db: Session = SessionLocal()
     try:
         items = db.query(Appointment).outerjoin(SurveyResponse).filter(
             Appointment.status == AppointmentStatus.COMPLETED.value,
-            SurveyResponse.id.is_(None),
-            Appointment.deleted_at.is_(None),
+            SurveyResponse.id.is_(None), Appointment.deleted_at.is_(None),
         ).limit(50).all()
-        for a in items:
-            db.add(SurveyResponse(
-                appointment_id=a.id, patient_id=a.patient_id,
-                token=new_random_token(),
-                sent_at=datetime.now(timezone.utc),
-            ))
+        for appointment in items:
+            db.add(SurveyResponse(appointment_id=appointment.id, patient_id=appointment.patient_id,
+                                  token=new_random_token(), sent_at=datetime.now(timezone.utc)))
         db.commit()
     finally:
         db.close()
@@ -149,12 +184,12 @@ def survey_dispatch_job() -> None:
 def start_scheduler() -> None:
     if scheduler.running:
         return
-    scheduler.add_job(reminders_job, IntervalTrigger(minutes=15),
-                      id="reminders", replace_existing=True)
-    scheduler.add_job(no_show_job, IntervalTrigger(minutes=10),
-                      id="no_show", replace_existing=True)
-    scheduler.add_job(survey_dispatch_job, IntervalTrigger(hours=1),
-                      id="surveys", replace_existing=True)
+    scheduler.add_job(reminders_job, IntervalTrigger(minutes=15), id="reminders",
+                      replace_existing=True, max_instances=1, coalesce=True)
+    scheduler.add_job(no_show_job, IntervalTrigger(minutes=10), id="no_show",
+                      replace_existing=True, max_instances=1, coalesce=True)
+    scheduler.add_job(survey_dispatch_job, IntervalTrigger(hours=1), id="surveys",
+                      replace_existing=True, max_instances=1, coalesce=True)
     scheduler.start()
     log.info("scheduler_started")
 

@@ -24,7 +24,7 @@ from .template import MessageTemplate
 from .branding import Branding
 from .survey import SurveyResponse
 from .ehr_version import MedicalRecordVersion
-from .policy import ReminderPolicy, NoShowEvent
+from .policy import ReminderPolicy, ReminderDelivery, NoShowEvent
 from .compliance import PHIAccessLog, PrivacyPolicy, PolicyAcceptance, DataExportRequest
 from .saas_billing import SaaSPlan, SaaSSubscription, SaaSInvoice, SaaSUsageCounter
 
@@ -45,7 +45,7 @@ __all__ = [
     "InventoryItem", "InventoryMovement",
     "MessageTemplate", "Branding", "SurveyResponse",
     "MedicalRecordVersion",
-    "ReminderPolicy", "NoShowEvent",
+    "ReminderPolicy", "ReminderDelivery", "NoShowEvent",
     "PHIAccessLog", "PrivacyPolicy", "PolicyAcceptance", "DataExportRequest",
     "SaaSPlan", "SaaSSubscription", "SaaSInvoice", "SaaSUsageCounter",
 ]
