@@ -7,7 +7,7 @@ from app.models import SaaSInvoice, SaaSPlan, SaaSSubscription, SaaSUsageCounter
 
 def _make_user(role="superadmin", tenant_id=None):
     return User(
-        email=f"saas-{role}-{uuid4().hex}@example.test",
+        email=f"saas-{role}-{uuid4().hex}@example.com",
         full_name="SaaS Dashboard Test",
         hashed_password=hash_password("SaasDashboardPassword123!"),
         role=role, tenant_id=tenant_id, is_active=True, email_verified=True,
