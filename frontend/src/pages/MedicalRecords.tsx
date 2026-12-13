@@ -17,6 +17,7 @@ import {
 } from "../services/patientDocuments";
 import { useAuthStore } from "../store/authStore";
 import { useI18n } from "../i18n";
+import { api } from "../services/api";
 
 export default function MedicalRecords() {
   const { t } = useI18n();
@@ -42,7 +43,7 @@ export default function MedicalRecords() {
   const [form, setForm] = useState({
     patient_id: "", chief_complaint: "", diagnosis: "",
     treatment_plan: "", notes: "", drug: "", dosage: "", frequency: "",
-    systolic_bp_mm_hg: "", diastolic_bp_mm_hg: "", heart_rate_bpm: "",
+    doctor_id: "", systolic_bp_mm_hg: "", diastolic_bp_mm_hg: "", heart_rate_bpm: "",
     respiratory_rate_min: "", temperature_celsius: "", oxygen_saturation_pct: "",
     weight_kg: "", height_cm: "",
   });
@@ -58,6 +59,12 @@ export default function MedicalRecords() {
     queryKey: ["ehr", patientId],
     queryFn: () => listRecordsForPatient(patientId!),
     enabled: !!patientId,
+  });
+
+  const doctors = useQuery<{ id: number; full_name: string }[]>({
+    queryKey: ["doctors"],
+    queryFn: () => api.get<{ id: number; full_name: string }[]>("/doctors/").then(r => r.data),
+    enabled: isAdmin && createOpen,
   });
 
   const allPatients = useQuery({
@@ -82,6 +89,7 @@ export default function MedicalRecords() {
   const save = useMutation({
     mutationFn: () => createRecord({
       patient_id: Number(form.patient_id || patientId),
+      doctor_id: isAdmin && form.doctor_id ? Number(form.doctor_id) : undefined,
       chief_complaint: form.chief_complaint || undefined,
       diagnosis: form.diagnosis || undefined,
       treatment_plan: form.treatment_plan || undefined,
@@ -100,7 +108,7 @@ export default function MedicalRecords() {
       qc.invalidateQueries({ queryKey: ["ehr"] });
       setCreateOpen(false);
       setPrescriptions([]);
-      setForm({ patient_id: "", chief_complaint: "", diagnosis: "", treatment_plan: "", notes: "", drug: "", dosage: "", frequency: "", systolic_bp_mm_hg: "", diastolic_bp_mm_hg: "", heart_rate_bpm: "", respiratory_rate_min: "", temperature_celsius: "", oxygen_saturation_pct: "", weight_kg: "", height_cm: "" });
+      setForm({ patient_id: "", doctor_id: "", chief_complaint: "", diagnosis: "", treatment_plan: "", notes: "", drug: "", dosage: "", frequency: "", systolic_bp_mm_hg: "", diastolic_bp_mm_hg: "", heart_rate_bpm: "", respiratory_rate_min: "", temperature_celsius: "", oxygen_saturation_pct: "", weight_kg: "", height_cm: "" });
     },
     onError: (e: any) => setErr(e?.response?.data?.detail ?? t("common.error")),
   });
@@ -440,6 +448,16 @@ export default function MedicalRecords() {
       {/* Create record modal */}
       <Modal open={createOpen} onClose={() => setCreateOpen(false)} title={t("records.createModal.title")} size="lg">
         <div className="space-y-4">
+          {isAdmin && (
+            <div>
+              <label className="label">Médico responsable *</label>
+              <select className="select" value={form.doctor_id}
+                onChange={e => setForm({...form, doctor_id:e.target.value})}>
+                <option value="">Selecciona el médico responsable</option>
+                {(doctors.data ?? []).map(d => <option key={d.id} value={d.id}>{d.full_name}</option>)}
+              </select>
+            </div>
+          )}
           {canCreate && (
             <div>
               <label className="label">{t("consents.patient")} *</label>
@@ -502,7 +520,7 @@ export default function MedicalRecords() {
           {err && <div className="text-sm text-rose-600">{err}</div>}
           <div className="flex gap-2 justify-end pt-2">
             <button className="btn-secondary" onClick={() => setCreateOpen(false)}>{t("common.cancel")}</button>
-            <button className="btn-primary" onClick={() => save.mutate()} disabled={save.isPending || !(form.patient_id || patientId)}>
+            <button className="btn-primary" onClick={() => save.mutate()} disabled={save.isPending || !(form.patient_id || patientId) || (isAdmin && !form.doctor_id)}>
               {save.isPending ? t("records.saving") : t("records.saveConsult")}
             </button>
           </div>

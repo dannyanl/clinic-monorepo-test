@@ -40,6 +40,7 @@ export const getRecord = (id: number): Promise<MedicalRecord> =>
 
 export const createRecord = (data: {
   patient_id: number;
+  doctor_id?: number;
   appointment_id?: number;
   chief_complaint?: string;
   diagnosis?: string;
