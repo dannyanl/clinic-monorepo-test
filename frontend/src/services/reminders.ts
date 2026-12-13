@@ -3,7 +3,9 @@ import api from "./api";
 export interface ReminderPolicy {
   id: number;
   hours_before: number;
-  channel: "email" | "sms" | "whatsapp" | "push";
+  channel: "email" | "sms" | "whatsapp" | null;
+  channels: string[];
+  enabled: boolean;
   is_active: boolean;
   created_at: string;
 }

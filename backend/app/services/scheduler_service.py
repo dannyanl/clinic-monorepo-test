@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.config.settings import settings
 from app.core.logging import log
 from app.core.security import new_random_token
-from app.database.database import SessionLocal
+from app.database.database import SessionLocal, engine
 from app.models import (Appointment, AppointmentStatus, Doctor, NoShowEvent, Patient,
                         ReminderDelivery, ReminderPolicy, SurveyResponse, Tenant)
 from app.services import signed_links
@@ -44,16 +44,17 @@ def _local_time(value: datetime, timezone_name: str) -> str:
     return value.astimezone(tz).strftime("%d/%m/%Y %H:%M")
 
 
-def _acquire_reminder_lock(db: Session) -> bool:
-    if db.get_bind().dialect.name != "postgresql":
+def _acquire_reminder_lock(connection) -> bool:
+    if connection.dialect.name != "postgresql":
         return True
-    return bool(db.execute(text("SELECT pg_try_advisory_lock(:lock_id)"),
-                           {"lock_id": _REMINDER_LOCK_ID}).scalar())
+    return bool(connection.execute(text("SELECT pg_try_advisory_lock(:lock_id)"),
+                                   {"lock_id": _REMINDER_LOCK_ID}).scalar())
 
 
-def _release_reminder_lock(db: Session) -> None:
-    if db.get_bind().dialect.name == "postgresql":
-        db.execute(text("SELECT pg_advisory_unlock(:lock_id)"), {"lock_id": _REMINDER_LOCK_ID})
+def _release_reminder_lock(connection) -> None:
+    if connection.dialect.name == "postgresql":
+        connection.execute(text("SELECT pg_advisory_unlock(:lock_id)"), {"lock_id": _REMINDER_LOCK_ID})
+        connection.commit()
 
 
 def _deliver(channel: str, appointment: Appointment, when: str,
@@ -81,9 +82,10 @@ def _deliver(channel: str, appointment: Appointment, when: str,
 
 def reminders_job() -> None:
     db: Session = SessionLocal()
+    lock_connection = engine.connect()
     locked = False
     try:
-        locked = _acquire_reminder_lock(db)
+        locked = _acquire_reminder_lock(lock_connection)
         if not locked:
             log.info("reminders_skipped_lock_held")
             return
@@ -142,10 +144,11 @@ def reminders_job() -> None:
     finally:
         if locked:
             try:
-                _release_reminder_lock(db)
+                _release_reminder_lock(lock_connection)
             except Exception:
                 log.exception("reminders_lock_release_failed")
         db.close()
+        lock_connection.close()
 
 
 def no_show_job() -> None:
