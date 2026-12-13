@@ -113,7 +113,8 @@ def current_subscription(
             "current_period_start": subscription.current_period_start,
             "current_period_end": subscription.current_period_end,
             "cancel_at_period_end": subscription.cancel_at_period_end,
-            "trial_ends_at": subscription.trial_ends_at,\n            "can_cancel": bool(subscription.provider_subscription_id),
+            "trial_ends_at": subscription.trial_ends_at,
+            "can_cancel": bool(subscription.provider_subscription_id),
         } if subscription else None,
         "plan": _plan_out(plan) if plan else None,
     }
@@ -360,13 +361,13 @@ async def stripe_saas_webhook(
     stripe_signature: str | None = Header(default=None, alias="Stripe-Signature"),
     db: Session = Depends(get_db),
 ):
-    if not settings.STRIPE_WEBHOOK_SECRET or not stripe_signature:
+    if not settings.STRIPE_SAAS_WEBHOOK_SECRET or not stripe_signature:
         raise HTTPException(400, "Webhook is not configured or signature is missing")
     try:
         import stripe
         event = stripe.Webhook.construct_event(
             payload=await request.body(), sig_header=stripe_signature,
-            secret=settings.STRIPE_WEBHOOK_SECRET,
+            secret=settings.STRIPE_SAAS_WEBHOOK_SECRET,
         )
     except Exception as exc:
         raise HTTPException(400, "Invalid Stripe signature") from exc

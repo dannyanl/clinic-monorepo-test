@@ -18,7 +18,8 @@ Status: implementation prepared on the isolated audit branch; CI verification pe
 
 ## Clinic billing API
 
-- `GET /billing/plans` — public active plan catalog.\n- `GET /billing/admin/plans` — complete plan catalog for platform superadmins.
+- `GET /billing/plans` — public active plan catalog.
+- `GET /billing/admin/plans` — complete plan catalog for platform superadmins.
 - `GET /billing/subscription` — current clinic subscription and plan.
 - `GET /billing/usage` — tenant-scoped current usage and limits.
 - `GET /billing/invoices` — latest 100 invoices for the authenticated clinic.
@@ -34,7 +35,7 @@ The webhook verifies the Stripe signature before reading the event, stores an id
 
 ## Required provider setup
 
-- Configure existing `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`.
+- Configure `STRIPE_SECRET_KEY` and the dedicated `STRIPE_SAAS_WEBHOOK_SECRET` (keep `STRIPE_WEBHOOK_SECRET` for appointment-payment webhooks).
 - Register the endpoint `/api/v1/billing/webhook/stripe` in Stripe.
 - Subscribe to `checkout.session.completed`, `checkout.session.expired`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.finalized`, `invoice.paid`, `invoice.payment_failed` and `invoice.payment_action_required`.
 - Configure actual paid plan prices through the superadmin billing API before offering paid checkout.

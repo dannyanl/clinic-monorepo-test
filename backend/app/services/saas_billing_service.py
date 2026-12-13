@@ -20,7 +20,9 @@ def get_tenant_plan(db: Session, tenant: Tenant) -> SaaSPlan | None:
     )
     if subscription:
         return subscription.plan
-    return db.query(SaaSPlan).filter(SaaSPlan.code == (tenant.plan or "starter")).first()
+    legacy_code = (tenant.plan or "starter").strip().lower()
+    legacy_code = {"pro": "professional", "free": "starter", "basic": "starter"}.get(legacy_code, legacy_code)
+    return db.query(SaaSPlan).filter(SaaSPlan.code == legacy_code).first()
 
 
 def _month_bounds(now: datetime | None = None) -> tuple[datetime, datetime]:
