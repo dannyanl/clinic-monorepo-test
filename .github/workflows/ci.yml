@@ -132,14 +132,14 @@ jobs:
       - name: Build backend image
         run: docker build --tag clinix-backend:ci ./backend
       - name: Build frontend image
-        run: docker build --build-arg VITE_API_URL=/api/v1 --tag clinix-frontend:ci ./frontend
+        run: docker build --build-arg VITE_API_URL=http://localhost:8000/api/v1 --tag clinix-frontend:ci ./frontend
       - name: Smoke test the complete container stack
         run: |
           trap 'docker compose down -v' EXIT
           docker compose up --build -d
           for attempt in $(seq 1 60); do
             if curl --fail --silent http://localhost:8080/healthz >/dev/null && \
-               curl --fail --silent http://localhost:8080/health/ready >/dev/null; then
+               curl --fail --silent http://localhost:8000/health/ready >/dev/null; then
               echo "Frontend and API readiness checks passed."
               exit 0
             fi
