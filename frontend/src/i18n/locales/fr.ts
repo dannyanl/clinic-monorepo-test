@@ -418,7 +418,7 @@ export default {
   'reports.insight.high_cancellation': "La proportion d'annulations et d'absences est élevée :",
   'reports.insight.high_no_show': "Le taux d'absences nécessite une attention :",
   'reports.insight.appointment_drop': "Les rendez-vous ont diminué par rapport à la période précédente :",
-  'reports.insight.strong_completion': 'Bon taux de réalisation des rendez-vous:'
+  'reports.insight.strong_completion': 'Bon taux de réalisation des rendez-vous:', 
 
   // Super Admin
   'superadmin.title': 'Réseau de cliniques',

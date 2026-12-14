@@ -418,7 +418,7 @@ export default {
   'reports.insight.high_cancellation': 'La proporción de cancelaciones y ausencias es elevada:',
   'reports.insight.high_no_show': 'La tasa de ausencias requiere atención:',
   'reports.insight.appointment_drop': 'Los turnos disminuyeron frente al período anterior:',
-  'reports.insight.strong_completion': 'Buen nivel de finalización de turnos:'
+  'reports.insight.strong_completion': 'Buen nivel de finalización de turnos:', 
 
   // Super Admin
   'superadmin.title': 'Red de clínicas',

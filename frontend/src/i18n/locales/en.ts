@@ -418,7 +418,7 @@ export default {
   'reports.insight.high_cancellation': 'The cancellation and no-show ratio is elevated:',
   'reports.insight.high_no_show': 'The no-show rate needs attention:',
   'reports.insight.appointment_drop': 'Appointments decreased compared with the previous period:',
-  'reports.insight.strong_completion': 'A strong appointment completion rate:'
+  'reports.insight.strong_completion': 'A strong appointment completion rate:', 
 
   // Super Admin
   'superadmin.title': 'Clinic network',

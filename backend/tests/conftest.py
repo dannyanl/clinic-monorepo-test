@@ -89,3 +89,27 @@ def admin_token(client):
     )
     assert r.status_code == 200, r.text
     return r.json()["access_token"]
+
+@pytest.fixture(scope="session")
+def receptionist_token(client, admin_token):
+    """Create a least-privilege receptionist in the bootstrap clinic."""
+    from uuid import uuid4
+
+    email = f"reports-receptionist-{uuid4().hex[:10]}@clinic.app"
+    created = client.post(
+        "/api/v1/staff",
+        headers={"Authorization": f"Bearer {admin_token}"},
+        json={
+            "email": email,
+            "full_name": "Reports Receptionist",
+            "password": "Receptionist!123",
+            "role": "receptionist",
+        },
+    )
+    assert created.status_code == 201, created.text
+    login = client.post(
+        "/api/v1/auth/login",
+        json={"email": email, "password": "Receptionist!123"},
+    )
+    assert login.status_code == 200, login.text
+    return login.json()["access_token"]

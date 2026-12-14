@@ -418,7 +418,7 @@ export default {
   'reports.insight.high_cancellation': 'A proporção de cancelamentos e faltas está elevada:',
   'reports.insight.high_no_show': 'A taxa de faltas exige atenção:',
   'reports.insight.appointment_drop': 'As consultas diminuíram em relação ao período anterior:',
-  'reports.insight.strong_completion': 'Boa taxa de conclusão de consultas:'
+  'reports.insight.strong_completion': 'Boa taxa de conclusão de consultas:', 
 
   // Super Admin
   'superadmin.title': 'Rede de clínicas',
