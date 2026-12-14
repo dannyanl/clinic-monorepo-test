@@ -28,7 +28,7 @@ Docker Engine and the Docker Compose v2 plugin are required.
    docker compose logs -f migrate backend frontend
    ```
 
-5. Open `http://localhost:8080`. The frontend proxies `/api/*` and health requests to the API. The initial superadmin and clinic administrator are bootstrapped from `SUPERADMIN_PASSWORD`, `FIRST_ADMIN_EMAIL` and `FIRST_ADMIN_PASSWORD`; change these credentials after first access.
+5. Open `http://localhost:8080`. The frontend calls the API directly using the `VITE_API_URL` build argument (Compose sets it to `http://localhost:8000/api/v1`). The frontend container serves only the static SPA; it does not depend on Docker service DNS. The initial superadmin and clinic administrator are bootstrapped from `SUPERADMIN_PASSWORD`, `FIRST_ADMIN_EMAIL` and `FIRST_ADMIN_PASSWORD`; change these credentials after first access.
 
 Useful commands:
 
@@ -41,7 +41,7 @@ docker compose down
 
 To stop the stack without deleting persistent data, use `docker compose down`. **Do not use `docker compose down -v` unless you intentionally want to delete the PostgreSQL, Redis and uploaded-file volumes.**
 
-PostgreSQL and Redis are internal-only services and are not published to the host. Database data and uploaded files use named volumes. The frontend is exposed on port `CLINIX_HTTP_PORT` (default `8080`). For internet-facing staging/production, terminate TLS at a trusted reverse proxy/load balancer, set `ENVIRONMENT=staging` or `production`, and supply required HTTPS origins and unique secrets. Do not expose this development configuration directly to the public internet.
+PostgreSQL and Redis are internal-only services and are not published to the host. The backend API is published on port `8000` for local browser access; restrict or remove that host mapping when adapting Compose for a remote environment. Database data and uploaded files use named volumes. The frontend is exposed on port `CLINIX_HTTP_PORT` (default `8080`). For internet-facing staging/production, terminate TLS at a trusted reverse proxy/load balancer, set `ENVIRONMENT=staging` or `production`, and supply required HTTPS origins and unique secrets. Do not expose this development configuration directly to the public internet.
 
 The API runs Alembic migrations as a one-shot dependency before startup. Runtime table auto-creation is restricted to development/test; Alembic is authoritative for deployed schemas.
 
