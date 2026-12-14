@@ -1,6 +1,6 @@
 # Phase 12 — Product commercialization and global launch readiness
 
-Status: implementation in progress on the isolated audit branch. This document is an operational product specification, not evidence of a public launch.
+Status: implementation completed on the isolated audit branch; public commercial launch remains gated on owner decisions and legal/provider readiness. This document is an operational product specification, not evidence of a public launch.
 
 ## 1. Product positioning
 
@@ -58,7 +58,7 @@ The website must not display fabricated clinic counts, appointment volumes, upti
 
 Lead flow:
 1. Visitor reviews product and plan information.
-2. Visitor creates a Starter account or requests a demonstration through the published sales channel.
+2. Visitor can create a Starter account. Paid-plan sales inquiries and product demonstrations remain disabled until an official sales contact is confirmed and published.
 3. Sales qualifies organization size, locations, workflows, migration needs, target country, language, hosting/data-residency requirements and integrations.
 4. A product walkthrough uses synthetic demo data only.
 5. Commercial proposal identifies plan, capacity, currency, billing interval, onboarding scope, support terms, taxes and data-processing responsibilities.
@@ -78,7 +78,7 @@ Before issuing a proposal, record:
 - Billing currency, monthly/annual preference and authorized billing contact.
 - Training, onboarding and support expectations.
 
-Do not collect patient data or protected health information in sales forms, email inquiries, demo environments or qualification notes.
+Do not collect patient data or protected health information in sales forms, email inquiries, demo environments or qualification notes. No sales email address or demo-request channel is currently published; do not use placeholder domains or unverified inboxes.
 
 ## 5. Demonstration and onboarding standard
 
@@ -152,7 +152,7 @@ Do not expose patient-level or identifiable clinical information in marketing an
 - Public landing page accurately describes implemented capabilities.
 - No fabricated metrics, testimonials, customer references or unsupported compliance claims.
 - Paid plan prices are not invented or hardcoded; checkout remains disabled until prices are configured.
-- Sales and demo flow uses a contact channel and synthetic data.
+- Starter registration is available. Paid-plan sales and demo requests remain visibly gated until the owner confirms an official contact channel; demo environments must use synthetic data.
 - Product, pricing, sales qualification and onboarding documentation are present.
 - Global launch gates and claims policy are documented.
 - Frontend typecheck, tests and production build pass in CI.
@@ -161,9 +161,19 @@ Do not expose patient-level or identifiable clinical information in marketing an
 ## 10. Remaining owner decisions before public launch
 
 - Approve final monthly and annual price points and currencies by market.
-- Confirm the legal contracting entity and official sales/support contacts.
+- Confirm the legal contracting entity and official sales/support contacts before enabling inquiries.
 - Approve target launch countries and data-hosting regions.
 - Complete legal review of customer terms, privacy and data-processing agreements.
 - Approve support hours, service commitments and any SLA.
 - Provide authorized customer references or case studies if available.
 - Confirm actual Stripe live-mode configuration and execute end-to-end billing acceptance.
+
+
+## 11. Public marketing safeguards applied during final review
+
+- Removed the unverified `hello@clinix.app` mailto destination from every marketing CTA.
+- Removed testimonial and compliance navigation anchors that did not map to real landing-page sections.
+- Footer now points to the actual security section and does not advertise unapproved static legal pages as final customer terms.
+- Removed custom domains and priority support from the Enterprise feature list because availability and delivery commitments were not evidenced.
+- Paid plan cards clearly state that sales contact is not yet published; only Starter self-registration is actionable.
+- The public site remains informational and is not represented as a global launch. Legal terms, privacy notices, sales identity, pricing, payment provider live mode, support and jurisdiction decisions remain explicit launch gates.

@@ -20,8 +20,7 @@ export default function MarketingNav() {
         <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-ink-600">
           <a href="#features" className="hover:text-ink-900">{t("landing.features.title")}</a>
           <a href="#pricing" className="hover:text-ink-900">{t("landing.pricing.title")}</a>
-          <a href="#testimonials" className="hover:text-ink-900">Testimonials</a>
-          <a href="#compliance" className="hover:text-ink-900">Compliance</a>
+          <a href="#security" className="hover:text-ink-900">Security</a>
         </nav>
         <div className="flex items-center gap-2">
           {user ? (

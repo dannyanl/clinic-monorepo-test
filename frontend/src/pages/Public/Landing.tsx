@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import {
   ArrowRight, BarChart3, Building2, CalendarDays, Check, ClipboardList,
-  FileText, Lock, Mail, Package, ShieldCheck, Stethoscope, Users, Video,
+  FileText, Lock, Package, ShieldCheck, Stethoscope, Users, Video,
 } from "lucide-react";
 
 import MarketingNav from "../../components/marketing/MarketingNav";
@@ -60,8 +60,7 @@ const PLANS = [
     interval: "Monthly and annual billing",
     limits: ["20 team members", "10 doctors", "2,500 patients", "5,000 appointments per month"],
     features: ["Everything in Starter", "Operational reports", "Telemedicine"],
-    action: "Ask about Professional",
-    href: "mailto:hello@clinix.app?subject=Clinix%20Professional%20plan",
+    action: "Sales contact not published",
   },
   {
     name: "Business",
@@ -70,8 +69,7 @@ const PLANS = [
     interval: "Monthly and annual billing",
     limits: ["100 team members", "50 doctors", "25,000 patients", "50,000 appointments per month"],
     features: ["Everything in Professional", "Inventory workflows", "Insurance claims workflows"],
-    action: "Ask about Business",
-    href: "mailto:hello@clinix.app?subject=Clinix%20Business%20plan",
+    action: "Sales contact not published",
   },
   {
     name: "Enterprise",
@@ -79,9 +77,8 @@ const PLANS = [
     price: "Custom",
     interval: "Commercial agreement",
     limits: ["Negotiated capacity", "Multi-organization workflows", "Dedicated onboarding discussion"],
-    features: ["Everything in Business", "Custom domains", "Priority support options"],
-    action: "Contact enterprise sales",
-    href: "mailto:hello@clinix.app?subject=Clinix%20Enterprise%20inquiry",
+    features: ["Everything in Business", "Capacity and scope agreed by proposal"],
+    action: "Sales contact not published",
   },
 ];
 
@@ -120,9 +117,6 @@ export default function Landing() {
                 <Link to="/register" className="btn-gradient btn-lg">
                   Create a Starter account <ArrowRight className="w-4 h-4" />
                 </Link>
-                <a href="mailto:hello@clinix.app?subject=Clinix%20product%20demo" className="btn-secondary btn-lg">
-                  <Mail className="w-4 h-4" /> Request a demo
-                </a>
               </div>
               <p className="mt-5 text-sm text-ink-500">
                 Start with the free Starter plan. Paid plans are quoted until their prices are configured for online checkout.
@@ -243,10 +237,10 @@ export default function Landing() {
                       ))}
                     </ul>
                   </div>
-                  {plan.href.startsWith("mailto:") ? (
-                    <a href={plan.href} className="mt-6 btn-secondary w-full justify-center">{plan.action}</a>
+                  {plan.primary ? (
+                    <Link to="/register" className="mt-6 btn-gradient w-full justify-center">{plan.action}</Link>
                   ) : (
-                    <Link to={plan.href} className="mt-6 btn-gradient w-full justify-center">{plan.action}</Link>
+                    <p className="mt-6 text-xs text-ink-500 text-center">{plan.action}. Paid-plan sales inquiries are not yet enabled.</p>
                   )}
                 </article>
               ))}
@@ -282,9 +276,8 @@ export default function Landing() {
                 <p className="mt-4 text-white/85 max-w-2xl mx-auto">
                   Create a Starter account or arrange a product walkthrough to discuss your clinic's workflows, requirements and onboarding.
                 </p>
-                <div className="mt-8 flex flex-wrap gap-3 justify-center">
+                <div className="mt-8 flex justify-center">
                   <Link to="/register" className="btn-lg bg-white text-brand-700 hover:bg-ink-50">Create a Starter account <ArrowRight className="w-4 h-4" /></Link>
-                  <a href="mailto:hello@clinix.app?subject=Clinix%20product%20demo" className="btn-lg bg-white/10 text-white hover:bg-white/20 border border-white/30">Request a demo</a>
                 </div>
               </div>
             </div>
