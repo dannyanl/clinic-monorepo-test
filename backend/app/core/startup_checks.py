@@ -33,65 +33,62 @@ def _is_weak_secret(value: str) -> bool:
 def _is_https_origin(value: str) -> bool:
     try:
         parsed = urlsplit(value)
-        return parsed.scheme == "https" and bool(parsed.netloc) and not parsed.username and not parsed.password and parsed.path in ("", "/") and not parsed.query and not parsed.fragment
+        return (
+            parsed.scheme == "https" and bool(parsed.netloc)
+            and not parsed.username and not parsed.password
+            and parsed.path in ("", "/") and not parsed.query and not parsed.fragment
+        )
     except ValueError:
         return False
 
 
 def run_startup_checks() -> None:
     env = (settings.ENVIRONMENT or "").strip().lower()
-
     if env not in _VALID_ENVIRONMENTS:
-        log.warning(
-            "startup_check_warn",
-            msg=f"Unknown ENVIRONMENT '{env}'. Expected one of: {', '.join(sorted(_VALID_ENVIRONMENTS))}",
-        )
+        log.warning("startup_check_warn", msg=f"Unknown ENVIRONMENT '{env}'.")
 
     if env in ("production", "staging", "prod"):
         errors: list[str] = []
-
         if settings.SECRET_KEY in _INSECURE_SECRETS or _is_weak_secret(settings.SECRET_KEY):
-            errors.append("SECRET_KEY is set to an insecure default. Set a strong random value (>=32 chars).")
-
+            errors.append("SECRET_KEY must be a strong random value (>=32 chars).")
         if settings.SIGNED_LINK_SECRET in _INSECURE_SECRETS or _is_weak_secret(settings.SIGNED_LINK_SECRET):
-            errors.append("SIGNED_LINK_SECRET is set to an insecure default. Set a strong random value (>=32 chars).")
+            errors.append("SIGNED_LINK_SECRET must be a strong random value (>=32 chars).")
         elif settings.SIGNED_LINK_SECRET == settings.SECRET_KEY:
             errors.append("SIGNED_LINK_SECRET must be different from SECRET_KEY.")
-
         if settings.FIRST_ADMIN_PASSWORD in _INSECURE_PASSWORDS or len(settings.FIRST_ADMIN_PASSWORD) < 12:
-            errors.append("FIRST_ADMIN_PASSWORD is set to a weak/default value. Use a unique password with at least 12 characters.")
-
+            errors.append("FIRST_ADMIN_PASSWORD must be unique and at least 12 characters.")
         if settings.SUPERADMIN_PASSWORD in _INSECURE_PASSWORDS or len(settings.SUPERADMIN_PASSWORD) < 12:
-            errors.append("SUPERADMIN_PASSWORD is set to a weak/default value. Use a unique password with at least 12 characters.")
-
+            errors.append("SUPERADMIN_PASSWORD must be unique and at least 12 characters.")
         if settings.ALGORITHM != "HS256":
             errors.append("ALGORITHM must be HS256; asymmetric algorithms are not configured.")
-
         if not settings.TOTP_ENCRYPTION_KEY:
-            errors.append("TOTP_ENCRYPTION_KEY is required in production to protect authenticator secrets.")
+            errors.append("TOTP_ENCRYPTION_KEY is required in production.")
         else:
             try:
                 Fernet(settings.TOTP_ENCRYPTION_KEY.encode("ascii"))
             except (ValueError, UnicodeEncodeError):
                 errors.append("TOTP_ENCRYPTION_KEY is invalid; provide a valid Fernet key.")
-
         if not settings.REDIS_URL or not settings.REDIS_URL.startswith(("redis://", "rediss://")):
-            errors.append("REDIS_URL must point to a shared Redis service in production; in-memory rate limits are not safe across workers.")
-
+            errors.append("REDIS_URL must point to shared Redis; in-memory rate limits are unsafe across workers.")
         origins = settings.BACKEND_CORS_ORIGINS or []
         if not origins or "*" in origins:
-            errors.append("BACKEND_CORS_ORIGINS must contain explicit trusted origins; wildcard CORS is forbidden.")
+            errors.append("BACKEND_CORS_ORIGINS must contain explicit origins; wildcard CORS is forbidden.")
         elif any(not _is_https_origin(origin) for origin in origins):
-            errors.append("Every BACKEND_CORS_ORIGINS entry must be an HTTPS origin without paths, credentials, query, or fragment.")
-
+            errors.append("Every BACKEND_CORS_ORIGINS entry must be an HTTPS origin.")
         if not _is_https_origin(settings.PUBLIC_FRONTEND_URL):
             errors.append("PUBLIC_FRONTEND_URL must be an HTTPS origin in production.")
-
+        if settings.DB_POOL_SIZE < 1 or settings.DB_MAX_OVERFLOW < 0:
+            errors.append("DB_POOL_SIZE must be >=1 and DB_MAX_OVERFLOW must be >=0.")
+        if settings.DB_POOL_TIMEOUT_SECONDS < 1 or settings.DB_POOL_RECYCLE_SECONDS < 1:
+            errors.append("Database pool timeout and recycle values must be positive.")
+        if settings.HEALTHCHECK_REDIS_TIMEOUT_SECONDS <= 0:
+            errors.append("HEALTHCHECK_REDIS_TIMEOUT_SECONDS must be positive.")
+        if not 0 <= settings.SENTRY_TRACES_SAMPLE_RATE <= 1:
+            errors.append("SENTRY_TRACES_SAMPLE_RATE must be between 0 and 1.")
         if not settings.SMTP_HOST:
             log.warning("startup_check_warn", msg="SMTP_HOST not configured — email notifications disabled.")
         if not settings.SENTRY_DSN:
             log.warning("startup_check_warn", msg="SENTRY_DSN not configured — error tracking disabled.")
-
         if errors:
             for error in errors:
                 log.error("startup_check_failed", error=error)
@@ -99,5 +96,4 @@ def run_startup_checks() -> None:
                 f"STARTUP ABORTED — {len(errors)} security check(s) failed. "
                 "Fix the issues above before running in production."
             )
-
     log.info("startup_checks_passed", env=env)
