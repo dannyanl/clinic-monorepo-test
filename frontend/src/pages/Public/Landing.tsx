@@ -274,7 +274,7 @@ export default function Landing() {
               <div className="relative">
                 <h2 className="text-3xl md:text-5xl font-extrabold">See how Clinix can support your clinic.</h2>
                 <p className="mt-4 text-white/85 max-w-2xl mx-auto">
-                  Create a Starter account or arrange a product walkthrough to discuss your clinic's workflows, requirements and onboarding.
+                  Review the platform capabilities and create a Starter account. Paid-plan sales and product demonstrations will be enabled after official contact details are confirmed.
                 </p>
                 <div className="mt-8 flex justify-center">
                   <Link to="/register" className="btn-lg bg-white text-brand-700 hover:bg-ink-50">Create a Starter account <ArrowRight className="w-4 h-4" /></Link>
