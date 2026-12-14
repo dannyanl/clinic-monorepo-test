@@ -47,3 +47,13 @@ def test_startup_rejects_invalid_database_pool_configuration(monkeypatch):
         monkeypatch.setattr(settings, key, value)
     with pytest.raises(SystemExit, match="STARTUP ABORTED"):
         run_startup_checks()
+
+def test_readiness_probe_fails_when_database_is_unavailable(client, monkeypatch):
+    import app.main as main
+    monkeypatch.setattr(main, "_check_database", lambda: False)
+    monkeypatch.setattr(main, "_check_redis", lambda: True)
+    monkeypatch.setattr(main, "_is_prod", False)
+    response = client.get("/health/ready")
+    assert response.status_code == 503
+    assert response.json()["status"] == "not_ready"
+    assert response.json()["database"] is False

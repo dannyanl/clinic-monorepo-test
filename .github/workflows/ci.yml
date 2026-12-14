@@ -41,6 +41,9 @@ jobs:
       - name: Install dependencies
         run: python -m pip install -r requirements-dev.txt
 
+      - name: Validate operational shell scripts
+        run: bash -n ../ops/backup_postgres.sh ../ops/restore_postgres.sh
+
       - name: Run backend tests
         env:
           ENVIRONMENT: test
