@@ -9,7 +9,43 @@ Clinix is a multi-tenant clinic management platform for clinical teams, patients
 - `docs/`: architecture, security, operations and product documentation.
 - `ops/`: PostgreSQL backup and restore utilities.
 
-## Local development
+## Run with Docker Compose
+
+Docker Engine and the Docker Compose v2 plugin are required.
+
+1. Copy `.env.example` to `.env`.
+2. Replace the database, Redis, application signing and bootstrap administrator secrets with unique values. Keep `.env` out of version control.
+3. Build and start the complete stack:
+
+   ```bash
+   docker compose up --build -d
+   ```
+
+4. Follow initialization:
+
+   ```bash
+   docker compose ps
+   docker compose logs -f migrate backend frontend
+   ```
+
+5. Open `http://localhost:8080`. The frontend proxies `/api/*` and health requests to the API. The initial superadmin and clinic administrator are bootstrapped from `SUPERADMIN_PASSWORD`, `FIRST_ADMIN_EMAIL` and `FIRST_ADMIN_PASSWORD`; change these credentials after first access.
+
+Useful commands:
+
+```bash
+docker compose logs -f
+docker compose exec backend alembic current
+docker compose exec backend alembic upgrade head
+docker compose down
+```
+
+To stop the stack without deleting persistent data, use `docker compose down`. **Do not use `docker compose down -v` unless you intentionally want to delete the PostgreSQL, Redis and uploaded-file volumes.**
+
+PostgreSQL and Redis are internal-only services and are not published to the host. Database data and uploaded files use named volumes. The frontend is exposed on port `CLINIX_HTTP_PORT` (default `8080`). For internet-facing staging/production, terminate TLS at a trusted reverse proxy/load balancer, set `ENVIRONMENT=staging` or `production`, and supply required HTTPS origins and unique secrets. Do not expose this development configuration directly to the public internet.
+
+The API runs Alembic migrations as a one-shot dependency before startup. Runtime table auto-creation is restricted to development/test; Alembic is authoritative for deployed schemas.
+
+## Local development without Docker
 
 1. Configure backend environment variables from `backend/.env.example`.
 2. Configure frontend environment variables from `frontend/.env.example`.

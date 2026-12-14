@@ -1,5 +1,6 @@
 from sqlalchemy import create_engine
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
+
 from app.config.settings import settings
 
 _engine_options = {"pool_pre_ping": True, "future": True}
@@ -13,12 +14,19 @@ if settings.DATABASE_URL.startswith(("postgresql://", "postgresql+")):
 engine = create_engine(settings.DATABASE_URL, **_engine_options)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine, future=True)
 
+
 class Base(DeclarativeBase):
     pass
 
+
 def init_db() -> None:
+    """Create tables only in development/test; deployed schemas are managed by Alembic."""
+    if (settings.ENVIRONMENT or "").strip().lower() not in {"development", "test"}:
+        return
     from app import models  # noqa: F401
+
     Base.metadata.create_all(bind=engine)
+
 
 def get_db():
     db = SessionLocal()
