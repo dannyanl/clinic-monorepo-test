@@ -25,7 +25,7 @@ def _is_weak_secret(value: str) -> bool:
         return True
     if re.match(r"^[a-z\\-]+$", value):
         return True
-    if re.match(r"^(.)\\1+$", value):
+    if re.match(r"^(.)\1+$", value):
         return True
     return False
 
