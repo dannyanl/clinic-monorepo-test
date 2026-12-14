@@ -23,7 +23,8 @@ _VALID_ENVIRONMENTS = {"development", "staging", "production", "prod", "test"}
 def _is_weak_secret(value: str) -> bool:
     if len(value) < 32:
         return True
-    if re.match(r"^[a-z\\-]+$", value):
+    normalized = value.replace("-", "")
+    if normalized.isalpha() and normalized.islower():
         return True
     if re.match(r"^(.)\1+$", value):
         return True
