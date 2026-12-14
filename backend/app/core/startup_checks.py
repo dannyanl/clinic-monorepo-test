@@ -60,6 +60,8 @@ def run_startup_checks() -> None:
             errors.append("FIRST_ADMIN_PASSWORD must be unique and at least 12 characters.")
         if settings.SUPERADMIN_PASSWORD in _INSECURE_PASSWORDS or len(settings.SUPERADMIN_PASSWORD) < 12:
             errors.append("SUPERADMIN_PASSWORD must be unique and at least 12 characters.")
+        if settings.FIRST_ADMIN_PASSWORD == settings.SUPERADMIN_PASSWORD:
+            errors.append("FIRST_ADMIN_PASSWORD and SUPERADMIN_PASSWORD must be different.")
         if settings.ALGORITHM != "HS256":
             errors.append("ALGORITHM must be HS256; asymmetric algorithms are not configured.")
         if not settings.TOTP_ENCRYPTION_KEY:
