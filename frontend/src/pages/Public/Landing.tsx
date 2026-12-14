@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import {
   ArrowRight, BarChart3, Building2, CalendarDays, Check, ClipboardList,
-  FileText, LockKeyhole, Mail, Package, ShieldCheck, Stethoscope, Users, Video,
+  FileText, Lock, Mail, Package, ShieldCheck, Stethoscope, Users, Video,
 } from "lucide-react";
 
 import MarketingNav from "../../components/marketing/MarketingNav";
@@ -196,7 +196,7 @@ export default function Landing() {
             <div className="grid sm:grid-cols-2 gap-3">
               {SECURITY_CONTROLS.map((item) => (
                 <div key={item} className="flex items-start gap-3 rounded-xl border border-white/10 bg-white/5 p-4">
-                  <LockKeyhole className="w-5 h-5 text-brand-300 flex-shrink-0 mt-0.5" />
+                  <Lock className="w-5 h-5 text-brand-300 flex-shrink-0 mt-0.5" />
                   <span className="text-sm text-ink-100">{item}</span>
                 </div>
               ))}
