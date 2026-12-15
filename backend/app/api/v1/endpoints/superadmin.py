@@ -495,12 +495,6 @@ def operations_overview(db: Session = Depends(get_db)):
     }
 
 
-class SupportTicketCreate(BaseModel):
-    subject: str = Field(min_length=5, max_length=180)
-    description: str = Field(min_length=10, max_length=5000)
-    category: str = Field(default="general", pattern="^(general|billing|technical|security|account)$")
-
-
 class SupportTicketUpdate(BaseModel):
     status: str | None = Field(default=None, pattern="^(open|in_progress|waiting_user|resolved|closed)$")
     priority: str | None = Field(default=None, pattern="^(low|normal|high|urgent)$")
@@ -527,28 +521,6 @@ def _platform_settings(db: Session) -> dict:
     rows = db.query(PlatformSetting).all()
     values = {row.key: row.value for row in rows}
     return {**defaults, **values}
-
-
-@router.post("/support/tickets", status_code=201)
-def create_support_ticket(
-    payload: SupportTicketCreate, request: Request,
-    db: Session = Depends(get_db), actor: User = Depends(get_current_active_user),
-):
-    ticket = SupportTicket(
-        tenant_id=actor.tenant_id, created_by_id=actor.id,
-        subject=payload.subject.strip(), description=payload.description.strip(),
-        category=payload.category, priority="normal", status="open", messages=[],
-    )
-    db.add(ticket)
-    db.flush()
-    _audit_event(db, actor.id, "support_ticket.created", "support_ticket", ticket.id, request)
-    db.commit()
-    db.refresh(ticket)
-    return {
-        "id": ticket.id, "subject": ticket.subject, "category": ticket.category,
-        "priority": ticket.priority, "status": ticket.status,
-        "created_at": ticket.created_at.isoformat() if ticket.created_at else None,
-    }
 
 
 @router.get("/support/tickets", dependencies=[Depends(require_superadmin)])
