@@ -3,7 +3,7 @@ import json
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.api.v1.dependencies.auth import get_current_active_user, require_superadmin
@@ -18,6 +18,8 @@ from app.models import (
     Payment,
     PaymentStatus,
     RefreshToken,
+    SaaSPlan,
+    SaaSSubscription,
     Tenant,
     User,
 )
@@ -62,6 +64,9 @@ class SuperAdminStats(BaseModel):
     total_users: int
     total_appointments_today: int
     total_revenue_month: float
+    total_patients: int = 0
+    total_doctors: int = 0
+    total_appointments_month: int = 0
 
 
 class TenantCreateSA(BaseModel):
@@ -115,15 +120,20 @@ def get_stats(db: Session = Depends(get_db)):
     active_tenants = (
         db.query(func.count(Tenant.id)).filter(Tenant.status == "active").scalar() or 0
     )
-    total_users = (
-        db.query(func.count(User.id)).filter(User.deleted_at.is_(None)).scalar() or 0
-    )
+    total_users = db.query(func.count(User.id)).filter(User.deleted_at.is_(None)).scalar() or 0
+    total_patients = db.query(func.count(Patient.id)).scalar() or 0
+    total_doctors = db.query(func.count(Doctor.id)).scalar() or 0
     appts_today = (
         db.query(func.count(Appointment.id))
         .filter(Appointment.starts_at >= start_today, Appointment.starts_at < end_today)
         .scalar()
         or 0
     )
+    next_month = (month_start.replace(day=28) + timedelta(days=4)).replace(day=1)
+    next_month_dt = datetime.combine(next_month, datetime.min.time()).replace(tzinfo=timezone.utc)
+    appointments_month = db.query(func.count(Appointment.id)).filter(
+        Appointment.starts_at >= month_start_dt, Appointment.starts_at < next_month_dt
+    ).scalar() or 0
     revenue_month = (
         db.query(func.coalesce(func.sum(Payment.amount), 0))
         .filter(
@@ -140,38 +150,32 @@ def get_stats(db: Session = Depends(get_db)):
         total_users=total_users,
         total_appointments_today=int(appts_today),
         total_revenue_month=float(revenue_month),
+        total_patients=int(total_patients),
+        total_doctors=int(total_doctors),
+        total_appointments_month=int(appointments_month),
     )
 
 
 @router.get("/tenants", response_model=list[SuperAdminTenantOut],
             dependencies=[Depends(require_superadmin)])
 def list_tenants(db: Session = Depends(get_db)):
-    tenants = db.query(Tenant).order_by(Tenant.created_at.desc()).all()
-    result = []
-    for t in tenants:
-        doc_count = (
-            db.query(func.count(Doctor.id))
-            .filter(Doctor.tenant_id == t.id)
-            .scalar()
-            or 0
-        )
-        pat_count = (
-            db.query(func.count(Patient.id))
-            .filter(Patient.tenant_id == t.id)
-            .scalar()
-            or 0
-        )
-        result.append(
-            _to_out(
-                t,
-                stats={
-                    "total_doctors": doc_count,
-                    "total_patients": pat_count,
-                    "appointments_this_month": 0,
-                },
-            )
-        )
-    return result
+    tenants = db.query(Tenant).order_by(Tenant.created_at.desc()).limit(500).all()
+    ids = [tenant.id for tenant in tenants]
+    if not ids:
+        return []
+    month_start = datetime.now(timezone.utc).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    doctor_counts = dict(db.query(Doctor.tenant_id, func.count(Doctor.id))
+        .filter(Doctor.tenant_id.in_(ids)).group_by(Doctor.tenant_id).all())
+    patient_counts = dict(db.query(Patient.tenant_id, func.count(Patient.id))
+        .filter(Patient.tenant_id.in_(ids)).group_by(Patient.tenant_id).all())
+    appointment_counts = dict(db.query(Appointment.tenant_id, func.count(Appointment.id))
+        .filter(Appointment.tenant_id.in_(ids), Appointment.starts_at >= month_start)
+        .group_by(Appointment.tenant_id).all())
+    return [_to_out(tenant, stats={
+        "total_doctors": int(doctor_counts.get(tenant.id, 0)),
+        "total_patients": int(patient_counts.get(tenant.id, 0)),
+        "appointments_this_month": int(appointment_counts.get(tenant.id, 0)),
+    }) for tenant in tenants]
 
 
 @router.post("/tenants", response_model=SuperAdminTenantOut, status_code=201,
@@ -325,3 +329,122 @@ def restore_tenant(
     db.commit()
     db.refresh(t)
     return _to_out(t)
+
+
+class GlobalUserStatusUpdate(BaseModel):
+    is_active: bool
+    is_blocked: bool
+
+
+def _audit_event(db: Session, actor_id: int, action: str, entity: str, entity_id: int,
+                 request: Request, metadata: dict | None = None) -> None:
+    db.add(ActivityLog(
+        user_id=actor_id, action=action, entity=entity, entity_id=entity_id,
+        metadata_json=json.dumps(metadata or {}),
+        ip=request.client.host if request and request.client else None,
+        user_agent=request.headers.get("user-agent") if request else None,
+    ))
+
+
+@router.get("/users", dependencies=[Depends(require_superadmin)])
+def list_global_users(
+    q: str | None = Query(default=None, max_length=160),
+    role: str | None = Query(default=None, max_length=32),
+    tenant_id: int | None = Query(default=None, ge=1),
+    status: str | None = Query(default=None, pattern="^(active|blocked|inactive|deleted)$"),
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+):
+    query = db.query(User, Tenant.name).outerjoin(Tenant, Tenant.id == User.tenant_id)
+    query = query.filter(User.role != "superadmin")
+    if q:
+        term = f"%{q.strip()}%"
+        query = query.filter(or_(User.email.ilike(term), User.full_name.ilike(term)))
+    if role:
+        query = query.filter(User.role == role)
+    if tenant_id:
+        query = query.filter(User.tenant_id == tenant_id)
+    if status == "active":
+        query = query.filter(User.is_active.is_(True), User.is_blocked.is_(False), User.deleted_at.is_(None))
+    elif status == "blocked":
+        query = query.filter(User.is_blocked.is_(True))
+    elif status == "inactive":
+        query = query.filter(User.is_active.is_(False), User.is_blocked.is_(False), User.deleted_at.is_(None))
+    elif status == "deleted":
+        query = query.filter(User.deleted_at.is_not(None))
+    total = query.count()
+    rows = query.order_by(User.created_at.desc()).offset(offset).limit(limit).all()
+    return {"total": total, "items": [{
+        "id": user.id, "email": user.email, "full_name": user.full_name,
+        "role": user.role, "tenant_id": user.tenant_id, "tenant_name": tenant_name,
+        "is_active": user.is_active, "is_blocked": user.is_blocked,
+        "email_verified": user.email_verified, "two_factor_enabled": user.two_factor_enabled,
+        "deleted_at": user.deleted_at.isoformat() if user.deleted_at else None,
+        "created_at": user.created_at.isoformat() if user.created_at else None,
+    } for user, tenant_name in rows]}
+
+
+@router.patch("/users/{user_id}/status", dependencies=[Depends(require_superadmin)])
+def update_global_user_status(
+    user_id: int, payload: GlobalUserStatusUpdate, request: Request,
+    db: Session = Depends(get_db), actor: User = Depends(get_current_active_user),
+):
+    user = db.query(User).filter(User.id == user_id).with_for_update().first()
+    if not user:
+        raise HTTPException(404, "User not found")
+    if user.role == "superadmin":
+        raise HTTPException(409, "Global administrator accounts cannot be changed here")
+    if user.deleted_at:
+        raise HTTPException(409, "Deleted users cannot be reactivated from this screen")
+    if user.id == actor.id:
+        raise HTTPException(409, "You cannot change your own account status")
+    user.is_active = payload.is_active
+    user.is_blocked = payload.is_blocked
+    if payload.is_blocked or not payload.is_active:
+        user.token_version += 1
+        db.query(RefreshToken).filter(
+            RefreshToken.user_id == user.id, RefreshToken.revoked.is_(False)
+        ).update({"revoked": True}, synchronize_session=False)
+    _audit_event(db, actor.id, "user.global_status_updated", "user", user.id, request, {
+        "is_active": user.is_active, "is_blocked": user.is_blocked,
+    })
+    db.commit()
+    return {"id": user.id, "is_active": user.is_active, "is_blocked": user.is_blocked}
+
+
+@router.get("/audit", dependencies=[Depends(require_superadmin)])
+def list_global_audit(
+    action: str | None = Query(default=None, max_length=120),
+    entity: str | None = Query(default=None, max_length=80),
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+):
+    query = db.query(ActivityLog)
+    if action:
+        query = query.filter(ActivityLog.action.ilike(f"%{action.strip()}%"))
+    if entity:
+        query = query.filter(ActivityLog.entity == entity)
+    total = query.count()
+    rows = query.order_by(ActivityLog.created_at.desc(), ActivityLog.id.desc()).offset(offset).limit(limit).all()
+    return {"total": total, "items": [{
+        "id": row.id, "actor_id": row.user_id, "action": row.action,
+        "entity": row.entity, "entity_id": row.entity_id, "ip": row.ip,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+    } for row in rows]}
+
+
+@router.get("/operations/overview", dependencies=[Depends(require_superadmin)])
+def operations_overview(db: Session = Depends(get_db)):
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    since = now - timedelta(hours=24)
+    return {
+        "clinics_total": int(db.query(func.count(Tenant.id)).scalar() or 0),
+        "clinics_active": int(db.query(func.count(Tenant.id)).filter(Tenant.status == "active").scalar() or 0),
+        "clinics_suspended": int(db.query(func.count(Tenant.id)).filter(Tenant.status == "suspended").scalar() or 0),
+        "clinics_pending_deletion": int(db.query(func.count(Tenant.id)).filter(Tenant.status == "deletion_pending").scalar() or 0),
+        "users_locked": int(db.query(func.count(User.id)).filter(User.locked_until.is_not(None), User.locked_until > now).scalar() or 0),
+        "audit_events_24h": int(db.query(func.count(ActivityLog.id)).filter(ActivityLog.created_at >= since).scalar() or 0),
+        "subscriptions_past_due": int(db.query(func.count(SaaSSubscription.id)).filter(SaaSSubscription.status == "past_due").scalar() or 0),
+    }
