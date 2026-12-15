@@ -568,11 +568,6 @@ def test_appointment_confirmation_notification_is_sent_after_confirmation_not_bo
     from app.models import NotificationLog
 
     doctor_id, patient_id = _seed(client, admin_token)
-    patient_email = client.get(
-        f"/api/v1/patients/{patient_id}", headers=_auth_header(admin_token),
-    )
-    # Patient list/detail response contracts differ across versions; retrieve the
-    # email from the seeded account using the unique patient id in the database.
     from app.models import Patient
     db = SessionLocal()
     try:
@@ -599,7 +594,7 @@ def test_appointment_confirmation_notification_is_sent_after_confirmation_not_bo
     try:
         assert db.query(NotificationLog).filter(
             NotificationLog.recipient == recipient,
-            NotificationLog.subject == "Confirmación de turno",
+            NotificationLog.subject == "Appointment Confirmation",
         ).count() == 0
     finally:
         db.close()
