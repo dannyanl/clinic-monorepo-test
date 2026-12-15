@@ -10,7 +10,7 @@ from app.api.v1.dependencies.auth import get_current_active_user, require_permis
 from app.core.permissions import Role
 from app.core.tenant_guard import block_superadmin_phi, tenant_scope_ids
 from app.database.database import get_db
-from app.models import Appointment, AppointmentStatus, Doctor, Patient, User, ClinicInvoice, ClinicInvoicePayment
+from app.models import Appointment, AppointmentStatus, Doctor, Patient, User, ClinicInvoice, ClinicInvoicePayment, Location
 from app.schemas import (
     CancellationReport,
     DashboardMetrics,
@@ -20,6 +20,101 @@ from app.schemas import (
 )
 
 router = APIRouter()
+
+@router.get("/clinic-operations",
+            dependencies=[Depends(require_permission("reports", "read", Role.ADMIN))])
+def clinic_operations(
+    from_date: date = Query(default_factory=lambda: date.today().replace(day=1)),
+    to_date: date = Query(default_factory=date.today),
+    db: Session = Depends(get_db),
+    me: User = Depends(get_current_active_user),
+):
+    """Operational aggregates for clinic owners; intentionally excludes patient-level details."""
+    block_superadmin_phi(me)
+    if not me.tenant_id:
+        raise HTTPException(403, "Clinic administrator required")
+    if to_date < from_date or (to_date - from_date).days > 366:
+        raise HTTPException(422, "Date range must be ordered and no longer than 366 days")
+
+    start_dt = datetime.combine(from_date, datetime.min.time(), tzinfo=UTC)
+    end_dt = datetime.combine(to_date + timedelta(days=1), datetime.min.time(), tzinfo=UTC)
+    base = db.query(Appointment).filter(
+        Appointment.tenant_id == me.tenant_id,
+        Appointment.deleted_at.is_(None),
+        Appointment.starts_at >= start_dt,
+        Appointment.starts_at < end_dt,
+    )
+    counts = {
+        row[0]: row[1] for row in base.with_entities(
+            Appointment.status, func.count(Appointment.id)
+        ).group_by(Appointment.status).all()
+    }
+    total_appointments = sum(counts.values())
+    completed = counts.get(AppointmentStatus.COMPLETED.value, 0)
+    cancelled = counts.get(AppointmentStatus.CANCELLED.value, 0)
+    no_show = counts.get(AppointmentStatus.NO_SHOW.value, 0)
+
+    staff_total = db.query(func.count(User.id)).filter(
+        User.tenant_id == me.tenant_id,
+        User.role.in_(["doctor", "receptionist", "nurse", "pharmacist"]),
+        User.deleted_at.is_(None),
+    ).scalar() or 0
+    staff_active = db.query(func.count(User.id)).filter(
+        User.tenant_id == me.tenant_id,
+        User.role.in_(["doctor", "receptionist", "nurse", "pharmacist"]),
+        User.deleted_at.is_(None), User.is_active.is_(True),
+    ).scalar() or 0
+
+    doctor_rows = db.query(
+        Doctor.id, User.full_name, func.count(Appointment.id),
+        func.sum(case((Appointment.status == AppointmentStatus.COMPLETED.value, 1), else_=0)),
+        func.sum(case((Appointment.status == AppointmentStatus.NO_SHOW.value, 1), else_=0)),
+    ).join(User, User.id == Doctor.user_id).outerjoin(
+        Appointment,
+        (Appointment.doctor_id == Doctor.id)
+        & (Appointment.tenant_id == me.tenant_id)
+        & (Appointment.deleted_at.is_(None))
+        & (Appointment.starts_at >= start_dt)
+        & (Appointment.starts_at < end_dt),
+    ).filter(Doctor.tenant_id == me.tenant_id).group_by(
+        Doctor.id, User.full_name
+    ).order_by(func.count(Appointment.id).desc()).all()
+
+    location_rows = db.query(
+        Location.id, Location.name, func.count(Appointment.id)
+    ).outerjoin(
+        Appointment,
+        (Appointment.location_id == Location.id)
+        & (Appointment.tenant_id == me.tenant_id)
+        & (Appointment.deleted_at.is_(None))
+        & (Appointment.starts_at >= start_dt)
+        & (Appointment.starts_at < end_dt),
+    ).filter(Location.tenant_id == me.tenant_id).group_by(
+        Location.id, Location.name
+    ).order_by(func.count(Appointment.id).desc()).all()
+
+    return {
+        "period": {"from": from_date.isoformat(), "to": to_date.isoformat()},
+        "appointments": {
+            "total": total_appointments, "completed": completed,
+            "cancelled": cancelled, "no_show": no_show,
+            "pending": counts.get(AppointmentStatus.PENDING.value, 0),
+            "confirmed": counts.get(AppointmentStatus.CONFIRMED.value, 0),
+            "checked_in": counts.get(AppointmentStatus.CHECKED_IN.value, 0),
+            "completion_rate": round(completed / total_appointments * 100, 2) if total_appointments else 0,
+            "no_show_rate": round(no_show / total_appointments * 100, 2) if total_appointments else 0,
+        },
+        "staff": {"total": staff_total, "active": staff_active, "inactive": staff_total - staff_active},
+        "doctors": [{
+            "doctor_id": row[0], "doctor_name": row[1], "appointments": int(row[2] or 0),
+            "completed": int(row[3] or 0), "no_show": int(row[4] or 0),
+        } for row in doctor_rows],
+        "locations": [{
+            "location_id": row[0], "location_name": row[1], "appointments": int(row[2] or 0),
+        } for row in location_rows],
+    }
+
+
 
 
 @router.get("/dashboard", response_model=DashboardMetrics,
