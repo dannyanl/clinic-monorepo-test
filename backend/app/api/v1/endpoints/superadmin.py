@@ -67,6 +67,7 @@ class SuperAdminStats(BaseModel):
     total_patients: int = 0
     total_doctors: int = 0
     total_appointments_month: int = 0
+    revenue_month_by_currency: dict[str, float] = {}
 
 
 class TenantCreateSA(BaseModel):
@@ -134,22 +135,25 @@ def get_stats(db: Session = Depends(get_db)):
     appointments_month = db.query(func.count(Appointment.id)).filter(
         Appointment.starts_at >= month_start_dt, Appointment.starts_at < next_month_dt
     ).scalar() or 0
-    revenue_month = (
-        db.query(func.coalesce(func.sum(Payment.amount), 0))
-        .filter(
-            Payment.created_at >= month_start_dt,
-            Payment.status == PaymentStatus.PAID.value,
-        )
-        .scalar()
-        or 0
-    )
+    revenue_rows = db.query(
+        Payment.currency, func.coalesce(func.sum(Payment.amount), 0)
+    ).join(Appointment, Appointment.id == Payment.appointment_id).filter(
+        Payment.created_at >= month_start_dt,
+        Payment.created_at < next_month_dt,
+        Payment.status == PaymentStatus.PAID.value,
+    ).group_by(Payment.currency).all()
+    revenue_by_currency = {
+        (currency or "USD").upper(): float(amount or 0)
+        for currency, amount in revenue_rows
+    }
 
     return SuperAdminStats(
         total_tenants=total_tenants,
         active_tenants=active_tenants,
         total_users=total_users,
         total_appointments_today=int(appts_today),
-        total_revenue_month=float(revenue_month),
+        total_revenue_month=0.0,
+        revenue_month_by_currency=revenue_by_currency,
         total_patients=int(total_patients),
         total_doctors=int(total_doctors),
         total_appointments_month=int(appointments_month),
