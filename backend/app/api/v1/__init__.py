@@ -7,7 +7,7 @@ from .endpoints import (
     two_factor, webhooks, search, exports, links, consents, waiting_room,
     inventory, prescriptions_pdf, surveys, calendar, templates, branding,
     trash, policies, prescription_verify,
-    clinic_roles, tenant_networks, patient_documents, staff, medical_certificates,
+    clinic_roles, tenant_networks, patient_documents, staff, medical_certificates, support,
     certificate_verify, billing, clinic_billing, fhir,
 )
 
@@ -56,3 +56,4 @@ api_router.include_router(clinic_roles.router, prefix="/clinic-roles", tags=["cl
 api_router.include_router(tenant_networks.router, prefix="/clinics", tags=["clinics"])
 api_router.include_router(patient_documents.router, prefix="/patient-documents", tags=["patient-documents"])
 api_router.include_router(staff.router, prefix="/staff", tags=["staff"])
+api_router.include_router(support.router, prefix="/support", tags=["support"])
