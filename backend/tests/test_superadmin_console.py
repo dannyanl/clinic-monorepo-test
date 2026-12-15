@@ -130,3 +130,34 @@ def test_global_audit_and_operations_overview_return_platform_metadata_only(clie
     assert operations.status_code == 200, operations.text
     assert "clinics_total" in operations.json()
     assert "users_locked" in operations.json()
+
+
+
+def test_superadmin_can_manage_plan_catalog_and_changes_are_audited(client):
+    headers = _superadmin_headers()
+    suffix = uuid4().hex[:10]
+    created = client.post("/api/v1/billing/admin/plans", headers=headers, json={
+        "code": f"console-{suffix}", "name": "Console Plan", "description": "Admin-created plan",
+        "currency": "eur", "monthly_price_cents": 2500, "yearly_price_cents": 25000,
+        "max_staff": 5, "max_doctors": 2, "max_patients": 100,
+        "max_appointments_month": 500, "features": ["reports"], "is_active": True,
+    })
+    assert created.status_code == 201, created.text
+    plan = created.json()
+    assert plan["currency"] == "EUR"
+    updated = client.patch(
+        f"/api/v1/billing/admin/plans/{plan['id']}", headers=headers,
+        json={"monthly_price_cents": 3000, "is_active": False},
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["monthly_price_cents"] == 3000
+    assert updated.json()["is_active"] is False
+
+    db = SessionLocal()
+    try:
+        actions = db.query(ActivityLog.action).filter(
+            ActivityLog.entity == "saas_plan", ActivityLog.entity_id == plan["id"]
+        ).order_by(ActivityLog.id).all()
+        assert [row[0] for row in actions] == ["saas_plan.created", "saas_plan.updated"]
+    finally:
+        db.close()
