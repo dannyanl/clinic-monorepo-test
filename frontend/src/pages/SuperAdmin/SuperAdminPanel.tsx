@@ -50,7 +50,7 @@ export default function SuperAdminPanel() {
 
   const create = useMutation({
     mutationFn: () => createTenant(form),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["all-tenants", "superadmin-stats"] }); setCreateModal(false); setErr(null); },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["all-tenants"] }); qc.invalidateQueries({ queryKey: ["superadmin-stats"] }); setCreateModal(false); setErr(null); },
     onError: (e: any) => setErr(e?.response?.data?.detail ?? t("common.error")),
   });
 
@@ -62,7 +62,7 @@ export default function SuperAdminPanel() {
 
   const suspend = useMutation({
     mutationFn: suspendTenant,
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["all-tenants", "superadmin-stats"] }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["all-tenants"] }); qc.invalidateQueries({ queryKey: ["superadmin-stats"] }); },
     onError: (e: any) => alert(e?.response?.data?.detail || t("common.error")),
   });
 
