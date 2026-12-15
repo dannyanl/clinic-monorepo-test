@@ -1,0 +1,132 @@
+from uuid import uuid4
+
+from app.core.security import create_access_token, hash_password
+from app.database.database import SessionLocal
+from app.models import ActivityLog, Tenant, User
+
+
+def _superadmin_headers():
+    db = SessionLocal()
+    try:
+        user = db.query(User).filter(User.role == "superadmin").first()
+        assert user is not None
+        token = create_access_token(user.id, user.role, user.tenant_id, token_version=user.token_version)
+        return {"Authorization": f"Bearer {token}"}
+    finally:
+        db.close()
+
+
+def _make_user(role="doctor", tenant_id=None):
+    suffix = uuid4().hex[:12]
+    return User(
+        email=f"console-{suffix}@example.test",
+        full_name="Console Test User",
+        hashed_password=hash_password("ConsoleTestPassword123!"),
+        role=role, tenant_id=tenant_id, is_active=True, email_verified=True,
+    )
+
+
+def test_superadmin_console_endpoints_are_restricted(client):
+    db = SessionLocal()
+    try:
+        tenant = Tenant(slug=f"console-{uuid4().hex[:10]}", name="Console Clinic", status="active")
+        db.add(tenant)
+        db.flush()
+        admin = _make_user("admin", tenant.id)
+        db.add(admin)
+        db.commit()
+        admin_email = admin.email
+    finally:
+        db.close()
+
+    login = client.post("/api/v1/auth/login", json={
+        "email": admin_email, "password": "ConsoleTestPassword123!",
+    })
+    assert login.status_code == 200, login.text
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    for path in ("/users", "/audit", "/operations/overview"):
+        response = client.get(f"/api/v1/superadmin{path}", headers=headers)
+        assert response.status_code == 403, (path, response.text)
+
+
+def test_global_user_search_never_exposes_superadmin_or_credentials(client):
+    db = SessionLocal()
+    try:
+        tenant = Tenant(slug=f"console-{uuid4().hex[:10]}", name="Search Clinic", status="active")
+        db.add(tenant)
+        db.flush()
+        user = _make_user("doctor", tenant.id)
+        db.add(user)
+        db.commit()
+        email = user.email
+    finally:
+        db.close()
+
+    response = client.get("/api/v1/superadmin/users?q=Console%20Test", headers=_superadmin_headers())
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert any(item["email"] == email for item in payload["items"])
+    assert all(item["role"] != "superadmin" for item in payload["items"])
+    assert "hashed_password" not in str(payload)
+    assert "token_version" not in str(payload)
+
+
+def test_global_user_block_revokes_sessions_and_creates_audit_event(client):
+    db = SessionLocal()
+    try:
+        tenant = Tenant(slug=f"console-{uuid4().hex[:10]}", name="Status Clinic", status="active")
+        db.add(tenant)
+        db.flush()
+        user = _make_user("doctor", tenant.id)
+        db.add(user)
+        db.commit()
+        user_id = user.id
+        user_token = create_access_token(user.id, user.role, user.tenant_id, token_version=user.token_version)
+    finally:
+        db.close()
+
+    response = client.patch(
+        f"/api/v1/superadmin/users/{user_id}/status",
+        headers=_superadmin_headers(),
+        json={"is_active": False, "is_blocked": True},
+    )
+    assert response.status_code == 200, response.text
+    blocked = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {user_token}"})
+    assert blocked.status_code == 401, blocked.text
+
+    db = SessionLocal()
+    try:
+        event = db.query(ActivityLog).filter(
+            ActivityLog.action == "user.global_status_updated",
+            ActivityLog.entity_id == user_id,
+        ).first()
+        assert event is not None
+    finally:
+        db.close()
+
+
+def test_superadmin_cannot_change_own_status(client):
+    db = SessionLocal()
+    try:
+        user = db.query(User).filter(User.role == "superadmin").first()
+        assert user is not None
+        user_id = user.id
+    finally:
+        db.close()
+    response = client.patch(
+        f"/api/v1/superadmin/users/{user_id}/status",
+        headers=_superadmin_headers(),
+        json={"is_active": False, "is_blocked": True},
+    )
+    assert response.status_code == 409, response.text
+
+
+def test_global_audit_and_operations_overview_return_platform_metadata_only(client):
+    headers = _superadmin_headers()
+    audit = client.get("/api/v1/superadmin/audit?entity=tenant", headers=headers)
+    assert audit.status_code == 200, audit.text
+    assert "hashed_password" not in str(audit.json())
+    operations = client.get("/api/v1/superadmin/operations/overview", headers=headers)
+    assert operations.status_code == 200, operations.text
+    assert "clinics_total" in operations.json()
+    assert "users_locked" in operations.json()
