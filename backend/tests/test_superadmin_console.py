@@ -176,6 +176,9 @@ def test_support_inbox_and_platform_settings_are_superadmin_controlled(client, a
     )
     assert created.status_code == 201, created.text
     ticket_id = created.json()["id"]
+    mine = client.get("/api/v1/support/tickets/mine", headers={"Authorization": f"Bearer {admin_token}"})
+    assert mine.status_code == 200, mine.text
+    assert any(ticket["id"] == ticket_id for ticket in mine.json())
 
     headers = _superadmin_headers()
     inbox = client.get("/api/v1/superadmin/support/tickets?status=open", headers=headers)
