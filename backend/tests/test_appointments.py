@@ -434,6 +434,35 @@ class TestAppointmentCheckInAndDeletion:
             json={"status": "confirmed"},
         )
         assert confirmed.status_code == 200, confirmed.text
+        # Completion cannot skip reception check-in or the linked clinical note.
+        premature = client.patch(
+            f"/api/v1/appointments/{appointment_id}",
+            headers=_auth_header(admin_token),
+            json={"status": "completed"},
+        )
+        assert premature.status_code == 409, premature.text
+
+        checked_in = client.post(
+            f"/api/v1/appointments/{appointment_id}/check-in",
+            headers=_auth_header(admin_token),
+        )
+        assert checked_in.status_code == 200, checked_in.text
+
+        missing_record = client.patch(
+            f"/api/v1/appointments/{appointment_id}",
+            headers=_auth_header(admin_token),
+            json={"status": "completed"},
+        )
+        assert missing_record.status_code == 409, missing_record.text
+
+        record = client.post("/api/v1/medical-records", headers=_auth_header(admin_token), json={
+            "patient_id": patient_id,
+            "doctor_id": doctor_id,
+            "appointment_id": appointment_id,
+            "diagnosis": "Encounter completion test",
+        })
+        assert record.status_code == 201, record.text
+
         completed = client.patch(
             f"/api/v1/appointments/{appointment_id}",
             headers=_auth_header(admin_token),
