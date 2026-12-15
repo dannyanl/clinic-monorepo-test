@@ -31,6 +31,7 @@ from app.models import (
     ClinicRole,
     EmailVerificationToken,
     PasswordResetToken,
+    PlatformSetting,
     Patient,
     RefreshToken,
     Tenant,
@@ -56,6 +57,14 @@ router = APIRouter()
 
 LOCKOUT_THRESHOLD = 5
 LOCKOUT_MINUTES = 15
+
+
+def _ensure_public_registration_enabled(db: Session) -> None:
+    setting = db.query(PlatformSetting).filter(
+        PlatformSetting.key == "public_registration_enabled"
+    ).first()
+    if setting is not None and setting.value is False:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Public registration is currently disabled")
 
 
 def _record_failed_login(db: Session, user: User) -> None:
