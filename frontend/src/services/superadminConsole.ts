@@ -34,3 +34,23 @@ export const listGlobalAudit = (params: { action?: string; entity?: string; limi
   api.get<{ total: number; items: AuditEvent[] }>("/superadmin/audit", { params }).then(r => r.data);
 export const getOperationsOverview = () =>
   api.get<OperationsOverview>("/superadmin/operations/overview").then(r => r.data);
+
+export interface SupportTicketRow {
+  id: number; tenant_id: number | null; tenant_name: string | null;
+  created_by_id: number | null; created_by_email: string | null;
+  subject: string; description: string; category: string; priority: string; status: string;
+  assigned_to_id: number | null; messages: { author_id: number; author_role: string; message: string; created_at: string }[];
+  created_at: string | null; updated_at: string | null;
+}
+export interface PlatformSettings {
+  maintenance_mode: boolean; public_registration_enabled: boolean; announcement_enabled: boolean;
+  announcement_message: string; default_language: "en" | "es" | "pt" | "fr";
+}
+export const listSupportTickets = (params: { status?: string; limit?: number; offset?: number }) =>
+  api.get<{ total: number; items: SupportTicketRow[] }>("/superadmin/support/tickets", { params }).then(r => r.data);
+export const updateSupportTicket = (id: number, data: { status?: string; priority?: string; assigned_to_id?: number | null; message?: string }) =>
+  api.patch(`/superadmin/support/tickets/${id}`, data).then(r => r.data);
+export const getPlatformSettings = () =>
+  api.get<PlatformSettings>("/superadmin/settings").then(r => r.data);
+export const updatePlatformSettings = (data: Partial<PlatformSettings>) =>
+  api.patch<PlatformSettings>("/superadmin/settings", data).then(r => r.data);
