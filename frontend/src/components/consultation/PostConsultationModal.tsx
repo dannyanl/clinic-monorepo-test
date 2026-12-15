@@ -124,8 +124,10 @@ export default function PostConsultationModal({ appointment, onClose }: Props) {
     mutationFn: () => api.patch(`/appointments/${appointment!.id}`, { status: "completed" }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["appointments"] });
+      qc.invalidateQueries({ queryKey: ["ehr", appointment?.patient_id] });
       onClose();
     },
+    onError: (e: any) => setErr(e?.response?.data?.detail ?? "No se pudo finalizar la consulta"),
   });
 
   function addRx() { setPrescriptions([...prescriptions, { ...EMPTY_RX }]); }
@@ -369,7 +371,8 @@ export default function PostConsultationModal({ appointment, onClose }: Props) {
                    <><FileCheck className="w-4 h-4" /> Emitir certificado</>}
                 </button>
               )}
-              <button className="btn-primary" disabled={completeAppt.isPending}
+              <button className="btn-primary" disabled={!savedEhrId || completeAppt.isPending}
+                title={!savedEhrId ? "Guarda primero la historia clínica" : undefined}
                 onClick={() => completeAppt.mutate()}>
                 {completeAppt.isPending ? <Spinner /> :
                  <><Check className="w-4 h-4" /> Finalizar consulta</>}
