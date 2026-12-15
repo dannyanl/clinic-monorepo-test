@@ -126,13 +126,13 @@ export default function SuperAdminPanel() {
       </div>
 
       {s && (
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
+        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4">
           <StatCard label="Usuarios registrados" value={s.total_users} icon={Users} tone="from-emerald-500 to-emerald-700" />
           <StatCard label="Pacientes" value={s.total_patients} icon={Users} tone="from-emerald-500 to-emerald-700" />
           <StatCard label="Médicos" value={s.total_doctors} icon={Users} tone="from-brand-500 to-brand-700" />
           <StatCard label="Citas hoy" value={s.total_appointments_today} icon={BarChart3} tone="from-amber-500 to-amber-700" />
           <StatCard label="Citas del mes" value={s.total_appointments_month} icon={BarChart3} tone="from-accent-500 to-accent-700" />
-          <StatCard label="Cobros clínicos del mes" value={`${Number(s.total_revenue_month || 0).toFixed(2)}`} icon={DollarSign} tone="from-rose-500 to-rose-700" />
+          {Object.entries(s.revenue_month_by_currency || {}).length ? Object.entries(s.revenue_month_by_currency).map(([currency, amount]) => <StatCard key={currency} label={`Cobros clínicos · ${currency}`} value={new Intl.NumberFormat(undefined, { style: "currency", currency, maximumFractionDigits: 2 }).format(amount)} icon={DollarSign} tone="from-rose-500 to-rose-700" />) : <StatCard label="Cobros clínicos del mes" value="Sin datos" icon={DollarSign} tone="from-rose-500 to-rose-700" />}
         </div>
       )}
 
