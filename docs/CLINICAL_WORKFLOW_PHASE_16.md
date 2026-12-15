@@ -1,57 +1,93 @@
 # Clinical workflow consolidation — Phase 16
 
-## Appointment lifecycle
+## Integrated lifecycle
 
-The appointment API enforces the following lifecycle:
+The core clinic workflow is connected across appointment operations, clinical records, patient documents, consent, billing, payment collection, and notifications.
+
+### 1. Appointment → reception → consultation
+
+The API enforces the lifecycle:
 
 - `pending` → `confirmed` or `cancelled`
 - `confirmed` → `checked_in`, `completed`, `no_show`, or `cancelled`
 - `checked_in` → `completed`, `no_show`, or `cancelled`
-- Terminal states (`completed`, `cancelled`, `no_show`) cannot be reopened through the normal status endpoint.
+- Terminal states cannot be reopened through the normal status endpoint.
 
-Receptionists can confirm or cancel appointments and perform check-in; they cannot mark a clinical encounter completed. Doctors can update only their own appointments. Patients can only cancel their own appointments.
+The frontend now follows the valid transitions:
+- Reception or the assigned doctor can confirm a pending appointment.
+- Reception or the assigned doctor can check in a confirmed appointment.
+- The assigned doctor can open the consultation workflow for a checked-in appointment.
+- The consultation modal saves the medical record and prescriptions before enabling the completion action.
+- If the doctor reopens an encounter that already has a linked record, the UI detects that record instead of attempting to create a duplicate.
 
-## Completed appointment → invoice
+Appointment confirmation email is now sent when the appointment is actually confirmed, not when a pending booking is first created. Cancellation notifications remain tied to cancellation.
 
-The clinic service catalog is now connected to clinic billing through:
+### 2. Consultation → medical record → prescription/certificate
+
+The consultation modal creates a medical record linked to the appointment and supports:
+- Chief complaint, diagnosis, treatment plan, notes and ICD-10/ICD-11 codes.
+- Prescriptions stored with the medical record.
+- Optional medical certificate issuance.
+- Prescription PDF download through the registered `/medical-records/{record_id}/pdf` endpoint.
+
+The backend now persists ICD classification codes on record creation, locks the linked appointment while validating the encounter, and returns HTTP 409 when a second medical record is submitted for the same appointment.
+
+### 3. Patient documents and consent
+
+- Patients can upload and download documents through their patient-document area.
+- Staff can manage files attached to medical records, with the existing tenant and PHI authorization checks.
+- The patient consent page now uses the current API contract: it loads the full versioned template, displays the document body, accepts a typed signature, and tracks the signed template version.
+- The administrator consent-template screen creates templates and publishes edits as new versions. It no longer calls unsupported delete/active-toggle operations; historical signatures retain their version.
+
+Consent remains a patient-level signature, not an appointment-bound signature. The application does not yet enforce a particular consent as a prerequisite for completing every appointment; clinics must decide which procedures require which consent.
+
+### 4. Completed appointment → invoice → payment
+
+The clinic service catalog is connected to billing through:
 
 `POST /api/v1/clinic-invoices/from-appointment/{appointment_id}`
 
-Example body:
-
-```json
-{
-  "service_ids": [12, 13],
-  "tax_rate": "0.00",
-  "discount_total": "0.00",
-  "due_date": null,
-  "notes": "Consultation services"
-}
-```
-
 The server:
-- Requires clinic administrator or receptionist billing permission.
+- Requires administrator or receptionist billing permission.
 - Requires an existing, non-deleted, completed appointment in the caller's tenant scope.
 - Loads only active catalog services owned by the appointment's tenant.
 - Rejects duplicate service IDs and mixed currencies.
 - Calculates totals from catalog prices on the server; browser-supplied prices are never accepted.
-- Stores service descriptions and prices as invoice-item snapshots, so later catalog edits do not rewrite historical invoices.
+- Stores service descriptions and prices as invoice-item snapshots.
 - Allows only one invoice per appointment; repeated attempts return HTTP 409.
-- Writes the PHI access audit event in the same database transaction as invoice creation.
+- Writes the PHI audit event in the invoice transaction.
 
-The frontend service client is in `frontend/src/services/clinicalWorkflow.ts`.
+The Payments screen now:
+- Lists clinic invoices.
+- Creates an invoice from a completed appointment using selected active catalog services.
+- Applies tax and discount values that are recalculated by the backend.
+- Records full or partial payments using cash, card, bank transfer, insurance, or other methods.
+- Downloads the invoice PDF and displays the remaining balance.
 
-## Payment collection
+The invoice flow records payments; it does not require or configure a paid external payment gateway.
 
-The invoice can use the existing `POST /clinic-invoices/{invoice_id}/payments` endpoint. Cash/manual payment recording remains available; this phase does not enable or require a paid payment provider. The invoice endpoint enforces outstanding-balance limits and records partial or full settlement.
+### 5. Validation evidence
 
-## Validation
+Latest verified commit: `a86e2f73c70edc380b8b751ab65cc127450709b8`.
 
-Automated coverage is added in `backend/tests/test_clinical_workflow_phase16.py` for completed-appointment invoicing, server-side tax calculation, duplicate invoice prevention, and the requirement that an appointment be completed before billing.
+Both CI workflows passed:
+- Push: https://github.com/dannyanl/clinic-monorepo-test/actions/runs/49648999539
+- Pull request: https://github.com/dannyanl/clinic-monorepo-test/actions/runs/49649011181
 
-## Scope still requiring validation or implementation
+Results:
+- Backend: 291 passed, 7 skipped.
+- Frontend: TypeScript check, frontend tests and production build passed.
+- PostgreSQL: production Alembic migrations and 2FA row-locking integration passed.
+- Docker: backend and frontend images built; complete container-stack smoke test passed.
 
-- The service is selected when generating the invoice, not yet attached to the appointment during initial booking.
-- The clinical note, diagnosis, prescription, and consent records remain separate modules; this change does not assert that every one is mandatory before completion.
-- End-to-end browser testing and CI must pass before this phase can be closed.
-- No production deployment is performed by this change.
+## Explicit remaining limitations
+
+These are not represented as completed features:
+
+1. Catalog services are selected when the invoice is created, not during initial appointment booking.
+2. Consent signatures are versioned and patient-scoped, but are not associated with a specific appointment and are not a universal completion gate.
+3. Patient documents can be associated with a patient or medical record, but are not automatically attached to a particular appointment.
+4. CI includes API/unit/integration tests and a Docker smoke test; a full browser-based multi-role end-to-end acceptance run remains outstanding.
+5. Before real patient data is used, production file-storage persistence, backup/restore, retention and clinic-specific operating procedures still require deployment-environment validation.
+
+No production deployment was performed. The work remains on `audit/medical-files-consents`; `main`, Render and Neon production resources were not modified.
