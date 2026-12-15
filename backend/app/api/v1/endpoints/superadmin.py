@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+from typing import Literal
 import json
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -17,9 +18,11 @@ from app.models import (
     Patient,
     Payment,
     PaymentStatus,
+    PlatformSetting,
     RefreshToken,
     SaaSPlan,
     SaaSSubscription,
+    SupportTicket,
     Tenant,
     User,
 )
@@ -490,3 +493,145 @@ def operations_overview(db: Session = Depends(get_db)):
         "audit_events_24h": int(db.query(func.count(ActivityLog.id)).filter(ActivityLog.created_at >= since).scalar() or 0),
         "subscriptions_past_due": int(db.query(func.count(SaaSSubscription.id)).filter(SaaSSubscription.status == "past_due").scalar() or 0),
     }
+
+
+class SupportTicketCreate(BaseModel):
+    subject: str = Field(min_length=5, max_length=180)
+    description: str = Field(min_length=10, max_length=5000)
+    category: str = Field(default="general", pattern="^(general|billing|technical|security|account)$")
+
+
+class SupportTicketUpdate(BaseModel):
+    status: str | None = Field(default=None, pattern="^(open|in_progress|waiting_user|resolved|closed)$")
+    priority: str | None = Field(default=None, pattern="^(low|normal|high|urgent)$")
+    assigned_to_id: int | None = None
+    message: str | None = Field(default=None, min_length=2, max_length=3000)
+
+
+class PlatformSettingsUpdate(BaseModel):
+    maintenance_mode: bool | None = None
+    public_registration_enabled: bool | None = None
+    announcement_enabled: bool | None = None
+    announcement_message: str | None = Field(default=None, max_length=500)
+    default_language: Literal["en", "es", "pt", "fr"] | None = None
+
+
+def _platform_settings(db: Session) -> dict:
+    defaults = {
+        "maintenance_mode": False,
+        "public_registration_enabled": True,
+        "announcement_enabled": False,
+        "announcement_message": "",
+        "default_language": "en",
+    }
+    rows = db.query(PlatformSetting).all()
+    values = {row.key: row.value for row in rows}
+    return {**defaults, **values}
+
+
+@router.post("/support/tickets", status_code=201)
+def create_support_ticket(
+    payload: SupportTicketCreate, request: Request,
+    db: Session = Depends(get_db), actor: User = Depends(get_current_active_user),
+):
+    ticket = SupportTicket(
+        tenant_id=actor.tenant_id, created_by_id=actor.id,
+        subject=payload.subject.strip(), description=payload.description.strip(),
+        category=payload.category, priority="normal", status="open", messages=[],
+    )
+    db.add(ticket)
+    db.flush()
+    _audit_event(db, actor.id, "support_ticket.created", "support_ticket", ticket.id, request)
+    db.commit()
+    db.refresh(ticket)
+    return {
+        "id": ticket.id, "subject": ticket.subject, "category": ticket.category,
+        "priority": ticket.priority, "status": ticket.status,
+        "created_at": ticket.created_at.isoformat() if ticket.created_at else None,
+    }
+
+
+@router.get("/support/tickets", dependencies=[Depends(require_superadmin)])
+def list_support_tickets(
+    status: str | None = Query(default=None, pattern="^(open|in_progress|waiting_user|resolved|closed)$"),
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+):
+    query = db.query(SupportTicket, Tenant.name, User.email).outerjoin(
+        Tenant, Tenant.id == SupportTicket.tenant_id
+    ).outerjoin(User, User.id == SupportTicket.created_by_id)
+    if status:
+        query = query.filter(SupportTicket.status == status)
+    total = query.count()
+    rows = query.order_by(SupportTicket.updated_at.desc(), SupportTicket.id.desc()).offset(offset).limit(limit).all()
+    return {"total": total, "items": [{
+        "id": ticket.id, "tenant_id": ticket.tenant_id, "tenant_name": tenant_name,
+        "created_by_id": ticket.created_by_id, "created_by_email": email,
+        "subject": ticket.subject, "description": ticket.description,
+        "category": ticket.category, "priority": ticket.priority, "status": ticket.status,
+        "assigned_to_id": ticket.assigned_to_id, "messages": ticket.messages or [],
+        "created_at": ticket.created_at.isoformat() if ticket.created_at else None,
+        "updated_at": ticket.updated_at.isoformat() if ticket.updated_at else None,
+    } for ticket, tenant_name, email in rows]}
+
+
+@router.patch("/support/tickets/{ticket_id}", dependencies=[Depends(require_superadmin)])
+def update_support_ticket(
+    ticket_id: int, payload: SupportTicketUpdate, request: Request,
+    db: Session = Depends(get_db), actor: User = Depends(get_current_active_user),
+):
+    ticket = db.query(SupportTicket).filter(SupportTicket.id == ticket_id).with_for_update().first()
+    if not ticket:
+        raise HTTPException(404, "Support ticket not found")
+    changes = payload.model_dump(exclude_unset=True)
+    message = changes.pop("message", None)
+    assigned_to_id = changes.get("assigned_to_id")
+    if assigned_to_id is not None:
+        assignee = db.get(User, assigned_to_id)
+        if not assignee or assignee.role != "superadmin" or not assignee.is_active or assignee.is_blocked:
+            raise HTTPException(422, "Assignee must be an active global administrator")
+    for key, value in changes.items():
+        setattr(ticket, key, value)
+    if message and message.strip():
+        messages = list(ticket.messages or [])
+        messages.append({
+            "author_id": actor.id, "author_role": "superadmin",
+            "message": message.strip(),
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        })
+        ticket.messages = messages
+    _audit_event(db, actor.id, "support_ticket.updated", "support_ticket", ticket.id, request, {
+        "changed_fields": list(changes.keys()), "message_added": bool(message),
+    })
+    db.commit()
+    db.refresh(ticket)
+    return {"id": ticket.id, "status": ticket.status, "priority": ticket.priority,
+            "assigned_to_id": ticket.assigned_to_id, "messages": ticket.messages or []}
+
+
+@router.get("/settings", dependencies=[Depends(require_superadmin)])
+def get_platform_settings(db: Session = Depends(get_db)):
+    return _platform_settings(db)
+
+
+@router.patch("/settings", dependencies=[Depends(require_superadmin)])
+def update_platform_settings(
+    payload: PlatformSettingsUpdate, request: Request,
+    db: Session = Depends(get_db), actor: User = Depends(get_current_active_user),
+):
+    changes = payload.model_dump(exclude_unset=True)
+    if not changes:
+        return _platform_settings(db)
+    for key, value in changes.items():
+        setting = db.query(PlatformSetting).filter(PlatformSetting.key == key).first()
+        if setting:
+            setting.value = value
+            setting.updated_by_id = actor.id
+        else:
+            db.add(PlatformSetting(key=key, value=value, updated_by_id=actor.id))
+    _audit_event(db, actor.id, "platform_settings.updated", "platform_settings", 0, request, {
+        "changed_keys": list(changes.keys()),
+    })
+    db.commit()
+    return _platform_settings(db)
