@@ -82,6 +82,14 @@ def _seed_completed_appointment(client, token):
     assert record.json()["icd10_code"] == "Z00.0"
     assert len(record.json()["prescriptions"]) == 1
 
+    duplicate_record = client.post("/api/v1/medical-records", headers=_headers(token), json={
+        "patient_id": patient.json()["id"],
+        "doctor_id": doctor_id,
+        "appointment_id": appointment_id,
+        "diagnosis": "Duplicate encounter must be rejected",
+    })
+    assert duplicate_record.status_code == 409
+
     completed = client.patch(f"/api/v1/appointments/{appointment_id}",
         headers=_headers(token), json={"status": "completed"})
     assert completed.status_code == 200, completed.text
