@@ -18,6 +18,7 @@ import ConsentTemplatesTab from "./tabs/ConsentTemplatesTab";
 import ClinicRolesTab from "./tabs/ClinicRolesTab";
 import StaffTab from "./tabs/StaffTab";
 import ClinicNetworkTab from "./tabs/ClinicNetworkTab";
+import ClinicServicesTab from "./tabs/ClinicServicesTab";
 import { useI18n } from "../../i18n";
 
 export default function AdminPanel() {
@@ -28,6 +29,7 @@ export default function AdminPanel() {
     { id: "staff",        label: "Equipo",                   icon: UserPlus },
     { id: "specialties",  label: t("admin.tab.specialties"), icon: Stethoscope },
     { id: "locations",    label: t("admin.tab.locations"),   icon: MapPin },
+    { id: "services",     label: "Servicios y tarifas",         icon: Stethoscope },
     { id: "clinic-roles", label: "Roles",                    icon: Shield },
     { id: "network",      label: "Red de clínicas",          icon: Network },
     { id: "users",        label: t("admin.tab.users"),       icon: Users },
@@ -74,6 +76,7 @@ export default function AdminPanel() {
         {tab === "staff"        && <StaffTab />}
         {tab === "specialties"  && <SpecialtiesTab />}
         {tab === "locations"    && <LocationsTab />}
+        {tab === "services"     && <ClinicServicesTab />}
         {tab === "clinic-roles" && <ClinicRolesTab />}
         {tab === "network"      && <ClinicNetworkTab />}
         {tab === "users"        && <UsersTab />}
