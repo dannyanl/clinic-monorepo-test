@@ -28,6 +28,25 @@ from app.schemas import (
 
 router = APIRouter()
 
+def _validate_schedule_conflicts(
+    db: Session, doctor_id: int, weekday: int, start_time, end_time,
+    location_id: int | None, exclude_id: int | None = None,
+) -> None:
+    query = db.query(Schedule).filter(
+        Schedule.doctor_id == doctor_id,
+        Schedule.weekday == weekday,
+        Schedule.start_time < end_time,
+        Schedule.end_time > start_time,
+        # A generic location schedule overlaps every location-specific schedule.
+        ((Schedule.location_id.is_(None)) | (Schedule.location_id == location_id) | (location_id is None)),
+    )
+    if exclude_id is not None:
+        query = query.filter(Schedule.id != exclude_id)
+    if query.first():
+        raise HTTPException(409, "Schedule overlaps another availability block")
+
+
+
 
 def _assert_doctor_access(user: User, doctor: Doctor, db: Session) -> None:
     block_superadmin_phi(user)
@@ -192,6 +211,9 @@ def add_schedule(doctor_id: int, payload: ScheduleCreate, db: Session = Depends(
         raise HTTPException(404, "Doctor not found")
     _assert_doctor_access(me, doc, db)
     assert_location_tenant(db, payload.location_id, doc.tenant_id)
+    _validate_schedule_conflicts(
+        db, doctor_id, payload.weekday, payload.start_time, payload.end_time, payload.location_id
+    )
     s = Schedule(doctor_id=doctor_id, **payload.model_dump())
     db.add(s); db.commit(); db.refresh(s)
     return s
@@ -208,8 +230,13 @@ def replace_schedules(doctor_id: int, payload: list[ScheduleCreate],
     if not doc:
         raise HTTPException(404, "Doctor not found")
     _assert_doctor_access(me, doc, db)
-    for item in payload:
+    for index, item in enumerate(payload):
         assert_location_tenant(db, item.location_id, doc.tenant_id)
+        for other in payload[index + 1:]:
+            same_scope = item.location_id is None or other.location_id is None or item.location_id == other.location_id
+            overlaps = item.weekday == other.weekday and item.start_time < other.end_time and item.end_time > other.start_time
+            if same_scope and overlaps:
+                raise HTTPException(409, "Submitted schedules contain overlapping availability blocks")
     db.query(Schedule).filter(Schedule.doctor_id == doctor_id).delete()
     new_schedules = []
     for s in payload:
