@@ -60,6 +60,28 @@ def _seed_completed_appointment(client, token):
     checked_in = client.post(f"/api/v1/appointments/{appointment_id}/check-in",
         headers=_headers(token))
     assert checked_in.status_code == 200, checked_in.text
+
+    # Persist the encounter against the same patient, doctor and appointment
+    # before allowing the clinical workflow test to continue to completion.
+    record = client.post("/api/v1/medical-records", headers=_headers(token), json={
+        "patient_id": patient.json()["id"],
+        "doctor_id": doctor_id,
+        "appointment_id": appointment_id,
+        "chief_complaint": "Workflow test consultation",
+        "diagnosis": "Workflow test diagnosis",
+        "icd10_code": "Z00.0",
+        "prescriptions": [{
+            "drug": "Test medication",
+            "dosage": "1 tablet",
+            "frequency": "Once daily",
+            "duration": "5 days",
+        }],
+    })
+    assert record.status_code == 201, record.text
+    assert record.json()["appointment_id"] == appointment_id
+    assert record.json()["icd10_code"] == "Z00.0"
+    assert len(record.json()["prescriptions"]) == 1
+
     completed = client.patch(f"/api/v1/appointments/{appointment_id}",
         headers=_headers(token), json={"status": "completed"})
     assert completed.status_code == 200, completed.text
