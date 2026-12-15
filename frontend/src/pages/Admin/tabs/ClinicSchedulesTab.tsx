@@ -40,7 +40,7 @@ export default function ClinicSchedulesTab() {
     const next = (schedules.data || []).filter((_,i)=>i!==index).map(({weekday,start_time,end_time,slot_minutes,location_id})=>({weekday,start_time,end_time,slot_minutes,location_id}));
     save.mutate(next);
   }
-  const grouped = weekdays.map((label,index)=>({label,rows:(schedules.data || []).map((row,i)=>({...row,index})).filter(row=>row.weekday===index)}));
+  const grouped = weekdays.map((label,index)=>({label,rows:(schedules.data || []).map((row,i)=>({...row,index:i})).filter(row=>row.weekday===index)}));
   return <div className="space-y-5">
     <div><h2 className="text-xl font-bold">Horarios y disponibilidad</h2><p className="text-sm text-ink-500">Configura los bloques semanales de atención de cada profesional y sede.</p></div>
     <div className="card grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
