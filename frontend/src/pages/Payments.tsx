@@ -21,7 +21,7 @@ import { useI18n } from "../i18n";
 type PaymentMethod = "cash" | "card" | "bank_transfer" | "insurance" | "other";
 
 function money(value: string | number, currency: string) {
-  return new Intl.NumberFormat(undefined, { style: "currency", currency }).format(Number(value));
+  return `${currency} ${Number(value).toFixed(2)}`;
 }
 
 export default function Payments() {
@@ -226,7 +226,7 @@ export default function Payments() {
                       </div>
                     </div>
                     <span className={`badge ${invoice.status === "paid" ? "badge-green" : invoice.status === "void" ? "badge-rose" : "badge-amber"}`}>
-                      {invoice.status.replaceAll("_", " ")}
+                      {invoice.status.replace(/_/g, " ")}
                     </span>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
