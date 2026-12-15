@@ -41,7 +41,7 @@ class PlanCreate(BaseModel):
     code: str = Field(min_length=2, max_length=32, pattern=r"^[a-z0-9][a-z0-9_-]*$")
     name: str = Field(min_length=2, max_length=100)
     description: str | None = None
-    currency: str = Field(default="USD", min_length=3, max_length=8)
+    currency: str = Field(default="USD", pattern=r"^[A-Za-z]{3}$")
     monthly_price_cents: int | None = Field(default=None, ge=0)
     yearly_price_cents: int | None = Field(default=None, ge=0)
     max_staff: int | None = Field(default=None, ge=1)
@@ -61,7 +61,7 @@ class PlanCreate(BaseModel):
 class PlanUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=2, max_length=100)
     description: str | None = None
-    currency: str | None = Field(default=None, min_length=3, max_length=8)
+    currency: str | None = Field(default=None, pattern=r"^[A-Za-z]{3}$")
     monthly_price_cents: int | None = Field(default=None, ge=0)
     yearly_price_cents: int | None = Field(default=None, ge=0)
     max_staff: int | None = Field(default=None, ge=1)
