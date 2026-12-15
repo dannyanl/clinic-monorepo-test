@@ -67,7 +67,7 @@ class SuperAdminStats(BaseModel):
     total_patients: int = 0
     total_doctors: int = 0
     total_appointments_month: int = 0
-    revenue_month_by_currency: dict[str, float] = {}
+    revenue_month_by_currency: dict[str, float] = Field(default_factory=dict)
 
 
 class TenantCreateSA(BaseModel):
@@ -173,7 +173,8 @@ def list_tenants(db: Session = Depends(get_db)):
     patient_counts = dict(db.query(Patient.tenant_id, func.count(Patient.id))
         .filter(Patient.tenant_id.in_(ids)).group_by(Patient.tenant_id).all())
     appointment_counts = dict(db.query(Appointment.tenant_id, func.count(Appointment.id))
-        .filter(Appointment.tenant_id.in_(ids), Appointment.starts_at >= month_start)
+        .filter(Appointment.tenant_id.in_(ids), Appointment.starts_at >= month_start,
+            Appointment.starts_at < (month_start.replace(day=28) + timedelta(days=4)).replace(day=1))
         .group_by(Appointment.tenant_id).all())
     return [_to_out(tenant, stats={
         "total_doctors": int(doctor_counts.get(tenant.id, 0)),
