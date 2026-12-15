@@ -258,9 +258,27 @@ export default function Appointments() {
                   {isAdmin && a.status === "pending" && (
                     <button
                       className="btn-secondary btn-sm"
+                      disabled={updateStatus.isPending}
+                      onClick={() => updateStatus.mutate({ id: a.id, status: "confirmed" })}
+                    >
+                      <Check className="w-3.5 h-3.5" /> Confirmar
+                    </button>
+                  )}
+                  {isAdmin && a.status === "confirmed" && (
+                    <button
+                      className="btn-secondary btn-sm"
+                      disabled={checkIn.isPending}
                       onClick={() => checkIn.mutate(a.id)}
                     >
                       <Check className="w-3.5 h-3.5" /> Check-in
+                    </button>
+                  )}
+                  {isDoctor && a.status === "checked_in" && (
+                    <button
+                      className="btn-primary btn-sm"
+                      onClick={() => setConsultationAppointment(a)}
+                    >
+                      <Check className="w-3.5 h-3.5" /> Atender
                     </button>
                   )}
                   <button
@@ -311,14 +329,7 @@ export default function Appointments() {
                         <X className="w-3.5 h-3.5" /> Cancelar turno
                       </button>
                     )}
-                    {isAdmin && a.status === "confirmed" && (
-                      <button
-                        className="btn-secondary btn-sm"
-                        onClick={() => updateStatus.mutate({ id: a.id, status: "completed" })}
-                      >
-                        <Check className="w-3.5 h-3.5" /> Marcar completado
-                      </button>
-                    )}
+
                   </div>
                 </div>
               )}
