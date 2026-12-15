@@ -15,12 +15,7 @@ import type { Tenant } from "../../types";
 import { useI18n } from "../../i18n";
 import SuperAdminSaaSPanel from "./SuperAdminSaaSPanel";
 import SuperAdminConsole from "./SuperAdminConsole";
-
-const PLAN_OPTIONS = [
-  { value: "starter", label: "Starter" },
-  { value: "pro", label: "Pro" },
-  { value: "enterprise", label: "Enterprise" },
-];
+import { listAdminPlans } from "../../services/superadminConsole";
 
 function StatCard({ label, value, icon: Icon, tone }: { label: string; value: string | number; icon: React.FC<any>; tone: string }) {
   return (
@@ -50,6 +45,7 @@ export default function SuperAdminPanel() {
   const [editForm, setEditForm] = useState({ name: "", plan: "pro", support_email: "", is_active: true });
 
   const stats = useQuery({ queryKey: ["superadmin-stats"], queryFn: getSuperAdminStats });
+  const planCatalog = useQuery({ queryKey: ["sa-console-plans"], queryFn: listAdminPlans });
   const tenants = useQuery({ queryKey: ["all-tenants"], queryFn: listAllTenants });
 
   const create = useMutation({
@@ -113,7 +109,7 @@ export default function SuperAdminPanel() {
           </div>
           <p className="text-sm text-ink-500 ml-13">{t("superadmin.subtitle")}</p>
         </div>
-        <button className="btn-gradient flex items-center gap-2 flex-shrink-0" onClick={() => { setErr(null); setCreateModal(true); }}>
+        <button className="btn-gradient flex items-center gap-2 flex-shrink-0" onClick={() => { setErr(null); setForm({ ...form, plan: planCatalog.data?.find((plan) => plan.is_active)?.code ?? "starter" }); setCreateModal(true); }}>
           <Plus className="w-4 h-4" /> {t("superadmin.addTenant")}
         </button>
       </header>
@@ -235,7 +231,7 @@ export default function SuperAdminPanel() {
             <div>
               <label className="label">{t("superadmin.planLabel")}</label>
               <select className="select" value={form.plan} onChange={(e) => setForm({ ...form, plan: e.target.value })}>
-                {PLAN_OPTIONS.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
+                {(planCatalog.data ?? []).filter((p) => p.is_active).map((p) => <option key={p.code} value={p.code}>{p.name}</option>)}
               </select>
             </div>
             <div className="sm:col-span-2">
@@ -270,7 +266,7 @@ export default function SuperAdminPanel() {
           <div>
             <label className="label">{t("superadmin.plan")}</label>
             <select className="select" value={editForm.plan} onChange={(e) => setEditForm({ ...editForm, plan: e.target.value })}>
-              {PLAN_OPTIONS.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
+              {(planCatalog.data ?? []).filter((p) => p.is_active).map((p) => <option key={p.code} value={p.code}>{p.name}</option>)}
             </select>
           </div>
           <label className="flex items-center gap-3 cursor-pointer select-none text-sm font-semibold">
