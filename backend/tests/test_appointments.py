@@ -559,3 +559,63 @@ class TestAppointmentPHIAudit:
             assert event is not None
         finally:
             db.close()
+
+
+def test_appointment_confirmation_notification_is_sent_after_confirmation_not_booking(
+    client, admin_token
+):
+    from app.database.database import SessionLocal
+    from app.models import NotificationLog
+
+    doctor_id, patient_id = _seed(client, admin_token)
+    patient_email = client.get(
+        f"/api/v1/patients/{patient_id}", headers=_auth_header(admin_token),
+    )
+    # Patient list/detail response contracts differ across versions; retrieve the
+    # email from the seeded account using the unique patient id in the database.
+    from app.models import Patient
+    db = SessionLocal()
+    try:
+        patient = db.get(Patient, patient_id)
+        recipient = patient.user.email
+    finally:
+        db.close()
+
+    now = datetime.now(UTC)
+    days_ahead = (0 - now.weekday()) % 7
+    if days_ahead == 0 and now.hour >= 10:
+        days_ahead = 7
+    starts = (now + timedelta(days=days_ahead)).replace(
+        hour=10, minute=0, second=0, microsecond=0,
+    )
+    created = client.post("/api/v1/appointments", headers=_auth_header(admin_token), json={
+        "doctor_id": doctor_id,
+        "patient_id": patient_id,
+        "starts_at": starts.isoformat(),
+    })
+    assert created.status_code == 201, created.text
+
+    db = SessionLocal()
+    try:
+        assert db.query(NotificationLog).filter(
+            NotificationLog.recipient == recipient,
+            NotificationLog.subject == "Confirmación de turno",
+        ).count() == 0
+    finally:
+        db.close()
+
+    confirmed = client.patch(
+        f"/api/v1/appointments/{created.json()['id']}",
+        headers=_auth_header(admin_token),
+        json={"status": "confirmed"},
+    )
+    assert confirmed.status_code == 200, confirmed.text
+
+    db = SessionLocal()
+    try:
+        assert db.query(NotificationLog).filter(
+            NotificationLog.recipient == recipient,
+            NotificationLog.subject == "Confirmación de turno",
+        ).count() == 1
+    finally:
+        db.close()
