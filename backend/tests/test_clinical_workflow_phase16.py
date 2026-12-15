@@ -14,7 +14,7 @@ def _seed_completed_appointment(client, token):
     })
     assert specialty.status_code == 201, specialty.text
     doctor = client.post("/api/v1/doctors/", headers=_headers(token), json={
-        "email": f"workflow-doc-{marker}@example.test",
+        "email": f"workflow-doc-{marker}@example.com",
         "full_name": "Workflow Test Doctor",
         "password": "SecurePass123!",
         "specialty_id": specialty.json()["id"],
@@ -29,7 +29,7 @@ def _seed_completed_appointment(client, token):
         })
     assert schedule.status_code == 201, schedule.text
     patient = client.post("/api/v1/patients/", headers=_headers(token), json={
-        "email": f"workflow-patient-{marker}@example.test",
+        "email": f"workflow-patient-{marker}@example.com",
         "full_name": "Workflow Test Patient",
         "password": "SecurePass123!",
     })
@@ -98,7 +98,7 @@ def test_appointment_invoice_requires_completed_status_and_active_same_tenant_se
         "name": f"WorkflowPending-{marker}",
     })
     doctor = client.post("/api/v1/doctors/", headers=_headers(admin_token), json={
-        "email": f"workflow-pending-{marker}@example.test",
+        "email": f"workflow-pending-{marker}@example.com",
         "full_name": "Workflow Pending Doctor", "password": "SecurePass123!",
         "specialty_id": specialty.json()["id"], "license_number": f"WFP-{marker}",
     })
@@ -109,7 +109,7 @@ def test_appointment_invoice_requires_completed_status_and_active_same_tenant_se
         })
     assert schedule.status_code == 201, schedule.text
     patient = client.post("/api/v1/patients/", headers=_headers(admin_token), json={
-        "email": f"workflow-pending-patient-{marker}@example.test",
+        "email": f"workflow-pending-patient-{marker}@example.com",
         "full_name": "Workflow Pending Patient", "password": "SecurePass123!",
     })
     now = datetime.now(UTC)
