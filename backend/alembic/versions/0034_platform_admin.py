@@ -21,7 +21,6 @@ def upgrade() -> None:
         sa.Column("updated_by_id", sa.Integer(), sa.ForeignKey("users.id", ondelete="SET NULL")),
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
     )
-    op.create_index("ix_platform_settings_key", "platform_settings", ["key"])
     op.create_table(
         "support_tickets",
         sa.Column("id", sa.Integer(), primary_key=True),
@@ -54,5 +53,4 @@ def downgrade() -> None:
     op.drop_index("ix_support_tickets_created_by_id", table_name="support_tickets")
     op.drop_index("ix_support_tickets_tenant_id", table_name="support_tickets")
     op.drop_table("support_tickets")
-    op.drop_index("ix_platform_settings_key", table_name="platform_settings")
     op.drop_table("platform_settings")
