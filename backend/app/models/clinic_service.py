@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, CheckConstraint, Column, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, func
+from sqlalchemy import Boolean, CheckConstraint, Column, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, func, true
 
 from app.database.database import Base
 
@@ -14,7 +14,9 @@ class ClinicService(Base):
     duration_minutes = Column(Integer, nullable=False, server_default="30")
     price = Column(Numeric(12, 2), nullable=False, server_default="0")
     currency = Column(String(8), nullable=False, server_default="USD")
-    is_active = Column(Boolean, nullable=False, server_default="true")
+    # Use a SQL boolean literal, not a quoted string. SQLite otherwise stores
+    # the text "true", which SQLAlchemy reads as True but cannot match with IS 1.
+    is_active = Column(Boolean, nullable=False, server_default=true())
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
 
