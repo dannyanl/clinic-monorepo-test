@@ -7,6 +7,9 @@ export interface SuperAdminStats {
   total_users: number;
   total_appointments_today: number;
   total_revenue_month: number;
+  total_patients: number;
+  total_doctors: number;
+  total_appointments_month: number;
 }
 
 export const getSuperAdminStats = (): Promise<SuperAdminStats> =>
