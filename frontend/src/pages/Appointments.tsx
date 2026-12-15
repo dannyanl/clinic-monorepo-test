@@ -339,6 +339,7 @@ export default function Appointments() {
       </div>
 
       <PostConsultationModal
+        key={consultationAppointment?.id ?? "closed"}
         appointment={consultationAppointment}
         onClose={() => setConsultationAppointment(null)}
       />
