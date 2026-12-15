@@ -21,11 +21,18 @@ def _clinic_admin(user: User) -> int:
 
 @router.get("", response_model=list[ClinicServiceOut])
 def list_services(
+    request: Request,
     include_inactive: bool = Query(False),
     db: Session = Depends(get_db),
     me: User = Depends(get_current_active_user),
 ):
-    tenant_id = _clinic_admin(me)
+    # The authentication dependency resolves the active clinic for this request.
+    # Use that request-scoped tenant context rather than the user's home tenant;
+    # this also keeps clinic switching consistent with membership-based access.
+    _clinic_admin(me)
+    tenant_id = getattr(request.state, "tenant_id", None) or me.tenant_id
+    if tenant_id is None or tenant_id != me.tenant_id:
+        raise HTTPException(403, "No active clinic context")
     query = db.query(ClinicService).filter(ClinicService.tenant_id == tenant_id)
     if not include_inactive:
         query = query.filter(ClinicService.is_active.is_(True))
