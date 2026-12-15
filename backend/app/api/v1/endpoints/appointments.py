@@ -327,12 +327,6 @@ def create_appointment(payload: AppointmentCreate, request: Request,
         joinedload(Appointment.patient).joinedload(Patient.user),
     ])
 
-    background.add_task(
-        send_appointment_confirmation,
-        a.patient.user.email, a.patient.user.full_name,
-        a.doctor.user.full_name, starts.strftime("%d/%m/%Y %H:%M"),
-        tele_url, a.patient.user_id,
-    )
     log_activity(db, user_id=user.id, action="appointment.create",
                  entity="appointment", entity_id=a.id, request=request)
     return _serialize(a)
@@ -680,6 +674,16 @@ def update_appointment(appt_id: int, payload: AppointmentUpdate,
     )
     db.refresh(a)
 
+    if (
+        data.get("status") == AppointmentStatus.CONFIRMED.value
+        and previous_status != AppointmentStatus.CONFIRMED.value
+    ):
+        background.add_task(
+            send_appointment_confirmation,
+            a.patient.user.email, a.patient.user.full_name,
+            a.doctor.user.full_name, a.starts_at.strftime("%d/%m/%Y %H:%M"),
+            a.telemedicine_url, a.patient.user_id,
+        )
     if (
         data.get("status") == AppointmentStatus.CANCELLED.value
         and previous_status != AppointmentStatus.CANCELLED.value
