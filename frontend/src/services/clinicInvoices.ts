@@ -19,7 +19,7 @@ export const createClinicInvoice = (data: {
 }): Promise<ClinicInvoice> =>
   api.post<ClinicInvoice>("/clinic-invoices", data).then(r => r.data);
 export const recordClinicInvoicePayment = (id: number, data: {
-  amount: number; method: "cash" | "card" | "bank_transfer" | "insurance" | "online" | "other";
+  amount: number; method: "cash" | "card" | "bank_transfer" | "insurance" | "online" | "other"; reference?: string;
 }): Promise<{ status: string; amount_paid: string; balance_due: string }> =>
   api.post(`/clinic-invoices/${id}/payments`, data).then(r => r.data);
 
