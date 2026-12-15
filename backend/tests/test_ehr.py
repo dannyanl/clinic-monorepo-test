@@ -315,3 +315,20 @@ def test_partial_vital_update_preserves_blood_pressure_consistency(client, admin
     assert updated.status_code == 200, updated.text
     assert updated.json()["systolic_bp_mm_hg"] == 130
     assert updated.json()["diastolic_bp_mm_hg"] == 80
+
+
+def test_medical_record_persists_icd_classification_codes(client, admin_token):
+    suffix = uuid4().hex[:10]
+    doctor_id, _ = _create_doctor(client, admin_token, suffix)
+    patient_id = _create_patient(client, admin_token, suffix)
+
+    response = client.post("/api/v1/medical-records", headers=_headers(admin_token), json={
+        "patient_id": patient_id,
+        "doctor_id": doctor_id,
+        "diagnosis": "Routine examination",
+        "icd10_code": "Z00.0",
+        "icd11_code": "QA00",
+    })
+    assert response.status_code == 201, response.text
+    assert response.json()["icd10_code"] == "Z00.0"
+    assert response.json()["icd11_code"] == "QA00"
