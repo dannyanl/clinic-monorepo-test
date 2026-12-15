@@ -32,7 +32,7 @@ class LocationUpdate(BaseModel):
     @classmethod
     def validate_timezone(cls, value: str | None) -> str | None:
         if value is None:
-            return value
+            raise ValueError("Timezone cannot be null")
         try:
             ZoneInfo(value)
         except (ZoneInfoNotFoundError, ValueError):
