@@ -115,7 +115,9 @@ export default function SuperAdminPanel() {
       </header>
 
       <SuperAdminSaaSPanel />
-      <SuperAdminConsole />\n\n      <div className="grid grid-cols-3 gap-4">
+      <SuperAdminConsole />
+
+      <div className="grid grid-cols-3 gap-4">
         <StatCard label={t("superadmin.total")} value={total} icon={Globe} tone="from-accent-500 to-accent-700" />
         <StatCard label={t("superadmin.active")} value={activeCount} icon={Building2} tone="from-brand-500 to-brand-700" />
         <StatCard label={t("superadmin.inactive")} value={total - activeCount} icon={XCircle} tone="from-rose-500 to-rose-700" />
