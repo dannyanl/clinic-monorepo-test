@@ -1,12 +1,13 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Activity, Building2, ClipboardList, CreditCard, Plus, Search, ShieldCheck, Users } from "lucide-react";
 import {
-  createAdminPlan, getOperationsOverview, listAdminPlans, listGlobalAudit, listGlobalUsers,
-  updateAdminPlan, updateGlobalUserStatus, type AdminPlan,
+  createAdminPlan, getOperationsOverview, getPlatformSettings, listAdminPlans, listGlobalAudit, listGlobalUsers,
+  listSupportTickets, updateAdminPlan, updateGlobalUserStatus, updatePlatformSettings, updateSupportTicket,
+  type AdminPlan, type PlatformSettings,
 } from "../../services/superadminConsole";
 
-type Tab = "plans" | "users" | "audit" | "operations";
+type Tab = "plans" | "users" | "audit" | "operations" | "support" | "settings";
 const money = (cents: number | null, currency = "USD") => cents == null ? "No configurado" :
   new Intl.NumberFormat(undefined, { style: "currency", currency, maximumFractionDigits: 2 }).format(cents / 100);
 const emptyPlan = {
@@ -27,6 +28,9 @@ export default function SuperAdminConsole() {
   const [planForm, setPlanForm] = useState(emptyPlan);
   const [showPlanForm, setShowPlanForm] = useState(false);
   const [error, setError] = useState("");
+  const [ticketStatus, setTicketStatus] = useState("");
+  const [ticketReplies, setTicketReplies] = useState<Record<number, string>>({});
+  const [settingForm, setSettingForm] = useState<PlatformSettings | null>(null);
   const qc = useQueryClient();
 
   const plans = useQuery({ queryKey: ["sa-console-plans"], queryFn: listAdminPlans, enabled: tab === "plans" });
@@ -41,6 +45,13 @@ export default function SuperAdminConsole() {
     enabled: tab === "audit",
   });
   const operations = useQuery({ queryKey: ["sa-console-operations"], queryFn: getOperationsOverview, enabled: tab === "operations" });
+  const support = useQuery({
+    queryKey: ["sa-console-support", ticketStatus, offset],
+    queryFn: () => listSupportTickets({ status: ticketStatus || undefined, limit: 25, offset }),
+    enabled: tab === "support",
+  });
+  const settings = useQuery({ queryKey: ["sa-console-settings"], queryFn: getPlatformSettings, enabled: tab === "settings" });
+  useEffect(() => { if (settings.data) setSettingForm(settings.data); }, [settings.data]);
 
   const savePlan = useMutation({
     mutationFn: () => {
@@ -71,9 +82,26 @@ export default function SuperAdminConsole() {
     onError: (e: any) => setError(e?.response?.data?.detail || "No se pudo actualizar el usuario."),
   });
 
+  const updateTicket = useMutation({
+    mutationFn: ({ id, data }: { id: number; data: { status?: string; priority?: string; message?: string } }) =>
+      updateSupportTicket(id, data),
+    onSuccess: (_result, variables) => {
+      qc.invalidateQueries({ queryKey: ["sa-console-support"] });
+      if (variables.data.message) setTicketReplies(current => ({ ...current, [variables.id]: "" }));
+      setError("");
+    },
+    onError: (e: any) => setError(e?.response?.data?.detail || "No se pudo actualizar el ticket."),
+  });
+  const saveSettings = useMutation({
+    mutationFn: () => updatePlatformSettings(settingForm || {}),
+    onSuccess: (data) => { setSettingForm(data); qc.invalidateQueries({ queryKey: ["sa-console-settings"] }); setError(""); },
+    onError: (e: any) => setError(e?.response?.data?.detail || "No se pudo guardar la configuración."),
+  });
+
   const tabs = [
     ["plans", "Planes", CreditCard], ["users", "Usuarios globales", Users],
-    ["audit", "Auditoría", ClipboardList], ["operations", "Operaciones", Activity],
+    ["audit", "Auditoría", ClipboardList], ["support", "Soporte", ClipboardList],
+    ["operations", "Operaciones", Activity], ["settings", "Configuración", ShieldCheck],
   ] as const;
 
   function startCreate() { setEditing(null); setPlanForm(emptyPlan); setError(""); setShowPlanForm(true); }
@@ -148,6 +176,35 @@ export default function SuperAdminConsole() {
       {audit.isLoading ? <p>Cargando auditoría…</p> : audit.isError ? <p className="text-rose-600">No se pudo cargar la auditoría.</p> : <><div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="text-left text-ink-500"><th className="p-2">Fecha</th><th className="p-2">Actor ID</th><th className="p-2">Acción</th><th className="p-2">Entidad</th><th className="p-2">ID</th><th className="p-2">IP</th></tr></thead><tbody>{audit.data?.items.map(event=><tr key={event.id} className="border-t border-ink-100"><td className="p-2 whitespace-nowrap">{event.created_at ? new Date(event.created_at).toLocaleString() : "—"}</td><td className="p-2">{event.actor_id ?? "Sistema"}</td><td className="p-2 font-medium">{event.action}</td><td className="p-2">{event.entity || "—"}</td><td className="p-2">{event.entity_id ?? "—"}</td><td className="p-2">{event.ip || "—"}</td></tr>)}</tbody></table></div><Pager offset={offset} total={audit.data?.total ?? 0} totalPages={totalPages} onChange={setOffset}/></>}
     </div>}
 
+    {tab === "support" && <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="font-bold">Centro de soporte</h3><p className="text-xs text-ink-500">Solicitudes de ayuda de las clínicas. No solicites ni compartas datos identificables de pacientes.</p></div><select className="select w-44" value={ticketStatus} onChange={e=>{setTicketStatus(e.target.value);setOffset(0)}}><option value="">Todos los estados</option><option value="open">Abiertos</option><option value="in_progress">En progreso</option><option value="waiting_user">Esperando usuario</option><option value="resolved">Resueltos</option><option value="closed">Cerrados</option></select></div>
+      {support.isLoading ? <p>Cargando tickets…</p> : support.isError ? <p className="text-rose-600">No se pudieron cargar los tickets.</p> : <div className="space-y-3">
+        {support.data?.items.map(ticket=><article key={ticket.id} className="rounded-xl border border-ink-200 p-4 space-y-3">
+          <div className="flex flex-wrap justify-between gap-2"><div><h4 className="font-bold">{ticket.subject}</h4><p className="text-xs text-ink-500">{ticket.tenant_name || "Sin clínica"} · {ticket.created_by_email || "Cuenta eliminada"} · {ticket.category}</p></div><span className="badge badge-gray">#{ticket.id}</span></div>
+          <p className="text-sm whitespace-pre-wrap">{ticket.description}</p>
+          <div className="grid sm:grid-cols-2 gap-2"><label className="text-xs text-ink-500">Estado<select className="select mt-1" value={ticket.status} onChange={e=>updateTicket.mutate({id:ticket.id,data:{status:e.target.value}})}><option value="open">Abierto</option><option value="in_progress">En progreso</option><option value="waiting_user">Esperando usuario</option><option value="resolved">Resuelto</option><option value="closed">Cerrado</option></select></label><label className="text-xs text-ink-500">Prioridad<select className="select mt-1" value={ticket.priority} onChange={e=>updateTicket.mutate({id:ticket.id,data:{priority:e.target.value}})}><option value="low">Baja</option><option value="normal">Normal</option><option value="high">Alta</option><option value="urgent">Urgente</option></select></label></div>
+          {!!ticket.messages?.length && <div className="rounded-lg bg-ink-50 p-3 space-y-2">{ticket.messages.map((message,index)=><div key={index} className="text-sm"><div className="text-xs text-ink-500">{message.author_role} · {new Date(message.created_at).toLocaleString()}</div>{message.message}</div>)}</div>}
+          <div className="flex flex-col sm:flex-row gap-2"><input className="input flex-1" placeholder="Escribir respuesta al solicitante…" value={ticketReplies[ticket.id] || ""} onChange={e=>setTicketReplies(current=>({...current,[ticket.id]:e.target.value}))}/><button className="btn-primary btn-sm" disabled={updateTicket.isPending || !(ticketReplies[ticket.id] || "").trim()} onClick={()=>updateTicket.mutate({id:ticket.id,data:{message:ticketReplies[ticket.id]}})}>Enviar respuesta</button></div>
+        </article>)}
+        {!support.data?.items.length && <p className="text-sm text-ink-500">No hay solicitudes para este filtro.</p>}
+        <Pager offset={offset} total={support.data?.total ?? 0} totalPages={Math.max(1,Math.ceil((support.data?.total ?? 0)/25))} onChange={setOffset}/>
+      </div>}
+      {error && <p className="text-sm text-rose-600">{error}</p>}
+    </div>}
+
+    {tab === "settings" && <div className="space-y-4">
+      <div><h3 className="font-bold">Configuración global</h3><p className="text-xs text-ink-500">Preferencias centralizadas de la plataforma. El modo de mantenimiento y los avisos quedan almacenados para su aplicación en los flujos correspondientes.</p></div>
+      {settings.isLoading ? <p>Cargando configuración…</p> : settings.isError ? <p className="text-rose-600">No se pudo cargar la configuración.</p> : settingForm && <div className="max-w-3xl space-y-4">
+        <ToggleSetting label="Modo mantenimiento" description="Marca la plataforma como en mantenimiento para los flujos que consulten esta preferencia." checked={settingForm.maintenance_mode} onChange={v=>setSettingForm({...settingForm,maintenance_mode:v})}/>
+        <ToggleSetting label="Registro público habilitado" description="Controla los formularios públicos de registro de pacientes y clínicas." checked={settingForm.public_registration_enabled} onChange={v=>setSettingForm({...settingForm,public_registration_enabled:v})}/>
+        <ToggleSetting label="Aviso global habilitado" description="Activa el aviso informativo de la plataforma." checked={settingForm.announcement_enabled} onChange={v=>setSettingForm({...settingForm,announcement_enabled:v})}/>
+        <div><label className="label">Mensaje del aviso</label><textarea className="input min-h-24" maxLength={500} value={settingForm.announcement_message} onChange={e=>setSettingForm({...settingForm,announcement_message:e.target.value})}/></div>
+        <div><label className="label">Idioma predeterminado</label><select className="select max-w-xs" value={settingForm.default_language} onChange={e=>setSettingForm({...settingForm,default_language:e.target.value as PlatformSettings["default_language"]})}><option value="en">English</option><option value="es">Español</option><option value="pt">Português</option><option value="fr">Français</option></select></div>
+        <div className="flex justify-end"><button className="btn-primary" disabled={saveSettings.isPending} onClick={()=>saveSettings.mutate()}>{saveSettings.isPending ? "Guardando…" : "Guardar configuración"}</button></div>
+      </div>}
+      {error && <p className="text-sm text-rose-600">{error}</p>}
+    </div>}
+
     {tab === "operations" && <div className="space-y-4">
       <div className="flex items-center gap-2"><ShieldCheck className="w-5 h-5 text-brand-600"/><div><h3 className="font-bold">Estado operativo</h3><p className="text-xs text-ink-500">Indicadores derivados de la base de datos; no sustituyen una monitorización externa.</p></div><button className="btn-secondary btn-sm ml-auto" onClick={()=>operations.refetch()}>Actualizar</button></div>
       {operations.isLoading ? <p>Cargando estado…</p> : operations.isError ? <p className="text-rose-600">No se pudo consultar el estado operativo.</p> : operations.data && <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -163,6 +220,7 @@ export default function SuperAdminConsole() {
   </section>;
 }
 
+function ToggleSetting({label,description,checked,onChange}:{label:string;description:string;checked:boolean;onChange:(value:boolean)=>void}) { return <label className="flex items-start gap-3 rounded-xl border border-ink-100 p-4 cursor-pointer"><input type="checkbox" className="mt-1" checked={checked} onChange={e=>onChange(e.target.checked)}/><span><b className="text-sm">{label}</b><span className="block text-xs text-ink-500">{description}</span></span></label>; }
 function Field({label,value,onChange,type="text",disabled=false}:{label:string;value:string;onChange:(v:string)=>void;type?:string;disabled?:boolean}) {
   return <div><label className="label">{label}</label><input className="input" type={type} min={type==="number" ? "0" : undefined} step={type==="number" ? "any" : undefined} disabled={disabled} value={value} onChange={e=>onChange(e.target.value)}/></div>;
 }
