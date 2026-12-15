@@ -255,7 +255,7 @@ export default function Appointments() {
                     </a>
                   )}
                   {/* Staff-only quick actions */}
-                  {isAdmin && a.status === "pending" && (
+                  {(isAdmin || isDoctor) && a.status === "pending" && (
                     <button
                       className="btn-secondary btn-sm"
                       disabled={updateStatus.isPending}
@@ -264,7 +264,7 @@ export default function Appointments() {
                       <Check className="w-3.5 h-3.5" /> Confirmar
                     </button>
                   )}
-                  {isAdmin && a.status === "confirmed" && (
+                  {(isAdmin || isDoctor) && a.status === "confirmed" && (
                     <button
                       className="btn-secondary btn-sm"
                       disabled={checkIn.isPending}
