@@ -4,7 +4,13 @@ import uuid
 
 
 def _headers(token):
-    return {"Authorization": f"Bearer {token}"}
+    # TestClient uses the shared `testserver` host, which cannot identify a
+    # clinic by subdomain. Pin every workflow request to the bootstrap tenant
+    # so tenant resolution matches the tenant embedded in the admin JWT.
+    return {
+        "Authorization": f"Bearer {token}",
+        "X-Tenant-Slug": "demo",
+    }
 
 
 def _seed_completed_appointment(client, token):
