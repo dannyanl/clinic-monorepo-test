@@ -65,4 +65,4 @@ export const updateRecord = (id: number, data: Partial<{
   api.patch<MedicalRecord>(`/medical-records/${id}`, data).then((r) => r.data);
 
 export const getPrescriptionPDF = (recordId: number): Promise<Blob> =>
-  api.get(`/medical-records/${recordId}/prescription.pdf`, { responseType: "blob" }).then((r) => r.data);
+  api.get(`/medical-records/${recordId}/pdf`, { responseType: "blob" }).then((r) => r.data);
