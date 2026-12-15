@@ -185,7 +185,12 @@ def list_tenants(db: Session = Depends(get_db)):
 
 @router.post("/tenants", response_model=SuperAdminTenantOut, status_code=201,
              dependencies=[Depends(require_superadmin)])
-def create_tenant(payload: TenantCreateSA, db: Session = Depends(get_db)):
+def create_tenant(
+    payload: TenantCreateSA, request: Request, db: Session = Depends(get_db),
+    actor: User = Depends(get_current_active_user),
+):
+    if not db.query(SaaSPlan).filter(SaaSPlan.code == payload.plan, SaaSPlan.is_active.is_(True)).first():
+        raise HTTPException(422, "Select an active SaaS plan")
     if db.query(Tenant).filter(Tenant.slug == payload.subdomain).first():
         raise HTTPException(409, "Subdomain already in use")
     if db.query(User).filter(User.email == payload.admin_email).first():
@@ -211,6 +216,10 @@ def create_tenant(payload: TenantCreateSA, db: Session = Depends(get_db)):
         email_verified=True,
     )
     db.add(admin_user)
+    db.flush()
+    _audit_event(db, actor.id, "tenant.created", "tenant", t.id, request, {
+        "plan": t.plan, "admin_user_id": admin_user.id,
+    })
     db.commit()
     db.refresh(t)
     return _to_out(t)
@@ -230,7 +239,7 @@ def update_tenant(
     if payload.name is not None:
         t.name = payload.name
     if payload.plan is not None:
-        plan = db.query(SaaSPlan).filter(SaaSPlan.code == payload.plan).first()
+        plan = db.query(SaaSPlan).filter(SaaSPlan.code == payload.plan, SaaSPlan.is_active.is_(True)).first()
         if not plan:
             raise HTTPException(422, "Unknown SaaS plan")
         subscription = db.query(SaaSSubscription).filter(
