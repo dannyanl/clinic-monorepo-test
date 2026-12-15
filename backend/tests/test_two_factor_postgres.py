@@ -57,7 +57,7 @@ def test_postgres_migrations_reach_current_head():
         revision = db.execute(
             text("SELECT version_num FROM alembic_version")
         ).scalar_one()
-        assert revision == "0034_platform_admin"
+        assert revision == "0035_clinic_service_catalog"
 
         columns = {
             column["name"]
