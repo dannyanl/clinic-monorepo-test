@@ -83,6 +83,34 @@ def test_completed_appointment_can_be_invoiced_from_tenant_service_catalog(clien
     assert Decimal(body["total"]) == Decimal("49.50")
     assert body["items"][0]["description"] == service.json()["name"]
 
+    # The completed visit continues through partial and full cash settlement.
+    partial = client.post(
+        f"/api/v1/clinic-invoices/{body['id']}/payments",
+        headers=_headers(admin_token),
+        json={"amount": "20.00", "method": "cash", "reference": "DEMO-PARTIAL"},
+    )
+    assert partial.status_code == 201, partial.text
+    assert partial.json()["status"] == "partially_paid"
+    assert Decimal(partial.json()["amount_paid"]) == Decimal("20.00")
+    assert Decimal(partial.json()["balance_due"]) == Decimal("29.50")
+
+    overpayment = client.post(
+        f"/api/v1/clinic-invoices/{body['id']}/payments",
+        headers=_headers(admin_token),
+        json={"amount": "30.00", "method": "cash"},
+    )
+    assert overpayment.status_code == 409
+
+    settlement = client.post(
+        f"/api/v1/clinic-invoices/{body['id']}/payments",
+        headers=_headers(admin_token),
+        json={"amount": "29.50", "method": "cash", "reference": "DEMO-FINAL"},
+    )
+    assert settlement.status_code == 201, settlement.text
+    assert settlement.json()["status"] == "paid"
+    assert Decimal(settlement.json()["amount_paid"]) == Decimal("49.50")
+    assert Decimal(settlement.json()["balance_due"]) == Decimal("0.00")
+
     duplicate = client.post(
         f"/api/v1/clinic-invoices/from-appointment/{appointment_id}",
         headers=_headers(admin_token),
