@@ -28,6 +28,7 @@ from .policy import ReminderPolicy, ReminderDelivery, NoShowEvent
 from .compliance import PHIAccessLog, PrivacyPolicy, PolicyAcceptance, DataExportRequest
 from .saas_billing import SaaSPlan, SaaSSubscription, SaaSInvoice, SaaSUsageCounter
 from .clinic_billing import ClinicInvoice, ClinicInvoiceItem, ClinicInvoicePayment, InsuranceClaim
+from .platform_admin import PlatformSetting, SupportTicket
 
 __all__ = [
     "TenantNetwork", "Tenant", "TenantMembership",
@@ -50,4 +51,5 @@ __all__ = [
     "PHIAccessLog", "PrivacyPolicy", "PolicyAcceptance", "DataExportRequest",
     "SaaSPlan", "SaaSSubscription", "SaaSInvoice", "SaaSUsageCounter",
     "ClinicInvoice", "ClinicInvoiceItem", "ClinicInvoicePayment", "InsuranceClaim",
+    "PlatformSetting", "SupportTicket",
 ]
