@@ -164,6 +164,7 @@ def _issue_tokens(db: Session, user: User, request: Request,
 def register_patient(request: Request, payload: PatientRegisterRequest,
                      background: BackgroundTasks, db: Session = Depends(get_db)):
     """Patient self-registration — can choose a clinic at signup."""
+    _ensure_public_registration_enabled(db)
     if db.query(User).filter(func.lower(User.email) == payload.email).first():
         raise HTTPException(status.HTTP_409_CONFLICT, "Email already registered")
 
@@ -208,6 +209,7 @@ def register_patient(request: Request, payload: PatientRegisterRequest,
 def register_admin(request: Request, payload: AdminRegisterRequest,
                    background: BackgroundTasks, db: Session = Depends(get_db)):
     """Provision a pending clinic and owner; activation happens only after email verification."""
+    _ensure_public_registration_enabled(db)
     if not settings.ALLOW_PUBLIC_CLINIC_REGISTRATION:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -366,6 +368,7 @@ def register_staff(request: Request, payload: StaffRegisterRequest,
 @limiter.limit("20/hour")
 def register(request: Request, payload: RegisterRequest, background: BackgroundTasks,
              db: Session = Depends(get_db)):
+    _ensure_public_registration_enabled(db)
     if db.query(User).filter(User.email == payload.email).first():
         raise HTTPException(status.HTTP_409_CONFLICT, "Email already registered")
     user = User(
