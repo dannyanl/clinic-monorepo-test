@@ -135,11 +135,13 @@ def get_stats(db: Session = Depends(get_db)):
     appointments_month = db.query(func.count(Appointment.id)).filter(
         Appointment.starts_at >= month_start_dt, Appointment.starts_at < next_month_dt
     ).scalar() or 0
+    month_start_naive = datetime.combine(month_start, datetime.min.time())
+    next_month_naive = datetime.combine(next_month, datetime.min.time())
     revenue_rows = db.query(
         Payment.currency, func.coalesce(func.sum(Payment.amount), 0)
     ).join(Appointment, Appointment.id == Payment.appointment_id).filter(
-        Payment.created_at >= month_start_dt,
-        Payment.created_at < next_month_dt,
+        Payment.created_at >= month_start_naive,
+        Payment.created_at < next_month_naive,
         Payment.status == PaymentStatus.PAID.value,
     ).group_by(Payment.currency).all()
     revenue_by_currency = {
@@ -476,14 +478,15 @@ def list_global_audit(
 
 @router.get("/operations/overview", dependencies=[Depends(require_superadmin)])
 def operations_overview(db: Session = Depends(get_db)):
-    now = datetime.now(timezone.utc).replace(tzinfo=None)
-    since = now - timedelta(hours=24)
+    now_utc = datetime.now(timezone.utc)
+    now_naive = now_utc.replace(tzinfo=None)
+    since = now_naive - timedelta(hours=24)
     return {
         "clinics_total": int(db.query(func.count(Tenant.id)).scalar() or 0),
         "clinics_active": int(db.query(func.count(Tenant.id)).filter(Tenant.status == "active").scalar() or 0),
         "clinics_suspended": int(db.query(func.count(Tenant.id)).filter(Tenant.status == "suspended").scalar() or 0),
         "clinics_pending_deletion": int(db.query(func.count(Tenant.id)).filter(Tenant.status == "deletion_pending").scalar() or 0),
-        "users_locked": int(db.query(func.count(User.id)).filter(User.locked_until.is_not(None), User.locked_until > now).scalar() or 0),
+        "users_locked": int(db.query(func.count(User.id)).filter(User.locked_until.is_not(None), User.locked_until > now_utc).scalar() or 0),
         "audit_events_24h": int(db.query(func.count(ActivityLog.id)).filter(ActivityLog.created_at >= since).scalar() or 0),
         "subscriptions_past_due": int(db.query(func.count(SaaSSubscription.id)).filter(SaaSSubscription.status == "past_due").scalar() or 0),
     }
