@@ -19,7 +19,7 @@ def _superadmin_headers():
 def _make_user(role="doctor", tenant_id=None):
     suffix = uuid4().hex[:12]
     return User(
-        email=f"console-{suffix}@example.test",
+        email=f"console-{suffix}@example.com",
         full_name="Console Test User",
         hashed_password=hash_password("ConsoleTestPassword123!"),
         role=role, tenant_id=tenant_id, is_active=True, email_verified=True,
