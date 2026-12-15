@@ -68,6 +68,9 @@ def test_completed_appointment_can_be_invoiced_from_tenant_service_catalog(clien
         "price": "45.00", "currency": "USD",
     })
     assert service.status_code == 201, service.text
+    visible_services = client.get("/api/v1/clinic-services", headers=_headers(admin_token))
+    assert visible_services.status_code == 200, visible_services.text
+    assert any(row["id"] == service.json()["id"] for row in visible_services.json()), visible_services.text
 
     invoice = client.post(
         f"/api/v1/clinic-invoices/from-appointment/{appointment_id}",
