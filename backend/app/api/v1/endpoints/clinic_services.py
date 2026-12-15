@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 
 from app.api.v1.dependencies.auth import get_current_active_user, require_permission
 from app.core.permissions import Role
+from app.core.audit import log_activity
 from app.core.tenant_guard import block_superadmin_phi
 from app.database.database import get_db
 from app.models import ClinicService, User
@@ -50,6 +51,7 @@ def create_service(
     db.add(service)
     db.commit()
     db.refresh(service)
+    log_activity(db, user_id=me.id, action="clinic_service.create", entity="clinic_service", entity_id=service.id, request=request, metadata={"category": service.category, "currency": service.currency})
     return service
 
 
@@ -68,6 +70,9 @@ def update_service(
     if not service:
         raise HTTPException(404, "Service not found")
     changes = payload.model_dump(exclude_unset=True)
+    for required_field in ("name", "category", "duration_minutes", "price", "currency", "is_active"):
+        if required_field in changes and changes[required_field] is None:
+            raise HTTPException(422, f"{required_field} cannot be null")
     if "name" in changes and changes["name"] is not None:
         changes["name"] = changes["name"].strip()
         duplicate = db.query(ClinicService.id).filter(
@@ -83,6 +88,7 @@ def update_service(
         setattr(service, key, value)
     db.commit()
     db.refresh(service)
+    log_activity(db, user_id=me.id, action="clinic_service.update", entity="clinic_service", entity_id=service.id, request=request, metadata={"changed_fields": sorted(changes.keys())})
     return service
 
 
@@ -103,4 +109,5 @@ def archive_service(
     service.is_active = False
     db.commit()
     db.refresh(service)
+    log_activity(db, user_id=me.id, action="clinic_service.archive", entity="clinic_service", entity_id=service.id)
     return service
