@@ -62,3 +62,13 @@ export const updateUser = (id: number, data: Partial<{ full_name: string; role: 
 // ─── Admin logs ──────────────────────────────────────────────
 export const listLogs = () =>
   api.get<any[]>("/admin/logs").then((r) => r.data);
+
+export interface ClinicOperations {
+  period: { from: string; to: string };
+  appointments: { total: number; completed: number; cancelled: number; no_show: number; pending: number; confirmed: number; checked_in: number; completion_rate: number; no_show_rate: number };
+  staff: { total: number; active: number; inactive: number };
+  doctors: { doctor_id: number; doctor_name: string; appointments: number; completed: number; no_show: number }[];
+  locations: { location_id: number; location_name: string; appointments: number }[];
+}
+export const getClinicOperations = (from: string, to: string) =>
+  api.get<ClinicOperations>("/reports/clinic-operations", { params: { from_date: from, to_date: to } }).then(r => r.data);
