@@ -357,3 +357,105 @@ def update_insurance_claim(claim_id: int, payload: InsuranceClaimUpdate, request
     db.commit()
     db.refresh(claim)
     return claim
+
+
+# ---- Appointment-to-invoice workflow bridge ----
+from pydantic import BaseModel, Field
+
+
+class AppointmentInvoiceCreate(BaseModel):
+    service_ids: list[int] = Field(min_length=1, max_length=30)
+    tax_rate: Decimal = Field(default=Decimal("0.00"), ge=0, le=100, max_digits=5, decimal_places=2)
+    discount_total: Decimal = Field(default=Decimal("0.00"), ge=0, max_digits=12, decimal_places=2)
+    due_date: date | None = None
+    notes: str | None = Field(default=None, max_length=2000)
+
+
+@router.post("/from-appointment/{appointment_id}", response_model=InvoiceOut, status_code=201,
+             dependencies=[Depends(require_permission("payments", "write", "admin", "receptionist"))])
+def create_invoice_from_appointment(
+    appointment_id: int, payload: AppointmentInvoiceCreate, request: Request,
+    user: User = Depends(get_current_active_user), db: Session = Depends(get_db),
+):
+    """Create one immutable-price invoice from active clinic services for a completed appointment."""
+    from app.models import ClinicService
+
+    block_superadmin_phi(user)
+    tenant_ids = tenant_scope_ids(user, db)
+    appointment = db.query(Appointment).filter(
+        Appointment.id == appointment_id,
+        Appointment.tenant_id.in_(tenant_ids),
+        Appointment.deleted_at.is_(None),
+    ).with_for_update().first()
+    if not appointment:
+        raise HTTPException(404, "Appointment not found")
+    if appointment.status != "completed":
+        raise HTTPException(409, "An invoice can only be created after the appointment is completed")
+    if (not appointment.patient or appointment.patient.deleted_at is not None
+            or appointment.patient.tenant_id != appointment.tenant_id
+            or not appointment.doctor or appointment.doctor.tenant_id != appointment.tenant_id):
+        raise HTTPException(404, "Appointment not found")
+    if db.query(ClinicInvoice.id).filter(
+        ClinicInvoice.tenant_id == appointment.tenant_id,
+        ClinicInvoice.appointment_id == appointment.id,
+    ).first():
+        raise HTTPException(409, "An invoice already exists for this appointment")
+
+    # Reject duplicate IDs rather than silently charging a service twice.
+    service_ids = payload.service_ids
+    if len(set(service_ids)) != len(service_ids):
+        raise HTTPException(422, "Duplicate service IDs are not allowed")
+    services = db.query(ClinicService).filter(
+        ClinicService.id.in_(service_ids),
+        ClinicService.tenant_id == appointment.tenant_id,
+        ClinicService.is_active.is_(True),
+    ).all()
+    if len(services) != len(service_ids):
+        raise HTTPException(404, "One or more active clinic services were not found")
+    currencies = {service.currency.upper() for service in services}
+    if len(currencies) != 1:
+        raise HTTPException(409, "All invoiced services must use the same currency")
+
+    invoice_items = []
+    subtotal = Decimal("0.00")
+    tax_total = Decimal("0.00")
+    for service in services:
+        unit_price = _money(Decimal(service.price))
+        line_tax = _money(unit_price * payload.tax_rate / Decimal("100"))
+        subtotal += unit_price
+        tax_total += line_tax
+        invoice_items.append(ClinicInvoiceItem(
+            description=service.name[:255], quantity=Decimal("1.00"),
+            unit_price=unit_price, tax_rate=payload.tax_rate,
+            line_subtotal=unit_price, line_tax=line_tax,
+            line_total=unit_price + line_tax,
+        ))
+    subtotal, tax_total = _money(subtotal), _money(tax_total)
+    discount = _money(payload.discount_total)
+    total = _money(subtotal + tax_total - discount)
+    if total < 0:
+        raise HTTPException(422, "Discount cannot exceed subtotal plus tax")
+    issue_date = date.today()
+    if payload.due_date and payload.due_date < issue_date:
+        raise HTTPException(422, "Due date cannot be earlier than issue date")
+
+    invoice = ClinicInvoice(
+        tenant_id=appointment.tenant_id, patient_id=appointment.patient_id,
+        appointment_id=appointment.id,
+        invoice_number=f"CL-{appointment.tenant_id}-{uuid.uuid4().hex[:10].upper()}",
+        currency=next(iter(currencies)), status="issued",
+        subtotal=subtotal, tax_total=tax_total, discount_total=discount,
+        total=total, amount_paid=Decimal("0.00"), issue_date=issue_date,
+        due_date=payload.due_date, notes=payload.notes, created_by_id=user.id,
+        items=invoice_items,
+    )
+    db.add(invoice)
+    db.flush()
+    log_phi(
+        db, user_id=user.id, patient_id=appointment.patient_id, action="create",
+        resource="clinic_invoice", resource_id=invoice.id,
+        tenant_id=appointment.tenant_id, request=request,
+    )
+    db.commit()
+    db.refresh(invoice)
+    return _invoice_out(invoice)
