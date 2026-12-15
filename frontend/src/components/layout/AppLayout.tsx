@@ -36,6 +36,7 @@ export default function AppLayout() {
 
   const MAIN_NAV: NavItemDef[] = [
     { to: "/dashboard",       labelKey: "nav.dashboard",      icon: LayoutDashboard,  roles: ["superadmin","admin","doctor","receptionist","patient"] },
+    { to: "/support",         labelKey: "Ayuda y soporte",      icon: HelpCircle,        roles: ["superadmin","admin","doctor","receptionist","patient"] },
     { to: "/my-health",       labelKey: "Mi salud",              icon: HeartPulse,        roles: ["patient"] },
     { to: "/my-documents",    labelKey: "Mis documentos",        icon: FolderOpen,        roles: ["patient"] },
     { to: "/appointments",    labelKey: "nav.appointments",   icon: CalendarDays,     roles: ["admin","doctor","receptionist","patient"], resource: "appointments" },
