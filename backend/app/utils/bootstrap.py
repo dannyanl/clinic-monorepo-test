@@ -17,6 +17,13 @@ def ensure_superadmin(db: Session) -> None:
     from app.core.permissions import Role
     superadmin = db.query(User).filter(User.role == Role.SUPERADMIN).first()
     if superadmin:
+        if settings.RESET_SUPERADMIN_PASSWORD:
+            superadmin.hashed_password = hash_password(settings.SUPERADMIN_PASSWORD)
+            superadmin.failed_login_attempts = 0
+            superadmin.locked_until = None
+            superadmin.token_version += 1
+            db.commit()
+            log.warning("superadmin_password_reset", note="One-time reset flag is enabled; disable it after this deployment.")
         return
 
     # Create the superadmin user (no tenant)
