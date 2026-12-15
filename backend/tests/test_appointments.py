@@ -610,7 +610,7 @@ def test_appointment_confirmation_notification_is_sent_after_confirmation_not_bo
     try:
         assert db.query(NotificationLog).filter(
             NotificationLog.recipient == recipient,
-            NotificationLog.subject == "Confirmación de turno",
+            NotificationLog.subject == "Appointment Confirmation",
         ).count() == 1
     finally:
         db.close()
