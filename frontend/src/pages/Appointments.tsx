@@ -338,7 +338,12 @@ export default function Appointments() {
         })}
       </div>
 
-      <PostConsultationModal\n        appointment={consultationAppointment}\n        onClose={() => setConsultationAppointment(null)}\n      />\n\n      {/* Create appointment modal */}
+      <PostConsultationModal
+        appointment={consultationAppointment}
+        onClose={() => setConsultationAppointment(null)}
+      />
+
+      {/* Create appointment modal */}
       <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Reservar turno" size="lg">
         <div className="space-y-5">
           {/* Step 1: Type */}
