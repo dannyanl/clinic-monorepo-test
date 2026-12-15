@@ -166,7 +166,7 @@ def test_superadmin_can_manage_plan_catalog_and_changes_are_audited(client):
 
 def test_support_inbox_and_platform_settings_are_superadmin_controlled(client, admin_token):
     created = client.post(
-        "/api/v1/superadmin/support/tickets",
+        "/api/v1/support/tickets",
         headers={"Authorization": f"Bearer {admin_token}"},
         json={
             "subject": "Need help configuring clinic",
