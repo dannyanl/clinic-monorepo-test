@@ -36,6 +36,25 @@ def list_services(
     query = db.query(ClinicService).filter(ClinicService.tenant_id == tenant_id)
     if not include_inactive:
         query = query.filter(ClinicService.is_active.is_(True))
+    # Temporary diagnostic: distinguish a tenant mismatch from a request DB
+    # session/engine mismatch. Remove after the failing integration test is fixed.
+    all_count = db.query(ClinicService).count()
+    tenant_count = db.query(ClinicService).filter(
+        ClinicService.tenant_id == tenant_id
+    ).count()
+    print(
+        "CLINIC_SERVICE_LIST_DIAGNOSTIC",
+        {
+            "user_id": me.id,
+            "user_tenant_id": me.tenant_id,
+            "request_tenant_id": getattr(request.state, "tenant_id", None),
+            "query_tenant_id": tenant_id,
+            "all_count": all_count,
+            "tenant_count": tenant_count,
+            "active_count": query.count(),
+            "db_bind": str(db.get_bind().url).split("@")[-1],
+        },
+    )
     return query.order_by(ClinicService.category, ClinicService.name).all()
 
 
