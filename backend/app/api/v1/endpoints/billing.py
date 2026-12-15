@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+import json
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
@@ -9,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.api.v1.dependencies.auth import get_current_active_user, require_superadmin
 from app.config.settings import settings
 from app.database.database import get_db
-from app.models import SaaSInvoice, SaaSPlan, SaaSSubscription, Tenant, User, WebhookEvent
+from app.models import ActivityLog, SaaSInvoice, SaaSPlan, SaaSSubscription, Tenant, User, WebhookEvent
 from app.services.saas_billing_service import get_tenant_plan, get_usage_snapshot
 
 router = APIRouter()
@@ -317,18 +318,31 @@ def list_admin_plans(db: Session = Depends(get_db)):
 
 
 @router.post("/admin/plans", dependencies=[Depends(require_superadmin)], status_code=201)
-def create_plan(payload: PlanCreate, db: Session = Depends(get_db)):
+def create_plan(
+    payload: PlanCreate, request: Request, db: Session = Depends(get_db),
+    actor: User = Depends(get_current_active_user),
+):
     if db.query(SaaSPlan).filter(SaaSPlan.code == payload.code).first():
         raise HTTPException(409, "Plan code already exists")
     plan = SaaSPlan(**payload.model_dump())
     db.add(plan)
+    db.flush()
+    db.add(ActivityLog(
+        user_id=actor.id, action="saas_plan.created", entity="saas_plan", entity_id=plan.id,
+        metadata_json=json.dumps({"code": plan.code, "name": plan.name}),
+        ip=request.client.host if request and request.client else None,
+        user_agent=request.headers.get("user-agent") if request else None,
+    ))
     db.commit()
     db.refresh(plan)
     return _plan_out(plan)
 
 
 @router.patch("/admin/plans/{plan_id}", dependencies=[Depends(require_superadmin)])
-def update_plan(plan_id: int, payload: PlanUpdate, db: Session = Depends(get_db)):
+def update_plan(
+    plan_id: int, payload: PlanUpdate, request: Request, db: Session = Depends(get_db),
+    actor: User = Depends(get_current_active_user),
+):
     plan = db.get(SaaSPlan, plan_id)
     if not plan:
         raise HTTPException(404, "Plan not found")
@@ -336,6 +350,12 @@ def update_plan(plan_id: int, payload: PlanUpdate, db: Session = Depends(get_db)
         if key == "currency" and value is not None:
             value = value.upper()
         setattr(plan, key, value)
+    db.add(ActivityLog(
+        user_id=actor.id, action="saas_plan.updated", entity="saas_plan", entity_id=plan.id,
+        metadata_json=json.dumps({"code": plan.code, "changed_fields": list(payload.model_dump(exclude_unset=True).keys())}),
+        ip=request.client.host if request and request.client else None,
+        user_agent=request.headers.get("user-agent") if request else None,
+    ))
     db.commit()
     db.refresh(plan)
     return _plan_out(plan)
