@@ -13,9 +13,9 @@ from sqlalchemy.orm import Session, joinedload
 from app.api.v1.dependencies.auth import get_current_active_user, require_permission
 from app.core.permissions import Role
 from app.core.security import hash_password
-from app.core.tenant_guard import assert_own_tenant, block_superadmin_phi
+from app.core.tenant_guard import assert_own_tenant, assert_location_tenant, block_superadmin_phi
 from app.database.database import get_db
-from app.models import ClinicRole, Doctor, RefreshToken, Specialty, User
+from app.models import ClinicRole, Doctor, Location, RefreshToken, Specialty, User
 from app.services.saas_billing_service import assert_plan_limit
 
 router = APIRouter()
@@ -34,6 +34,8 @@ class StaffOut(BaseModel):
     created_at: str
     doctor_id: Optional[int] = None
     specialty: Optional[str] = None
+    location_id: Optional[int] = None
+    location_name: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -49,7 +51,8 @@ class StaffCreateRequest(BaseModel):
     specialty_id: Optional[int] = None
     license_number: Optional[str] = None
     bio: Optional[str] = None
-    consultation_fee: float = 0.0
+    consultation_fee: float = Field(default=0.0, ge=0)
+    location_id: Optional[int] = None
 
 
 class StaffUpdateRequest(BaseModel):
@@ -58,15 +61,21 @@ class StaffUpdateRequest(BaseModel):
     role: Optional[str] = Field(None, pattern="^(doctor|receptionist|nurse|pharmacist)$")
     clinic_role_id: Optional[int] = None
     is_active: Optional[bool] = None
+    location_id: Optional[int] = None
 
 
 def _to_out(u: User) -> StaffOut:
     doctor_id = None
     specialty = None
+    location_id = None
+    location_name = None
     if u.doctor:
         doctor_id = u.doctor.id
         if u.doctor.specialty:
             specialty = u.doctor.specialty.name
+        location_id = u.doctor.location_id
+        if u.doctor.location:
+            location_name = u.doctor.location.name
     return StaffOut(
         id=u.id,
         full_name=u.full_name,
@@ -78,6 +87,8 @@ def _to_out(u: User) -> StaffOut:
         created_at=u.created_at.isoformat() if u.created_at else "",
         doctor_id=doctor_id,
         specialty=specialty,
+        location_id=location_id,
+        location_name=location_name,
     )
 
 
@@ -106,6 +117,7 @@ def list_staff(
         db.query(User)
         .options(
             joinedload(User.doctor).joinedload(Doctor.specialty),
+            joinedload(User.doctor).joinedload(Doctor.location),
         )
         .filter(
             User.tenant_id == me.tenant_id,
@@ -161,6 +173,7 @@ def create_staff(
 
     # If role is doctor, create Doctor profile
     if base_role == "doctor":
+        assert_location_tenant(db, payload.location_id, me.tenant_id)
         if not payload.specialty_id:
             raise HTTPException(400, "specialty_id is required for doctor role")
         if not payload.license_number:
@@ -173,6 +186,7 @@ def create_staff(
             license_number=payload.license_number,
             bio=payload.bio,
             consultation_fee=payload.consultation_fee,
+            location_id=payload.location_id,
             tenant_id=me.tenant_id,
         )
         db.add(doctor)
@@ -211,6 +225,11 @@ def update_staff(
         raise HTTPException(403, "This endpoint cannot grant privileged roles")
     if "clinic_role_id" in data:
         _validate_clinic_role(db, data["clinic_role_id"], u.tenant_id)
+    if "location_id" in data:
+        if not u.doctor:
+            raise HTTPException(400, "Only doctor profiles can be assigned to a clinic location")
+        assert_location_tenant(db, data["location_id"], u.tenant_id)
+        u.doctor.location_id = data.pop("location_id")
     security_changed = any(
         key in data and data[key] != getattr(u, key)
         for key in ("role", "is_active")
