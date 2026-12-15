@@ -213,7 +213,10 @@ def create_tenant(payload: TenantCreateSA, db: Session = Depends(get_db)):
 
 @router.patch("/tenants/{tid}", response_model=SuperAdminTenantOut,
               dependencies=[Depends(require_superadmin)])
-def update_tenant(tid: int, payload: TenantUpdateSA, db: Session = Depends(get_db)):
+def update_tenant(
+    tid: int, payload: TenantUpdateSA, request: Request,
+    db: Session = Depends(get_db), actor: User = Depends(get_current_active_user),
+):
     t = db.get(Tenant, tid)
     if not t:
         raise HTTPException(404, "Tenant not found")
@@ -222,7 +225,18 @@ def update_tenant(tid: int, payload: TenantUpdateSA, db: Session = Depends(get_d
     if payload.name is not None:
         t.name = payload.name
     if payload.plan is not None:
-        t.plan = payload.plan
+        plan = db.query(SaaSPlan).filter(SaaSPlan.code == payload.plan).first()
+        if not plan:
+            raise HTTPException(422, "Unknown SaaS plan")
+        subscription = db.query(SaaSSubscription).filter(
+            SaaSSubscription.tenant_id == t.id,
+            SaaSSubscription.status.in_(["incomplete", "trialing", "active", "past_due", "unpaid"]),
+        ).order_by(SaaSSubscription.created_at.desc()).first()
+        if subscription and subscription.provider_subscription_id:
+            raise HTTPException(409, "This clinic has provider-managed billing; change its plan through the billing provider first")
+        if subscription:
+            subscription.plan_id = plan.id
+        t.plan = plan.code
     if payload.is_active is not None:
         next_status = "active" if payload.is_active else "suspended"
         if t.status != next_status:
@@ -230,6 +244,9 @@ def update_tenant(tid: int, payload: TenantUpdateSA, db: Session = Depends(get_d
         t.status = next_status
     if payload.support_email is not None:
         t.branding_support_email = payload.support_email
+    _audit_event(db, actor.id, "tenant.updated", "tenant", t.id, request, {
+        "name": t.name, "plan": t.plan, "status": t.status,
+    })
     db.commit()
     db.refresh(t)
     return _to_out(t)
@@ -237,7 +254,10 @@ def update_tenant(tid: int, payload: TenantUpdateSA, db: Session = Depends(get_d
 
 @router.post("/tenants/{tid}/suspend", response_model=SuperAdminTenantOut,
              dependencies=[Depends(require_superadmin)])
-def suspend_tenant(tid: int, db: Session = Depends(get_db)):
+def suspend_tenant(
+    tid: int, request: Request, db: Session = Depends(get_db),
+    actor: User = Depends(get_current_active_user),
+):
     t = db.get(Tenant, tid)
     if not t:
         raise HTTPException(404, "Tenant not found")
@@ -247,6 +267,7 @@ def suspend_tenant(tid: int, db: Session = Depends(get_db)):
         raise HTTPException(400, "Tenant is already suspended")
     t.status = "suspended"
     _invalidate_tenant_sessions(db, t.id)
+    _audit_event(db, actor.id, "tenant.suspended", "tenant", t.id, request)
     db.commit()
     db.refresh(t)
     return _to_out(t)
@@ -254,7 +275,10 @@ def suspend_tenant(tid: int, db: Session = Depends(get_db)):
 
 @router.post("/tenants/{tid}/activate", response_model=SuperAdminTenantOut,
              dependencies=[Depends(require_superadmin)])
-def activate_tenant(tid: int, db: Session = Depends(get_db)):
+def activate_tenant(
+    tid: int, request: Request, db: Session = Depends(get_db),
+    actor: User = Depends(get_current_active_user),
+):
     t = db.get(Tenant, tid)
     if not t:
         raise HTTPException(404, "Tenant not found")
@@ -262,6 +286,7 @@ def activate_tenant(tid: int, db: Session = Depends(get_db)):
         raise HTTPException(409, "Use the restore endpoint for a clinic pending deletion")
     t.status = "active"
     _invalidate_tenant_sessions(db, t.id)
+    _audit_event(db, actor.id, "tenant.activated", "tenant", t.id, request)
     db.commit()
     db.refresh(t)
     return _to_out(t)
