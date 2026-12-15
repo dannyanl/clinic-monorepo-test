@@ -402,6 +402,16 @@ export default function StaffTab() {
                 </optgroup>
               </select>
             </div>
+            {form.role === "doctor" && (
+              <div>
+                <label className="label">Sede principal</label>
+                <select className="select" value={form.location_id ?? ""}
+                  onChange={(e) => setForm({ ...form, location_id: e.target.value ? Number(e.target.value) : undefined })}>
+                  <option value="">Sin sede asignada</option>
+                  {locations.map((location) => <option key={location.id} value={location.id}>{location.name}</option>)}
+                </select>
+              </div>
+            )}
           </div>
           {err && <div className="text-sm text-rose-600">{err}</div>}
           <div className="flex gap-2 justify-end">
