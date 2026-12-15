@@ -54,3 +54,13 @@ export const getPlatformSettings = () =>
   api.get<PlatformSettings>("/superadmin/settings").then(r => r.data);
 export const updatePlatformSettings = (data: Partial<PlatformSettings>) =>
   api.patch<PlatformSettings>("/superadmin/settings", data).then(r => r.data);
+
+export interface MySupportTicket {
+  id: number; subject: string; category: string; priority: string; status: string;
+  messages: { author_id: number; author_role: string; message: string; created_at: string }[];
+  created_at: string | null; updated_at: string | null;
+}
+export const createSupportTicket = (data: { subject: string; description: string; category: string }) =>
+  api.post("/support/tickets", data).then(r => r.data);
+export const listMySupportTickets = () =>
+  api.get<MySupportTicket[]>("/support/tickets/mine").then(r => r.data);
