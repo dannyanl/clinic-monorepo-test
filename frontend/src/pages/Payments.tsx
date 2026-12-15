@@ -47,7 +47,7 @@ export default function Payments() {
   });
   const appointmentsQuery = useQuery({
     queryKey: ["appointments-for-invoicing"],
-    queryFn: listAppointments,
+    queryFn: () => listAppointments(),
     enabled: canManage,
   });
   const servicesQuery = useQuery({
