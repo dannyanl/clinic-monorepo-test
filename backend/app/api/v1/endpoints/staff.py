@@ -15,7 +15,7 @@ from app.core.permissions import Role
 from app.core.security import hash_password
 from app.core.tenant_guard import assert_own_tenant, assert_location_tenant, block_superadmin_phi
 from app.database.database import get_db
-from app.models import ClinicRole, Doctor, Location, RefreshToken, Specialty, User
+from app.models import ClinicRole, Doctor, RefreshToken, Specialty, User
 from app.services.saas_billing_service import assert_plan_limit
 
 router = APIRouter()
