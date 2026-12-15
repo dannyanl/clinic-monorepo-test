@@ -57,6 +57,7 @@ class Settings(BaseSettings):
     TWO_FA_ISSUER: str = "Clinix Health Suite"
     TOTP_ENCRYPTION_KEY: str | None = None
     SUPERADMIN_PASSWORD: str = "SuperAdmin1234!"
+    RESET_SUPERADMIN_PASSWORD: bool = False
     SIGNED_LINK_SECRET: str = "change-me-signed"
     SIGNED_LINK_TTL_DAYS: int = 7
     NO_SHOW_GRACE_MINUTES: int = 20
