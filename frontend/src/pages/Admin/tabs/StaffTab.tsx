@@ -323,6 +323,14 @@ export default function StaffTab() {
                     placeholder="MN 12345" />
                 </div>
                 <div>
+                  <label className="label">Sede principal</label>
+                  <select className="select" value={form.location_id ?? ""}
+                    onChange={(e) => setForm({ ...form, location_id: e.target.value ? Number(e.target.value) : undefined })}>
+                    <option value="">Sin sede asignada</option>
+                    {locations.map((location) => <option key={location.id} value={location.id}>{location.name}</option>)}
+                  </select>
+                </div>
+                <div>
                   <label className="label">Honorario (USD)</label>
                   <input className="input" type="number" min={0} value={form.consultation_fee}
                     onChange={(e) => setForm({ ...form, consultation_fee: Number(e.target.value) })} />
