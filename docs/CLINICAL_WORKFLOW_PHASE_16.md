@@ -71,8 +71,8 @@ The invoice flow records payments; it does not require or configure a paid exter
 Latest verified code commit: `abeb93dd0e837513f8196f50bab5a7ec04552afd`.
 
 Both CI workflows passed:
-- Push: https://github.com/dannyanl/clinic-monorepo-test/actions/runs/49648999539
-- Pull request: https://github.com/dannyanl/clinic-monorepo-test/actions/runs/49649011181
+- Push: https://github.com/dannyanl/clinic-monorepo-test/actions/runs/49649731540
+- Pull request: https://github.com/dannyanl/clinic-monorepo-test/actions/runs/49649743925
 
 Results:
 - Backend: 291 passed, 7 skipped.
