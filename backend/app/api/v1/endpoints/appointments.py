@@ -19,6 +19,7 @@ from app.models import (
     AppointmentStatus,
     AppointmentType,
     Doctor,
+    MedicalRecord,
     Patient,
     User,
 )
@@ -598,8 +599,8 @@ def update_appointment(appt_id: int, payload: AppointmentUpdate,
                 AppointmentStatus.CONFIRMED, AppointmentStatus.CANCELLED,
             },
             AppointmentStatus.CONFIRMED: {
-                AppointmentStatus.CHECKED_IN, AppointmentStatus.COMPLETED,
-                AppointmentStatus.NO_SHOW, AppointmentStatus.CANCELLED,
+                AppointmentStatus.CHECKED_IN, AppointmentStatus.NO_SHOW,
+                AppointmentStatus.CANCELLED,
             },
             AppointmentStatus.CHECKED_IN: {
                 AppointmentStatus.COMPLETED, AppointmentStatus.NO_SHOW,
@@ -615,6 +616,16 @@ def update_appointment(appt_id: int, payload: AppointmentUpdate,
             AppointmentStatus.CONFIRMED, AppointmentStatus.CANCELLED,
         }:
             raise HTTPException(403, "Receptionists cannot complete or close appointments")
+        if new_status == AppointmentStatus.COMPLETED:
+            if current_status != AppointmentStatus.CHECKED_IN:
+                raise HTTPException(409, "Check in the appointment before completing the clinical encounter")
+            record_exists = db.query(MedicalRecord.id).filter(
+                MedicalRecord.appointment_id == a.id,
+                MedicalRecord.patient_id == a.patient_id,
+                MedicalRecord.doctor_id == a.doctor_id,
+            ).first()
+            if not record_exists:
+                raise HTTPException(409, "Save the clinical record before completing the appointment")
         data["status"] = new_status.value
 
     if any(key in data and data[key] is None for key in ("starts_at", "appointment_type", "is_telemedicine")):
