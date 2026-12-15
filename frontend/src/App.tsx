@@ -48,6 +48,7 @@ const Inventory = lazy(() => import("./pages/Inventory"));
 const Insurance = lazy(() => import("./pages/Insurance"));
 const Profile = lazy(() => import("./pages/Profile"));
 const ConsentsPage = lazy(() => import("./pages/Consents/ConsentsPage"));
+const SupportPage = lazy(() => import("./pages/Support/SupportPage"));
 
 const TwoFactorSetup = lazy(() => import("./pages/Account/TwoFactorSetup"));
 const PolicyAcceptance = lazy(() => import("./pages/Account/PolicyAcceptance"));
@@ -90,6 +91,7 @@ export default function App() {
           <Route element={<AppLayout />}>
             <Route path="/app" element={<Navigate to="/dashboard" replace />} />
             <Route path="/dashboard" element={<Dashboard />} />
+            <Route path="/support" element={<SupportPage />} />
             <Route path="/my-health" element={<PatientHealth />} />
             <Route path="/my-documents" element={<PatientDocuments />} />
             <Route path="/onboarding" element={<ClinicOnboardingPage />} />
