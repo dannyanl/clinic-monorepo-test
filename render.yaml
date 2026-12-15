@@ -1,0 +1,54 @@
+services:
+  - type: web
+    name: clinix-api
+    runtime: docker
+    region: virginia
+    plan: free
+    branch: audit/medical-files-consents
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    healthCheckPath: /health/ready
+    autoDeployTrigger: off
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: PROJECT_NAME
+        value: Clinix Health Suite
+      - key: API_V1_PREFIX
+        value: /api/v1
+      - key: ALGORITHM
+        value: HS256
+      - key: SECRET_KEY
+        generateValue: true
+      - key: SIGNED_LINK_SECRET
+        generateValue: true
+      - key: TOTP_ENCRYPTION_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: BACKEND_CORS_ORIGINS
+        sync: false
+      - key: PUBLIC_FRONTEND_URL
+        sync: false
+      - key: FIRST_ADMIN_EMAIL
+        sync: false
+      - key: FIRST_ADMIN_PASSWORD
+        sync: false
+      - key: SUPERADMIN_PASSWORD
+        sync: false
+
+  - type: web
+    name: clinix-web
+    runtime: docker
+    region: virginia
+    plan: free
+    branch: audit/medical-files-consents
+    dockerfilePath: ./frontend/Dockerfile
+    dockerContext: ./frontend
+    healthCheckPath: /healthz
+    autoDeployTrigger: off
+    envVars:
+      - key: VITE_API_URL
+        sync: false
