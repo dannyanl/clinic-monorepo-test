@@ -26,9 +26,6 @@ def list_services(
     db: Session = Depends(get_db),
     me: User = Depends(get_current_active_user),
 ):
-    # The authentication dependency resolves the active clinic for this request.
-    # Use that request-scoped tenant context rather than the user's home tenant;
-    # this also keeps clinic switching consistent with membership-based access.
     _clinic_admin(me)
     tenant_id = getattr(request.state, "tenant_id", None) or me.tenant_id
     if tenant_id is None or tenant_id != me.tenant_id:
@@ -36,25 +33,6 @@ def list_services(
     query = db.query(ClinicService).filter(ClinicService.tenant_id == tenant_id)
     if not include_inactive:
         query = query.filter(ClinicService.is_active.is_(True))
-    # Temporary diagnostic: distinguish a tenant mismatch from a request DB
-    # session/engine mismatch. Remove after the failing integration test is fixed.
-    all_count = db.query(ClinicService).count()
-    tenant_count = db.query(ClinicService).filter(
-        ClinicService.tenant_id == tenant_id
-    ).count()
-    print(
-        "CLINIC_SERVICE_LIST_DIAGNOSTIC",
-        {
-            "user_id": me.id,
-            "user_tenant_id": me.tenant_id,
-            "request_tenant_id": getattr(request.state, "tenant_id", None),
-            "query_tenant_id": tenant_id,
-            "all_count": all_count,
-            "tenant_count": tenant_count,
-            "active_count": query.count(),
-            "db_bind": str(db.get_bind().url).split("@")[-1],
-        },
-    )
     return query.order_by(ClinicService.category, ClinicService.name).all()
 
 
