@@ -11,6 +11,7 @@ import { Spinner } from "../components/ui/Spinner";
 import { api } from "../services/api";
 import { useAuthStore } from "../store/authStore";
 import { useI18n } from "../i18n";
+import PostConsultationModal from "../components/consultation/PostConsultationModal";
 
 const APPT_STATUS_LABEL: Record<string, string> = {
   pending: "Pendiente", confirmed: "Confirmado", cancelled: "Cancelado",
@@ -49,11 +50,13 @@ export default function Appointments() {
   const role = useAuthStore((s) => s.user?.role);
   const isPatient = role === "patient";
   const isAdmin = role === "admin" || role === "receptionist";
+  const isDoctor = role === "doctor";
   const qc = useQueryClient();
 
   const [statusFilter, setStatusFilter] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
   const [expanded, setExpanded] = useState<number | null>(null);
+  const [consultationAppointment, setConsultationAppointment] = useState<Appointment | null>(null);
 
   // Booking form
   const [form, setForm] = useState({
@@ -324,7 +327,7 @@ export default function Appointments() {
         })}
       </div>
 
-      {/* Create appointment modal */}
+      <PostConsultationModal\n        appointment={consultationAppointment}\n        onClose={() => setConsultationAppointment(null)}\n      />\n\n      {/* Create appointment modal */}
       <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Reservar turno" size="lg">
         <div className="space-y-5">
           {/* Step 1: Type */}
