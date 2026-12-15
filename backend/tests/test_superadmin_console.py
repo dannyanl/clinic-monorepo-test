@@ -2,7 +2,7 @@ from uuid import uuid4
 
 from app.core.security import create_access_token, hash_password
 from app.database.database import SessionLocal
-from app.models import ActivityLog, PlatformSetting, SupportTicket, Tenant, User
+from app.models import ActivityLog, Tenant, User
 
 
 def _superadmin_headers():
@@ -213,6 +213,11 @@ def test_support_inbox_and_platform_settings_are_superadmin_controlled(client, a
         "full_name": "Registration Disabled",
     })
     assert registration.status_code == 403, registration.text
+    restored = client.patch(
+        "/api/v1/superadmin/settings", headers=headers,
+        json={"public_registration_enabled": True},
+    )
+    assert restored.status_code == 200, restored.text
 
 
 def test_support_inbox_and_platform_settings_are_not_public(client, admin_token):
