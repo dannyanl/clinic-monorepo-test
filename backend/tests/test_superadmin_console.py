@@ -2,7 +2,7 @@ from uuid import uuid4
 
 from app.core.security import create_access_token, hash_password
 from app.database.database import SessionLocal
-from app.models import ActivityLog, Tenant, User
+from app.models import ActivityLog, PlatformSetting, SupportTicket, Tenant, User
 
 
 def _superadmin_headers():
@@ -161,3 +161,63 @@ def test_superadmin_can_manage_plan_catalog_and_changes_are_audited(client):
         assert [row[0] for row in actions] == ["saas_plan.created", "saas_plan.updated"]
     finally:
         db.close()
+
+
+
+def test_support_inbox_and_platform_settings_are_superadmin_controlled(client, admin_token):
+    created = client.post(
+        "/api/v1/superadmin/support/tickets",
+        headers={"Authorization": f"Bearer {admin_token}"},
+        json={
+            "subject": "Need help configuring clinic",
+            "description": "The clinic needs help with initial configuration.",
+            "category": "technical",
+        },
+    )
+    assert created.status_code == 201, created.text
+    ticket_id = created.json()["id"]
+
+    headers = _superadmin_headers()
+    inbox = client.get("/api/v1/superadmin/support/tickets?status=open", headers=headers)
+    assert inbox.status_code == 200, inbox.text
+    assert any(ticket["id"] == ticket_id for ticket in inbox.json()["items"])
+
+    updated = client.patch(
+        f"/api/v1/superadmin/support/tickets/{ticket_id}",
+        headers=headers,
+        json={"status": "in_progress", "priority": "high", "message": "We are reviewing your request."},
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["status"] == "in_progress"
+    assert updated.json()["priority"] == "high"
+    assert updated.json()["messages"][-1]["message"] == "We are reviewing your request."
+
+    saved = client.patch(
+        "/api/v1/superadmin/settings",
+        headers=headers,
+        json={
+            "public_registration_enabled": False,
+            "announcement_enabled": True,
+            "announcement_message": "Scheduled maintenance this weekend.",
+            "default_language": "es",
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["public_registration_enabled"] is False
+    assert saved.json()["announcement_enabled"] is True
+    assert saved.json()["default_language"] == "es"
+
+    registration = client.post("/api/v1/auth/register", json={
+        "email": f"disabled-{uuid4().hex}@clinic.app",
+        "password": "StrongPassword123!",
+        "full_name": "Registration Disabled",
+    })
+    assert registration.status_code == 403, registration.text
+
+
+def test_support_inbox_and_platform_settings_are_not_public(client, admin_token):
+    headers = {"Authorization": f"Bearer {admin_token}"}
+    inbox = client.get("/api/v1/superadmin/support/tickets", headers=headers)
+    settings = client.get("/api/v1/superadmin/settings", headers=headers)
+    assert inbox.status_code == 403
+    assert settings.status_code == 403
