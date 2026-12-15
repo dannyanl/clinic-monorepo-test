@@ -2,8 +2,8 @@
  * PostConsultationModal — aparece cuando el médico completa una consulta.
  * Permite registrar historia clínica, recetas y emitir certificados médicos.
  */
-import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ClipboardList, Pill, FileCheck, Plus, Trash2, Check,
   Printer, ExternalLink, AlertCircle,
@@ -77,6 +77,24 @@ export default function PostConsultationModal({ appointment, onClose }: Props) {
 
   const [err, setErr] = useState<string | null>(null);
 
+  const existingRecord = useQuery({
+    queryKey: ["ehr-appointment", appointment?.id],
+    queryFn: async () => {
+      const { data } = await api.get<{ id: number; appointment_id?: number | null }[]>(
+        `/medical-records/patient/${appointment!.patient_id}`,
+      );
+      return data.find((record) => record.appointment_id === appointment!.id) ?? null;
+    },
+    enabled: !!appointment,
+  });
+
+  useEffect(() => {
+    if (existingRecord.data) {
+      setSavedEhrId(existingRecord.data.id);
+      setTab("rx");
+    }
+  }, [existingRecord.data]);
+
   // ── Save EHR record ────────────────────────────────────────────────────────
   const saveEhr = useMutation({
     mutationFn: async () => {
@@ -92,6 +110,7 @@ export default function PostConsultationModal({ appointment, onClose }: Props) {
     onSuccess: (data) => {
       setSavedEhrId(data.id);
       qc.invalidateQueries({ queryKey: ["medical-records"] });
+      qc.invalidateQueries({ queryKey: ["ehr-appointment", appointment?.id] });
       setTab("rx");
     },
     onError: (e: any) => setErr(e?.response?.data?.detail ?? "Error al guardar la historia clínica"),
@@ -265,9 +284,9 @@ export default function PostConsultationModal({ appointment, onClose }: Props) {
             )}
             <div className="flex gap-2 justify-end">
               <button className="btn-secondary" onClick={onClose}>Cancelar</button>
-              <button className="btn-primary" disabled={saveEhr.isPending || !!savedEhrId}
+              <button className="btn-primary" disabled={saveEhr.isPending || !!savedEhrId || existingRecord.isLoading || existingRecord.isError}
                 onClick={() => saveEhr.mutate()}>
-                {saveEhr.isPending ? <><Spinner /> Guardando…</> :
+                {existingRecord.isLoading ? <><Spinner /> Comprobando expediente…</> : saveEhr.isPending ? <><Spinner /> Guardando…</> :
                  savedEhrId ? <><Check className="w-4 h-4" /> Guardado</> :
                  <><ClipboardList className="w-4 h-4" /> Guardar HC y continuar</>}
               </button>
