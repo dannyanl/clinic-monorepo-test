@@ -8,6 +8,14 @@ class LocationBase(BaseModel):
     timezone: str = Field(default="UTC", min_length=1, max_length=64)
     phone: str | None = Field(default=None, max_length=40)
 
+    @field_validator("name")
+    @classmethod
+    def normalize_name(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Location name cannot be blank")
+        return value
+
     @field_validator("timezone")
     @classmethod
     def validate_timezone(cls, value: str) -> str:
@@ -28,6 +36,16 @@ class LocationUpdate(BaseModel):
     timezone: str | None = Field(default=None, min_length=1, max_length=64)
     phone: str | None = Field(default=None, max_length=40)
     
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str | None) -> str | None:
+        if value is None:
+            raise ValueError("Location name cannot be null")
+        value = value.strip()
+        if not value:
+            raise ValueError("Location name cannot be blank")
+        return value
+
     @field_validator("timezone")
     @classmethod
     def validate_timezone(cls, value: str | None) -> str | None:
