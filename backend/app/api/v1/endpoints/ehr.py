@@ -93,7 +93,8 @@ def create_record(payload: MedicalRecordCreate, request: Request,
         appointment = db.query(Appointment).filter(
             Appointment.id == payload.appointment_id,
             Appointment.tenant_id == patient.tenant_id,
-        ).first()
+            Appointment.deleted_at.is_(None),
+        ).with_for_update().first()
         if not appointment:
             raise HTTPException(404, "Appointment not found")
         if appointment.patient_id != patient.id or appointment.doctor_id != doctor.id:
@@ -102,6 +103,10 @@ def create_record(payload: MedicalRecordCreate, request: Request,
             AppointmentStatus.CANCELLED.value, AppointmentStatus.NO_SHOW.value,
         }:
             raise HTTPException(409, "Cannot create a medical record for a cancelled or missed appointment")
+        if db.query(MedicalRecord.id).filter(
+            MedicalRecord.appointment_id == appointment.id
+        ).first():
+            raise HTTPException(409, "A medical record already exists for this appointment")
     rec = MedicalRecord(
         patient_id=payload.patient_id, doctor_id=doctor.id,
         appointment_id=payload.appointment_id,
