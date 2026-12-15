@@ -7,14 +7,14 @@ import ConfirmDialog from "../../../components/ui/ConfirmDialog";
 import { Spinner } from "../../../components/ui/Spinner";
 import { listLocations, createLocation, updateLocation, deleteLocation, type Location } from "../../../services/admin";
 
-type F = { name: string; address: string; phone: string };
+type F = { name: string; address: string; phone: string; timezone: string };
 
 export default function LocationsTab() {
   const qc = useQueryClient();
   const { data = [], isLoading } = useQuery({ queryKey: ["locations"], queryFn: listLocations });
   const [modal, setModal] = useState<false | "create" | Location>(false);
   const [deleting, setDeleting] = useState<Location | null>(null);
-  const [form, setForm] = useState<F>({ name: "", address: "", phone: "" });
+  const [form, setForm] = useState<F>({ name: "", address: "", phone: "", timezone: "UTC" });
   const [err, setErr] = useState<string | null>(null);
 
   const save = useMutation({
@@ -31,8 +31,8 @@ export default function LocationsTab() {
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["locations"] }); setDeleting(null); },
   });
 
-  function openCreate() { setForm({ name: "", address: "", phone: "" }); setErr(null); setModal("create"); }
-  function openEdit(l: Location) { setForm({ name: l.name, address: l.address ?? "", phone: l.phone ?? "" }); setErr(null); setModal(l); }
+  function openCreate() { setForm({ name: "", address: "", phone: "", timezone: "UTC" }); setErr(null); setModal("create"); }
+  function openEdit(l: Location) { setForm({ name: l.name, address: l.address ?? "", phone: l.phone ?? "", timezone: l.timezone || "UTC" }); setErr(null); setModal(l); }
 
   return (
     <>
@@ -59,7 +59,7 @@ export default function LocationsTab() {
                 </div>
               </div>
               {l.address && <div className="text-sm text-ink-500 mt-1">{l.address}</div>}
-              {l.phone && <div className="text-sm text-ink-500">{l.phone}</div>}
+              {l.phone && <div className="text-sm text-ink-500">{l.phone}</div>}\n              <div className="text-xs text-ink-400 mt-1">Zona horaria: {l.timezone || "UTC"}</div>
             </div>
           ))}
           {data.length === 0 && <div className="text-ink-500 text-sm">Sin sedes registradas.</div>}
@@ -68,11 +68,11 @@ export default function LocationsTab() {
 
       <Modal open={!!modal} onClose={() => setModal(false)} title={modal === "create" ? "Nueva sede" : "Editar sede"}>
         <div className="space-y-4">
-          {(["name", "address", "phone"] as const).map((k) => (
+          {(["name", "address", "phone", "timezone"] as const).map((k) => (
             <div key={k}>
-              <label className="label">{k === "name" ? "Nombre" : k === "address" ? "Dirección" : "Teléfono"}</label>
+              <label className="label">{k === "name" ? "Nombre" : k === "address" ? "Dirección" : k === "phone" ? "Teléfono" : "Zona horaria IANA"}</label>
               <input className="input" value={form[k]} onChange={(e) => setForm({ ...form, [k]: e.target.value })}
-                placeholder={k === "name" ? "Consultorio Central" : k === "address" ? "Av. Corrientes 1234, CABA" : "+54 11 4444-5555"} />
+                placeholder={k === "name" ? "Consultorio Central" : k === "address" ? "Av. Corrientes 1234, CABA" : k === "phone" ? "+54 11 4444-5555" : "America/Argentina/Buenos_Aires"} />
             </div>
           ))}
           {err && <div className="text-sm text-rose-600">{err}</div>}
