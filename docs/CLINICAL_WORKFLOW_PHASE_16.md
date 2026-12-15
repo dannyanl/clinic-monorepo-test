@@ -9,7 +9,7 @@ The core clinic workflow is connected across appointment operations, clinical re
 The API enforces the lifecycle:
 
 - `pending` → `confirmed` or `cancelled`
-- `confirmed` → `checked_in`, `completed`, `no_show`, or `cancelled`
+- `confirmed` → `checked_in`, `no_show`, or `cancelled`
 - `checked_in` → `completed`, `no_show`, or `cancelled`
 - Terminal states cannot be reopened through the normal status endpoint.
 
@@ -17,7 +17,7 @@ The frontend now follows the valid transitions:
 - Reception or the assigned doctor can confirm a pending appointment.
 - Reception or the assigned doctor can check in a confirmed appointment.
 - The assigned doctor can open the consultation workflow for a checked-in appointment.
-- The consultation modal saves the medical record and prescriptions before enabling the completion action.
+- The consultation modal saves the medical record and prescriptions before enabling the completion action.\n- The backend independently rejects completion unless the appointment is checked in and a medical record is already linked to that same patient, doctor and appointment.
 - If the doctor reopens an encounter that already has a linked record, the UI detects that record instead of attempting to create a duplicate.
 
 Appointment confirmation email is now sent when the appointment is actually confirmed, not when a pending booking is first created. Cancellation notifications remain tied to cancellation.
@@ -68,7 +68,7 @@ The invoice flow records payments; it does not require or configure a paid exter
 
 ### 5. Validation evidence
 
-Latest verified commit: `a86e2f73c70edc380b8b751ab65cc127450709b8`.
+Latest verified code commit: `abeb93dd0e837513f8196f50bab5a7ec04552afd`.
 
 Both CI workflows passed:
 - Push: https://github.com/dannyanl/clinic-monorepo-test/actions/runs/49648999539
