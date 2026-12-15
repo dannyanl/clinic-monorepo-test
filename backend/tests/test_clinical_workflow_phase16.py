@@ -1,0 +1,128 @@
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+import uuid
+
+
+def _headers(token):
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _seed_completed_appointment(client, token):
+    marker = uuid.uuid4().hex[:8]
+    specialty = client.post("/api/v1/specialties", headers=_headers(token), json={
+        "name": f"Workflow-{marker}",
+    })
+    assert specialty.status_code == 201, specialty.text
+    doctor = client.post("/api/v1/doctors/", headers=_headers(token), json={
+        "email": f"workflow-doc-{marker}@example.test",
+        "full_name": "Workflow Test Doctor",
+        "password": "SecurePass123!",
+        "specialty_id": specialty.json()["id"],
+        "license_number": f"WF-{marker}",
+    })
+    assert doctor.status_code == 201, doctor.text
+    doctor_id = doctor.json()["id"]
+    schedule = client.post(f"/api/v1/doctors/{doctor_id}/schedules",
+        headers=_headers(token), json={
+            "weekday": 0, "start_time": "09:00", "end_time": "17:00",
+            "slot_minutes": 30,
+        })
+    assert schedule.status_code == 201, schedule.text
+    patient = client.post("/api/v1/patients/", headers=_headers(token), json={
+        "email": f"workflow-patient-{marker}@example.test",
+        "full_name": "Workflow Test Patient",
+        "password": "SecurePass123!",
+    })
+    assert patient.status_code == 201, patient.text
+
+    now = datetime.now(UTC)
+    days = (0 - now.weekday()) % 7
+    if days == 0 and now.hour >= 10:
+        days = 7
+    starts = (now + timedelta(days=days)).replace(
+        hour=10, minute=0, second=0, microsecond=0,
+    )
+    appointment = client.post("/api/v1/appointments", headers=_headers(token), json={
+        "doctor_id": doctor_id, "patient_id": patient.json()["id"],
+        "starts_at": starts.isoformat(),
+    })
+    assert appointment.status_code == 201, appointment.text
+    appointment_id = appointment.json()["id"]
+    confirmed = client.patch(f"/api/v1/appointments/{appointment_id}",
+        headers=_headers(token), json={"status": "confirmed"})
+    assert confirmed.status_code == 200, confirmed.text
+    checked_in = client.post(f"/api/v1/appointments/{appointment_id}/check-in",
+        headers=_headers(token))
+    assert checked_in.status_code == 200, checked_in.text
+    completed = client.patch(f"/api/v1/appointments/{appointment_id}",
+        headers=_headers(token), json={"status": "completed"})
+    assert completed.status_code == 200, completed.text
+    return appointment_id, patient.json()["id"]
+
+
+def test_completed_appointment_can_be_invoiced_from_tenant_service_catalog(client, admin_token):
+    appointment_id, patient_id = _seed_completed_appointment(client, admin_token)
+    service = client.post("/api/v1/clinic-services", headers=_headers(admin_token), json={
+        "name": f"Consultation {uuid.uuid4().hex[:6]}",
+        "category": "consultation", "duration_minutes": 30,
+        "price": "45.00", "currency": "USD",
+    })
+    assert service.status_code == 201, service.text
+
+    invoice = client.post(
+        f"/api/v1/clinic-invoices/from-appointment/{appointment_id}",
+        headers=_headers(admin_token),
+        json={"service_ids": [service.json()["id"]], "tax_rate": "10.00"},
+    )
+    assert invoice.status_code == 201, invoice.text
+    body = invoice.json()
+    assert body["appointment_id"] == appointment_id
+    assert body["patient_id"] == patient_id
+    assert Decimal(body["subtotal"]) == Decimal("45.00")
+    assert Decimal(body["tax_total"]) == Decimal("4.50")
+    assert Decimal(body["total"]) == Decimal("49.50")
+    assert body["items"][0]["description"] == service.json()["name"]
+
+    duplicate = client.post(
+        f"/api/v1/clinic-invoices/from-appointment/{appointment_id}",
+        headers=_headers(admin_token),
+        json={"service_ids": [service.json()["id"]]},
+    )
+    assert duplicate.status_code == 409
+
+
+def test_appointment_invoice_requires_completed_status_and_active_same_tenant_services(client, admin_token):
+    # A pending appointment cannot be billed.
+    marker = uuid.uuid4().hex[:8]
+    specialty = client.post("/api/v1/specialties", headers=_headers(admin_token), json={
+        "name": f"WorkflowPending-{marker}",
+    })
+    doctor = client.post("/api/v1/doctors/", headers=_headers(admin_token), json={
+        "email": f"workflow-pending-{marker}@example.test",
+        "full_name": "Workflow Pending Doctor", "password": "SecurePass123!",
+        "specialty_id": specialty.json()["id"], "license_number": f"WFP-{marker}",
+    })
+    doctor_id = doctor.json()["id"]
+    schedule = client.post(f"/api/v1/doctors/{doctor_id}/schedules",
+        headers=_headers(admin_token), json={
+            "weekday": 0, "start_time": "09:00", "end_time": "17:00", "slot_minutes": 30,
+        })
+    assert schedule.status_code == 201, schedule.text
+    patient = client.post("/api/v1/patients/", headers=_headers(admin_token), json={
+        "email": f"workflow-pending-patient-{marker}@example.test",
+        "full_name": "Workflow Pending Patient", "password": "SecurePass123!",
+    })
+    now = datetime.now(UTC)
+    days = (0 - now.weekday()) % 7
+    if days == 0 and now.hour >= 10:
+        days = 7
+    starts = (now + timedelta(days=days)).replace(hour=10, minute=0, second=0, microsecond=0)
+    appointment = client.post("/api/v1/appointments", headers=_headers(admin_token), json={
+        "doctor_id": doctor_id, "patient_id": patient.json()["id"], "starts_at": starts.isoformat(),
+    })
+    assert appointment.status_code == 201, appointment.text
+    pending_invoice = client.post(
+        f"/api/v1/clinic-invoices/from-appointment/{appointment.json()['id']}",
+        headers=_headers(admin_token), json={"service_ids": [1]},
+    )
+    assert pending_invoice.status_code == 409
