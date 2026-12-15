@@ -24,8 +24,8 @@ router = APIRouter()
 @router.get("/clinic-operations",
             dependencies=[Depends(require_permission("reports", "read", Role.ADMIN))])
 def clinic_operations(
-    from_date: date = Query(default_factory=lambda: date.today().replace(day=1)),
-    to_date: date = Query(default_factory=date.today),
+    from_date: date | None = Query(default=None),
+    to_date: date | None = Query(default=None),
     db: Session = Depends(get_db),
     me: User = Depends(get_current_active_user),
 ):
@@ -33,6 +33,8 @@ def clinic_operations(
     block_superadmin_phi(me)
     if not me.tenant_id:
         raise HTTPException(403, "Clinic administrator required")
+    to_date = to_date or date.today()
+    from_date = from_date or to_date.replace(day=1)
     if to_date < from_date or (to_date - from_date).days > 366:
         raise HTTPException(422, "Date range must be ordered and no longer than 366 days")
 
