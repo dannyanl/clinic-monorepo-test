@@ -14,6 +14,7 @@ import {
 import type { Tenant } from "../../types";
 import { useI18n } from "../../i18n";
 import SuperAdminSaaSPanel from "./SuperAdminSaaSPanel";
+import SuperAdminConsole from "./SuperAdminConsole";
 
 const PLAN_OPTIONS = [
   { value: "starter", label: "Starter" },
@@ -117,7 +118,8 @@ export default function SuperAdminPanel() {
         </button>
       </header>
 
-      <SuperAdminSaaSPanel />\n\n      <div className="grid grid-cols-3 gap-4">
+      <SuperAdminSaaSPanel />
+      <SuperAdminConsole />\n\n      <div className="grid grid-cols-3 gap-4">
         <StatCard label={t("superadmin.total")} value={total} icon={Globe} tone="from-accent-500 to-accent-700" />
         <StatCard label={t("superadmin.active")} value={activeCount} icon={Building2} tone="from-brand-500 to-brand-700" />
         <StatCard label={t("superadmin.inactive")} value={total - activeCount} icon={XCircle} tone="from-rose-500 to-rose-700" />
@@ -125,9 +127,12 @@ export default function SuperAdminPanel() {
 
       {s && (
         <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
-          <StatCard label={t("superadmin.patients")} value={s.total_users} icon={Users} tone="from-emerald-500 to-emerald-700" />
-          <StatCard label="Appts / hoy" value={s.total_appointments_today} icon={BarChart3} tone="from-amber-500 to-amber-700" />
-          <StatCard label="Rev / mes" value={`$${Number(s.total_revenue_month || 0).toFixed(0)}`} icon={DollarSign} tone="from-rose-500 to-rose-700" />
+          <StatCard label="Usuarios registrados" value={s.total_users} icon={Users} tone="from-emerald-500 to-emerald-700" />
+          <StatCard label="Pacientes" value={s.total_patients} icon={Users} tone="from-emerald-500 to-emerald-700" />
+          <StatCard label="Médicos" value={s.total_doctors} icon={Users} tone="from-brand-500 to-brand-700" />
+          <StatCard label="Citas hoy" value={s.total_appointments_today} icon={BarChart3} tone="from-amber-500 to-amber-700" />
+          <StatCard label="Citas del mes" value={s.total_appointments_month} icon={BarChart3} tone="from-accent-500 to-accent-700" />
+          <StatCard label="Cobros clínicos del mes" value={`${Number(s.total_revenue_month || 0).toFixed(2)}`} icon={DollarSign} tone="from-rose-500 to-rose-700" />
         </div>
       )}
 
