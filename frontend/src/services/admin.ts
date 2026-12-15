@@ -6,7 +6,9 @@ export interface Location {
   name: string;
   address?: string | null;
   phone?: string | null;
-  is_active: boolean;
+  timezone: string;
+  tenant_id: number;
+
 }
 
 // ─── Specialties ────────────────────────────────────────────
@@ -34,6 +36,21 @@ export const updateLocation = (id: number, data: Partial<Location>) =>
 
 export const deleteLocation = (id: number) =>
   api.delete(`/locations/${id}`);
+
+// ─── Clinic service catalog ──────────────────────────────────
+export interface ClinicService {
+  id: number; tenant_id: number; name: string; description?: string | null;
+  category: string; duration_minutes: number; price: string | number;
+  currency: string; is_active: boolean;
+}
+export const listClinicServices = (includeInactive = true) =>
+  api.get<ClinicService[]>("/clinic-services", { params: { include_inactive: includeInactive } }).then(r => r.data);
+export const createClinicService = (data: Omit<ClinicService, "id" | "tenant_id" | "is_active">) =>
+  api.post<ClinicService>("/clinic-services", data).then(r => r.data);
+export const updateClinicService = (id: number, data: Partial<Omit<ClinicService, "id" | "tenant_id">>) =>
+  api.patch<ClinicService>(`/clinic-services/${id}`, data).then(r => r.data);
+export const archiveClinicService = (id: number) =>
+  api.delete<ClinicService>(`/clinic-services/${id}`).then(r => r.data);
 
 // ─── Users ───────────────────────────────────────────────────
 export const listUsers = () =>
