@@ -19,14 +19,22 @@ def _clinic_admin(user: User) -> int:
     return user.tenant_id
 
 
-@router.get("", response_model=list[ClinicServiceOut])
+@router.get(
+    "",
+    response_model=list[ClinicServiceOut],
+    dependencies=[Depends(require_permission("payments", "read", Role.ADMIN, Role.RECEPTIONIST))],
+)
 def list_services(
     request: Request,
     include_inactive: bool = Query(False),
     db: Session = Depends(get_db),
     me: User = Depends(get_current_active_user),
 ):
-    _clinic_admin(me)
+    block_superadmin_phi(me)
+    if me.role not in {Role.ADMIN, Role.RECEPTIONIST} or not me.tenant_id:
+        raise HTTPException(403, "Clinic billing access required")
+    if include_inactive and me.role != Role.ADMIN:
+        raise HTTPException(403, "Only clinic administrators can view archived services")
     tenant_id = getattr(request.state, "tenant_id", None) or me.tenant_id
     if tenant_id is None or tenant_id != me.tenant_id:
         raise HTTPException(403, "No active clinic context")
