@@ -81,6 +81,20 @@ Results:
 - PostgreSQL: production Alembic migrations and 2FA row-locking integration passed.
 - Docker: backend and frontend images built; complete container-stack smoke test passed.
 
+## Phase 16 operational hardening (current implementation)
+
+### Durable patient-document storage
+
+Migration `0036_patient_document_database_storage` adds a PostgreSQL binary column for the canonical document payload. New uploads store validated bytes in the database in the same transaction as document metadata and the PHI audit event. The local file is retained only as a compatibility/cache copy; downloads prefer the database payload and remain available if the local Render filesystem disappears. Existing pre-migration rows remain on the legacy path until their file is migrated or re-uploaded. Database storage is persistent across service instances but consumes the Neon database storage quota; monitor usage and enforce the configured upload limit.
+
+### Backup and recovery validation
+
+CI now provisions an isolated PostgreSQL source and restore database, generates a temporary `age` keypair, creates an encrypted `pg_dump`, verifies the checksum, restores to an empty database, and compares synthetic row count and content digest. It also verifies that the restore script refuses a non-empty target. This is a repeatable synthetic recovery drill, not a backup of production or proof of a live Neon recovery.
+
+### Automated clinical acceptance coverage
+
+`backend/tests/test_clinical_workflow_phase16.py` exercises the API lifecycle with synthetic clinic, doctor, patient and appointment data: appointment confirmation/check-in, medical record and prescription persistence, duplicate encounter rejection, completion, catalog-based invoice creation, partial payment, overpayment rejection, final settlement and duplicate invoice rejection. Receptionist permissions are also checked. It runs in the backend test suite; this is API-level acceptance coverage, not a browser-driven usability test.
+
 ## Explicit remaining limitations
 
 These are not represented as completed features:
