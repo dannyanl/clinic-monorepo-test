@@ -14,7 +14,7 @@ class PatientDocument(Base):
     uploaded_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"))
     title = Column(String(255), nullable=False)
     description = Column(Text)
-    # PostgreSQL BYTEA is durable; local paths remain for legacy/cache compatibility.
+    # Database is canonical for new uploads; file_path remains for legacy filesystem rows.
     file_path = Column(String(500), nullable=False)
     file_data = Column(LargeBinary, nullable=True)
     storage_backend = Column(String(16), nullable=False, default="database", server_default="database")
