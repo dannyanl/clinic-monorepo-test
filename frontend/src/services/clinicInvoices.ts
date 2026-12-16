@@ -12,7 +12,7 @@ export interface ClinicInvoice {
   notes?: string | null; created_at: string; items: ClinicInvoiceItem[];
 }
 export const listClinicInvoices = (): Promise<ClinicInvoice[]> =>
-  api.get<ClinicInvoice[]>("/clinic-invoices").then(r => r.data);
+  api.get<ClinicInvoice[]>("/clinic-invoices", { params: { page_size: 200 } }).then(r => r.data);
 export const createClinicInvoice = (data: {
   patient_id: number; currency: string; due_date?: string;
   items: { description: string; quantity: number; unit_price: number; tax_rate: number }[];
