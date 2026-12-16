@@ -6,7 +6,7 @@ Revises: 0035_clinic_service_catalog
 from alembic import op
 import sqlalchemy as sa
 
-revision = "0036_patient_document_database_storage"
+revision = "0036_patient_doc_db_storage"
 down_revision = "0035_clinic_service_catalog"
 branch_labels = None
 depends_on = None
