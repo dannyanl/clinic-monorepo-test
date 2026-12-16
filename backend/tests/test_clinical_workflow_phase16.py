@@ -13,7 +13,7 @@ def _headers(token):
     }
 
 
-def _seed_completed_appointment(client, token):
+def _seed_completed_appointment(client, token, receptionist_token):
     marker = uuid.uuid4().hex[:8]
     specialty = client.post("/api/v1/specialties", headers=_headers(token), json={
         "name": f"Workflow-{marker}",
@@ -55,17 +55,23 @@ def _seed_completed_appointment(client, token):
     assert appointment.status_code == 201, appointment.text
     appointment_id = appointment.json()["id"]
     confirmed = client.patch(f"/api/v1/appointments/{appointment_id}",
-        headers=_headers(token), json={"status": "confirmed"})
+        headers=_headers(receptionist_token), json={"status": "confirmed"})
     assert confirmed.status_code == 200, confirmed.text
+
+    doctor_login = client.post("/api/v1/auth/login", json={
+        "email": f"workflow-doc-{marker}@example.com",
+        "password": "SecurePass123!",
+    })
+    assert doctor_login.status_code == 200, doctor_login.text
+    doctor_token = doctor_login.json()["access_token"]
     checked_in = client.post(f"/api/v1/appointments/{appointment_id}/check-in",
-        headers=_headers(token))
+        headers=_headers(doctor_token))
     assert checked_in.status_code == 200, checked_in.text
 
-    # Persist the encounter against the same patient, doctor and appointment
-    # before allowing the clinical workflow test to continue to completion.
-    record = client.post("/api/v1/medical-records", headers=_headers(token), json={
+    # The assigned doctor authors the encounter; patient and receptionist
+    # subsequently exercise their own scoped views of the same synthetic visit.
+    record = client.post("/api/v1/medical-records", headers=_headers(doctor_token), json={
         "patient_id": patient.json()["id"],
-        "doctor_id": doctor_id,
         "appointment_id": appointment_id,
         "chief_complaint": "Workflow test consultation",
         "diagnosis": "Workflow test diagnosis",
@@ -82,7 +88,54 @@ def _seed_completed_appointment(client, token):
     assert record.json()["icd10_code"] == "Z00.0"
     assert len(record.json()["prescriptions"]) == 1
 
-    duplicate_record = client.post("/api/v1/medical-records", headers=_headers(token), json={
+    patient_login = client.post("/api/v1/auth/login", json={
+        "email": f"workflow-patient-{marker}@example.com",
+        "password": "SecurePass123!",
+    })
+    assert patient_login.status_code == 200, patient_login.text
+    patient_token = patient_login.json()["access_token"]
+    patient_records = client.get(
+        f"/api/v1/medical-records/patient/{patient.json()['id']}",
+        headers=_headers(patient_token),
+    )
+    assert patient_records.status_code == 200, patient_records.text
+    assert [row["id"] for row in patient_records.json()] == [record.json()["id"]]
+
+    # Patient-uploaded document remains retrievable from database-backed storage.
+    from pypdf import PdfWriter
+    import io
+    pdf_buffer = io.BytesIO()
+    writer = PdfWriter()
+    writer.add_blank_page(width=72, height=72)
+    writer.write(pdf_buffer)
+    patient_upload = client.post(
+        "/api/v1/patient-documents",
+        headers=_headers(patient_token),
+        data={"patient_id": str(patient.json()["id"]), "title": "Synthetic lab result"},
+        files={"file": ("synthetic-lab.pdf", pdf_buffer.getvalue(), "application/pdf")},
+    )
+    assert patient_upload.status_code == 201, patient_upload.text
+    patient_download = client.get(
+        f"/api/v1/patient-documents/{patient_upload.json()['id']}/download",
+        headers=_headers(patient_token),
+    )
+    assert patient_download.status_code == 200, patient_download.text
+    assert patient_download.content == pdf_buffer.getvalue()
+
+    consent = client.post("/api/v1/consents/templates", headers=_headers(token), json={
+        "code": f"workflow-consent-{marker}",
+        "title": "Synthetic visit consent",
+        "body": "Synthetic consent terms for acceptance testing",
+        "version": 1,
+    })
+    assert consent.status_code == 201, consent.text
+    signed = client.post("/api/v1/consents/sign", headers=_headers(patient_token), json={
+        "template_id": consent.json()["id"],
+        "signature_text": "Synthetic Patient Signature",
+    })
+    assert signed.status_code == 201, signed.text
+
+    duplicate_record = client.post("/api/v1/medical-records", headers=_headers(doctor_token), json={
         "patient_id": patient.json()["id"],
         "doctor_id": doctor_id,
         "appointment_id": appointment_id,
@@ -91,13 +144,17 @@ def _seed_completed_appointment(client, token):
     assert duplicate_record.status_code == 409
 
     completed = client.patch(f"/api/v1/appointments/{appointment_id}",
-        headers=_headers(token), json={"status": "completed"})
+        headers=_headers(doctor_token), json={"status": "completed"})
     assert completed.status_code == 200, completed.text
     return appointment_id, patient.json()["id"]
 
 
-def test_completed_appointment_can_be_invoiced_from_tenant_service_catalog(client, admin_token):
-    appointment_id, patient_id = _seed_completed_appointment(client, admin_token)
+def test_completed_appointment_can_be_invoiced_from_tenant_service_catalog(
+    client, admin_token, receptionist_token,
+):
+    appointment_id, patient_id = _seed_completed_appointment(
+        client, admin_token, receptionist_token
+    )
     service = client.post("/api/v1/clinic-services", headers=_headers(admin_token), json={
         "name": f"Consultation {uuid.uuid4().hex[:6]}",
         "category": "consultation", "duration_minutes": 30,
@@ -111,7 +168,7 @@ def test_completed_appointment_can_be_invoiced_from_tenant_service_catalog(clien
 
     invoice = client.post(
         f"/api/v1/clinic-invoices/from-appointment/{appointment_id}",
-        headers=_headers(admin_token),
+        headers=_headers(receptionist_token),
         json={"service_ids": [service.json()["id"]], "tax_rate": "10.00"},
     )
     assert invoice.status_code == 201, invoice.text
@@ -126,7 +183,7 @@ def test_completed_appointment_can_be_invoiced_from_tenant_service_catalog(clien
     # The completed visit continues through partial and full cash settlement.
     partial = client.post(
         f"/api/v1/clinic-invoices/{body['id']}/payments",
-        headers=_headers(admin_token),
+        headers=_headers(receptionist_token),
         json={"amount": "20.00", "method": "cash", "reference": "DEMO-PARTIAL"},
     )
     assert partial.status_code == 201, partial.text
@@ -136,14 +193,14 @@ def test_completed_appointment_can_be_invoiced_from_tenant_service_catalog(clien
 
     overpayment = client.post(
         f"/api/v1/clinic-invoices/{body['id']}/payments",
-        headers=_headers(admin_token),
+        headers=_headers(receptionist_token),
         json={"amount": "30.00", "method": "cash"},
     )
     assert overpayment.status_code == 409
 
     settlement = client.post(
         f"/api/v1/clinic-invoices/{body['id']}/payments",
-        headers=_headers(admin_token),
+        headers=_headers(receptionist_token),
         json={"amount": "29.50", "method": "cash", "reference": "DEMO-FINAL"},
     )
     assert settlement.status_code == 201, settlement.text
@@ -153,7 +210,7 @@ def test_completed_appointment_can_be_invoiced_from_tenant_service_catalog(clien
 
     duplicate = client.post(
         f"/api/v1/clinic-invoices/from-appointment/{appointment_id}",
-        headers=_headers(admin_token),
+        headers=_headers(receptionist_token),
         json={"service_ids": [service.json()["id"]]},
     )
     assert duplicate.status_code == 409
