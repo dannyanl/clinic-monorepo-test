@@ -5,7 +5,7 @@ from datetime import datetime
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session
 
@@ -169,6 +169,7 @@ async def upload_document(
     save_path: Path | None = None
     total = 0
     header = b""
+    content = bytearray()
 
     try:
         save_dir = _safe_document_directory(patient_id)
@@ -182,11 +183,13 @@ async def upload_document(
                     )
                 if len(header) < 16:
                     header += chunk[: 16 - len(header)]
+                content.extend(chunk)
                 target.write(chunk)
 
         if total == 0:
             raise HTTPException(400, "Uploaded file is empty")
-        if not validate_medical_upload(file.filename, mime_type, save_path.read_bytes()):
+        payload = bytes(content)
+        if not validate_medical_upload(file.filename, mime_type, payload):
             raise HTTPException(415, "File extension, media type, or file structure is invalid")
 
         doc = PatientDocument(
@@ -196,6 +199,8 @@ async def upload_document(
             title=title,
             description=description.strip() if description else None,
             file_path=str(save_path),
+            file_data=payload,
+            storage_backend="database",
             file_name=_safe_upload_name(file.filename),
             file_size=total,
             mime_type=mime_type,
@@ -297,16 +302,29 @@ def download_document(
         raise HTTPException(404, "Document not found")
     _patient_for_request(user, patient.id, db, action="read")
 
-    try:
-        stored_path = open_for_download(doc.file_path)
-    except (FileNotFoundError, PermissionError, ValueError):
-        raise HTTPException(404, "Document file not found")
-
     log_phi(
         db, user_id=user.id, patient_id=patient.id, action="download",
         resource="patient_document", resource_id=doc.id,
         tenant_id=patient.tenant_id, request=request,
     )
+    headers = {
+        "Content-Disposition": f'attachment; filename="{_safe_upload_name(doc.file_name)}"',
+        "Cache-Control": "no-store",
+        "Pragma": "no-cache",
+        "X-Content-Type-Options": "nosniff",
+    }
+    # Database bytes are canonical and survive Render instance replacement/redeploys.
+    if doc.file_data is not None:
+        return Response(
+            content=doc.file_data,
+            media_type=doc.mime_type or "application/octet-stream",
+            headers=headers,
+        )
+    # Backward compatibility for legacy rows created before migration 0036.
+    try:
+        stored_path = open_for_download(doc.file_path)
+    except (FileNotFoundError, PermissionError, ValueError):
+        raise HTTPException(404, "Document file not found")
     return FileResponse(
         stored_path,
         filename=_safe_upload_name(doc.file_name),
