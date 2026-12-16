@@ -69,17 +69,19 @@ The invoice flow records payments; it does not require or configure a paid exter
 
 ### 5. Validation evidence
 
-Latest verified code commit: `abeb93dd0e837513f8196f50bab5a7ec04552afd`.
+Latest verified code commit: `23110775236f3ee7c0abde74a91fc4fd4548a99e`.
 
-Both CI workflows passed:
-- Push: https://github.com/dannyanl/clinic-monorepo-test/actions/runs/49649731540
-- Pull request: https://github.com/dannyanl/clinic-monorepo-test/actions/runs/49649743925
+Both final CI workflows passed:
+- Push run #786: https://github.com/dannyanl/clinic-monorepo-test/actions/runs/49907068490
+- Pull request run #787: https://github.com/dannyanl/clinic-monorepo-test/actions/runs/49907078735
 
-Results:
-- Backend: 291 passed, 7 skipped.
+Final evidence:
+- Backend suite: 293 passed, 7 skipped.
 - Frontend: TypeScript check, frontend tests and production build passed.
-- PostgreSQL: production Alembic migrations and 2FA row-locking integration passed.
-- Docker: backend and frontend images built; complete container-stack smoke test passed.
+- PostgreSQL: production migrations, 2FA row locking, and phase-16 clinical/document acceptance tests passed.
+- Backup recovery: encrypted PostgreSQL backup, checksum verification, isolated restore, content digest comparison and non-empty-target safety guard passed.
+- Browser: Playwright login, clinic onboarding and protected billing route smoke passed.
+- Docker: backend/frontend images built and the complete container stack smoke test passed.
 
 ## Phase 16 operational hardening (current implementation)
 
@@ -95,14 +97,24 @@ CI now provisions an isolated PostgreSQL source and restore database, generates 
 
 `backend/tests/test_clinical_workflow_phase16.py` exercises the multi-role API lifecycle with synthetic clinic, doctor, patient and receptionist accounts: appointment confirmation/check-in, consultation and prescription persistence, patient medical-record access, document upload/download, consent signing, duplicate encounter rejection, completion, catalog-based invoice creation, partial payment, overpayment rejection and final settlement. The Playwright smoke in `frontend/e2e/smoke.mjs` verifies browser login, the clinic-onboarding gate and access to the protected billing screen. It complements the API acceptance test; it does not claim every clinical action was repeated through browser controls.
 
-## Explicit remaining limitations
+## Phase 16 closure and scope boundaries
 
-These are not represented as completed features:
+<badge color="success">Closed — implementation and CI validated</badge>
+
+The phase-16 acceptance criteria are complete on the working branch. All seven CI jobs passed on both push and pull-request events, including the multi-role API lifecycle, PostgreSQL migration/integration, encrypted backup/restore drill, browser smoke, frontend checks and Docker stack smoke test.
+
+The following are explicitly tracked as next-phase product refinements rather than hidden or claimed as complete:
 
 1. Catalog services are selected when the invoice is created, not during initial appointment booking.
-2. Consent signatures are versioned and patient-scoped, but are not associated with a specific appointment and are not a universal completion gate.
+2. Consent signatures are versioned and patient-scoped, but are not associated with a specific appointment. A universal completion gate is intentionally not imposed because consent requirements depend on the procedure and clinic policy.
 3. Patient documents can be associated with a patient or medical record, but are not automatically attached to a particular appointment.
-4. The API-level synthetic acceptance test now exercises reception, doctor and patient roles through appointment confirmation/check-in, consultation, prescription, patient document upload/download, consent signing, appointment completion, invoicing and payment settlement. A Playwright browser smoke also checks login, the onboarding gate and the protected billing route. The browser smoke does not reproduce every clinical operation through the UI; those operations are covered at the API layer.
-5. Before real patient data is used, production file-storage persistence, backup/restore, retention and clinic-specific operating procedures still require deployment-environment validation.
+
+### Production-use conditions
+
+This phase was validated in isolated CI environments using synthetic data. It did not validate a live Neon recovery or a deployed Render environment. Before real patient data is used:
+- Apply migration `0036_patient_document_database_storage` through a reviewed deployment.
+- Re-upload or migrate any legacy filesystem documents while their original files are still accessible; legacy files are not magically recovered from an ephemeral disk.
+- Confirm database storage capacity, backup retention and restore procedures in the deployment environment.
+- Complete clinic-specific privacy, retention and operational reviews.
 
 No production deployment was performed. The work remains on `audit/medical-files-consents`; `main`, Render and Neon production resources were not modified.
