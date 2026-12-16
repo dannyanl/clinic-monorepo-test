@@ -93,7 +93,7 @@ CI now provisions an isolated PostgreSQL source and restore database, generates 
 
 ### Automated clinical acceptance coverage
 
-`backend/tests/test_clinical_workflow_phase16.py` exercises the API lifecycle with synthetic clinic, doctor, patient and appointment data: appointment confirmation/check-in, medical record and prescription persistence, duplicate encounter rejection, completion, catalog-based invoice creation, partial payment, overpayment rejection, final settlement and duplicate invoice rejection. Receptionist permissions are also checked. It runs in the backend test suite; this is API-level acceptance coverage, not a browser-driven usability test.
+`backend/tests/test_clinical_workflow_phase16.py` exercises the multi-role API lifecycle with synthetic clinic, doctor, patient and receptionist accounts: appointment confirmation/check-in, consultation and prescription persistence, patient medical-record access, document upload/download, consent signing, duplicate encounter rejection, completion, catalog-based invoice creation, partial payment, overpayment rejection and final settlement. The Playwright smoke in `frontend/e2e/smoke.mjs` verifies browser login, the clinic-onboarding gate and access to the protected billing screen. It complements the API acceptance test; it does not claim every clinical action was repeated through browser controls.
 
 ## Explicit remaining limitations
 
