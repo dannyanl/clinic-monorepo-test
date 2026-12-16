@@ -99,7 +99,7 @@ CI now provisions an isolated PostgreSQL source and restore database, generates 
 
 ## Phase 16 closure and scope boundaries
 
-<badge color="success">Closed — implementation and CI validated</badge>
+**Status: CLOSED — implementation and CI validated**
 
 The phase-16 acceptance criteria are complete on the working branch. All seven CI jobs passed on both push and pull-request events, including the multi-role API lifecycle, PostgreSQL migration/integration, encrypted backup/restore drill, browser smoke, frontend checks and Docker stack smoke test.
 
