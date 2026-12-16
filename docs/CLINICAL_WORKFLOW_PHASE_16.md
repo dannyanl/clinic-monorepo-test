@@ -102,7 +102,7 @@ These are not represented as completed features:
 1. Catalog services are selected when the invoice is created, not during initial appointment booking.
 2. Consent signatures are versioned and patient-scoped, but are not associated with a specific appointment and are not a universal completion gate.
 3. Patient documents can be associated with a patient or medical record, but are not automatically attached to a particular appointment.
-4. CI includes API/unit/integration tests and a Docker smoke test; a full browser-based multi-role end-to-end acceptance run remains outstanding.
+4. The API-level synthetic acceptance test now exercises reception, doctor and patient roles through appointment confirmation/check-in, consultation, prescription, patient document upload/download, consent signing, appointment completion, invoicing and payment settlement. A Playwright browser smoke also checks login, the onboarding gate and the protected billing route. The browser smoke does not reproduce every clinical operation through the UI; those operations are covered at the API layer.
 5. Before real patient data is used, production file-storage persistence, backup/restore, retention and clinic-specific operating procedures still require deployment-environment validation.
 
 No production deployment was performed. The work remains on `audit/medical-files-consents`; `main`, Render and Neon production resources were not modified.
