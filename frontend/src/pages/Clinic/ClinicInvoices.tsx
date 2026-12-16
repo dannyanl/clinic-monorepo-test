@@ -59,6 +59,10 @@ export default function ClinicInvoices() {
   const subtotal = selectedServices.reduce((sum, service) => sum + Number(service.price), 0);
   const tax = subtotal * (Math.min(100, Math.max(0, Number(taxRate) || 0)) / 100);
   const total = subtotal + tax - Math.max(0, Number(discount) || 0);
+  const numericTaxRate = Number(taxRate);
+  const numericDiscount = Number(discount);
+  const validTaxRate = Number.isFinite(numericTaxRate) && numericTaxRate >= 0 && numericTaxRate <= 100;
+  const validDiscount = Number.isFinite(numericDiscount) && numericDiscount >= 0 && numericDiscount <= subtotal + tax;
   const outstanding = (invoice: { total: string; amount_paid: string }) =>
     Math.max(0, Number(invoice.total) - Number(invoice.amount_paid));
 
@@ -126,9 +130,15 @@ export default function ClinicInvoices() {
     selectedServiceIds.length > 0 &&
     !mixedCurrencies &&
     total >= 0 &&
+    validTaxRate &&
+    validDiscount &&
     !create.isPending &&
+    !invoices.isLoading &&
+    !invoices.isError &&
     !appointments.isLoading &&
-    !services.isLoading,
+    !appointments.isError &&
+    !services.isLoading &&
+    !services.isError,
   );
 
   return (
@@ -153,6 +163,7 @@ export default function ClinicInvoices() {
           <p className="text-sm text-ink-500">Solo aparecen citas completadas que todavía no tienen factura.</p>
         </div>
 
+        {invoices.isError && <p role="alert" className="text-sm text-rose-700">No se pudo verificar si las citas ya tienen factura. La emisión queda bloqueada hasta recuperar la lista.</p>}
         {appointments.isLoading ? <div className="py-4 flex justify-center"><Spinner /></div> : (
           <label className="block text-sm">
             Cita completada
@@ -209,6 +220,8 @@ export default function ClinicInvoices() {
         {selectedServices.length > 0 && (
           <div className="rounded-lg bg-ink-50 p-4 text-sm space-y-1">
             {mixedCurrencies && <p className="text-rose-700" role="alert">No se pueden mezclar servicios de monedas diferentes.</p>}
+            {!validTaxRate && <p className="text-rose-700" role="alert">El impuesto debe estar entre 0 y 100 %.</p>}
+            {!validDiscount && <p className="text-rose-700" role="alert">El descuento no puede ser negativo ni superar el importe facturable.</p>}
             <div className="flex justify-between"><span>Subtotal estimado</span><strong>{currency} {subtotal.toFixed(2)}</strong></div>
             <div className="flex justify-between"><span>Impuestos estimados</span><strong>{currency} {tax.toFixed(2)}</strong></div>
             <div className="flex justify-between"><span>Descuento</span><strong>-{currency} {Math.max(0, Number(discount) || 0).toFixed(2)}</strong></div>
