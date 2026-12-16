@@ -423,7 +423,6 @@ def test_patient_document_upload_storage_failure_leaves_no_database_row_or_file(
     seeded, _ = _seed_document(db, tmp_path, tenant.id)
     initial_count = db.query(PatientDocument).count()
     from sqlalchemy.orm import Session
-    from app.models import PatientDocument
     original_add = Session.add
 
     def fail_database_document_write(session, instance, _warn=True):
