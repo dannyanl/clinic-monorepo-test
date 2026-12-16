@@ -85,7 +85,7 @@ Results:
 
 ### Durable patient-document storage
 
-Migration `0036_patient_document_database_storage` adds a PostgreSQL binary column for the canonical document payload. New uploads store validated bytes in the database in the same transaction as document metadata and the PHI audit event. The local file is retained only as a compatibility/cache copy; downloads prefer the database payload and remain available if the local Render filesystem disappears. Existing pre-migration rows remain on the legacy path until their file is migrated or re-uploaded. Database storage is persistent across service instances but consumes the Neon database storage quota; monitor usage and enforce the configured upload limit.
+Migration `0036_patient_document_database_storage` adds a PostgreSQL binary column for the canonical document payload. New uploads store validated bytes only in the database in the same transaction as document metadata and the PHI audit event; they no longer depend on a local writable filesystem. Downloads read the durable database payload. Metadata listings defer the binary column to avoid loading file contents unnecessarily. Existing pre-migration rows are classified as legacy filesystem records and remain downloadable only while their original file still exists; those records must be re-uploaded or migrated from a still-available source before any old files are retired. Database storage is persistent across service instances but consumes the Neon database storage quota; monitor usage and enforce the configured upload limit.
 
 ### Backup and recovery validation
 
