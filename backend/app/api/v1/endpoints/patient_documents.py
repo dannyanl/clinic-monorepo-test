@@ -1,13 +1,12 @@
 """Patient-uploaded medical history documents with bounded, tenant-scoped storage."""
 import os
-import uuid
 from datetime import datetime
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from app.api.v1.dependencies.auth import get_current_active_user, require_permission
 from app.config.settings import settings
@@ -234,6 +233,8 @@ def list_documents(
             PatientDocument.patient_id == patient.id,
             PatientDocument.tenant_id == patient.tenant_id,
         )
+        # Do not load potentially large BYTEA payloads when listing metadata.
+        .options(defer(PatientDocument.file_data))
         .order_by(PatientDocument.created_at.desc(), PatientDocument.id.desc())
         .all()
     )
