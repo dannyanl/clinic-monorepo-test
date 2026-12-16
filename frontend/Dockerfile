@@ -16,7 +16,9 @@ RUN sed -i -E 's|^[[:space:]]*pid[[:space:]]+[^;]+;|pid /tmp/nginx.pid;|' /etc/n
     && sed -i 's|/run/nginx.pid|/tmp/nginx.pid|g' /etc/nginx/nginx.conf \
     && grep -Fq 'pid /tmp/nginx.pid;' /etc/nginx/nginx.conf \
     && mkdir -p /tmp/client_temp /tmp/proxy_temp /tmp/fastcgi_temp /tmp/uwsgi_temp /tmp/scgi_temp \
-    && chown -R 101:101 /usr/share/nginx/html /etc/nginx/conf.d /var/cache/nginx /var/run /tmp \
+    && chown -R 101:101 /usr/share/nginx/html /etc/nginx/conf.d /var/cache/nginx /var/run \
+    && rm -f /tmp/nginx.pid \
+    && chmod 1777 /tmp \
     && nginx -t
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
