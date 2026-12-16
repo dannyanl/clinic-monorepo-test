@@ -267,7 +267,7 @@ jobs:
       FIRST_ADMIN_EMAIL: admin@clinic.app
       FIRST_ADMIN_PASSWORD: DemoAdmin!123
       BACKEND_CORS_ORIGINS: '["http://127.0.0.1:5173"]'
-      VITE_API_URL: http://127.0.0.1:8000/api/v1
+      VITE_API_URL: http://localhost:8000/api/v1
       RATE_LIMIT_LOGIN: 1000/minute
     steps:
       - name: Checkout repository
