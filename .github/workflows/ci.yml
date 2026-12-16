@@ -122,6 +122,82 @@ jobs:
       - name: Production build
         run: npm run build
 
+
+  backup-restore-drill:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: public.ecr.aws/docker/library/postgres:16
+        env:
+          POSTGRES_USER: clinic
+          POSTGRES_PASSWORD: clinic
+          POSTGRES_DB: source_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U clinic -d source_db"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Install PostgreSQL client and age
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client age
+      - name: Create synthetic source data
+        env:
+          PGPASSWORD: clinic
+        run: |
+          psql "postgresql://clinic:clinic@localhost:5432/source_db" -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE TABLE restore_drill_records (
+            id BIGINT PRIMARY KEY,
+            tenant_key TEXT NOT NULL,
+            payload TEXT NOT NULL
+          );
+          INSERT INTO restore_drill_records VALUES
+            (1, 'synthetic-clinic-a', 'synthetic-patient-record-alpha'),
+            (2, 'synthetic-clinic-b', 'synthetic-patient-record-beta');
+          SQL
+      - name: Run encrypted backup and isolated restore drill
+        env:
+          DATABASE_URL: postgresql://clinic:clinic@localhost:5432/source_db
+          PGPASSWORD: clinic
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/backup"
+          age-keygen -o "$RUNNER_TEMP/age-identity.txt" 2> "$RUNNER_TEMP/age-keygen.log"
+          RECIPIENT="$(awk '/public key:/ {print $NF}' "$RUNNER_TEMP/age-keygen.log")"
+          export BACKUP_AGE_RECIPIENT="$RECIPIENT"
+          export BACKUP_DIR="$RUNNER_TEMP/backup"
+          ops/backup_postgres.sh
+          BACKUP_FILE="$(find "$BACKUP_DIR" -name '*.dump.age' -print -quit)"
+          test -n "$BACKUP_FILE"
+          createdb -h localhost -U clinic -p 5432 restore_drill_db
+          export AGE_IDENTITY_FILE="$RUNNER_TEMP/age-identity.txt"
+          export RESTORE_DATABASE_URL="postgresql://clinic:clinic@localhost:5432/restore_drill_db"
+          export RESTORE_CONFIRM=RESTORE_TO_EMPTY_DATABASE
+          export BACKUP_FILE
+          ops/restore_postgres.sh
+          RESTORED_COUNT="$(psql "$RESTORE_DATABASE_URL" -Atqc 'SELECT count(*) FROM restore_drill_records')"
+          RESTORED_HASH="$(psql "$RESTORE_DATABASE_URL" -Atqc "SELECT md5(string_agg(id::text || ':' || tenant_key || ':' || payload, '|' ORDER BY id)) FROM restore_drill_records")"
+          SOURCE_HASH="$(psql "$DATABASE_URL" -Atqc "SELECT md5(string_agg(id::text || ':' || tenant_key || ':' || payload, '|' ORDER BY id)) FROM restore_drill_records")"
+          test "$RESTORED_COUNT" = "2"
+          test "$RESTORED_HASH" = "$SOURCE_HASH"
+          echo "Encrypted backup, isolated restore and data-integrity check passed."
+      - name: Validate restore safety guard
+        env:
+          AGE_IDENTITY_FILE: "$RUNNER_TEMP/age-identity.txt"
+          RESTORE_DATABASE_URL: postgresql://clinic:clinic@localhost:5432/source_db
+          RESTORE_CONFIRM: RESTORE_TO_EMPTY_DATABASE
+          BACKUP_FILE: "$RUNNER_TEMP/backup/nonexistent.dump.age"
+        run: |
+          if ops/restore_postgres.sh 2>/dev/null; then
+            echo "Restore safety guard unexpectedly accepted a non-empty target."
+            exit 1
+          fi
+
   docker-build:
     runs-on: ubuntu-latest
     steps:
