@@ -166,25 +166,17 @@ async def upload_document(
         raise HTTPException(415, "File type is not allowed")
 
     max_bytes = settings.MAX_UPLOAD_MB * 1024 * 1024
-    save_path: Path | None = None
     total = 0
-    header = b""
     content = bytearray()
 
     try:
-        save_dir = _safe_document_directory(patient_id)
-        save_path = save_dir / f"{uuid.uuid4().hex}"
-        with save_path.open("xb") as target:
-            while chunk := await file.read(_CHUNK_SIZE):
-                total += len(chunk)
-                if total > max_bytes:
-                    raise HTTPException(
-                        413, f"File exceeds {settings.MAX_UPLOAD_MB} MB limit"
-                    )
-                if len(header) < 16:
-                    header += chunk[: 16 - len(header)]
-                content.extend(chunk)
-                target.write(chunk)
+        while chunk := await file.read(_CHUNK_SIZE):
+            total += len(chunk)
+            if total > max_bytes:
+                raise HTTPException(
+                    413, f"File exceeds {settings.MAX_UPLOAD_MB} MB limit"
+                )
+            content.extend(chunk)
 
         if total == 0:
             raise HTTPException(400, "Uploaded file is empty")
@@ -198,7 +190,7 @@ async def upload_document(
             uploaded_by_user_id=user.id,
             title=title,
             description=description.strip() if description else None,
-            file_path=str(save_path),
+            file_path="database://patient-documents",
             file_data=payload,
             storage_backend="database",
             file_name=_safe_upload_name(file.filename),
@@ -217,27 +209,12 @@ async def upload_document(
         return {"id": doc.id, "title": doc.title, "file_name": doc.file_name}
     except HTTPException:
         db.rollback()
-        if save_path:
-            try:
-                save_path.unlink(missing_ok=True)
-            except OSError:
-                pass
         raise
     except OSError as exc:
         db.rollback()
-        if save_path:
-            try:
-                save_path.unlink(missing_ok=True)
-            except OSError:
-                pass
         raise HTTPException(503, "Document storage is temporarily unavailable") from exc
     except Exception:
         db.rollback()
-        if save_path:
-            try:
-                save_path.unlink(missing_ok=True)
-            except OSError:
-                pass
         raise
     finally:
         await file.close()
@@ -371,12 +348,14 @@ def delete_document(
         tenant_id=patient.tenant_id, request=request,
     )
     stored_path = doc.file_path
+    legacy_filesystem_storage = doc.storage_backend != "database" or doc.file_data is None
     db.delete(doc)
     db.commit()
 
-    try:
-        _remove_stored_file(stored_path)
-    except (OSError, ValueError):
-        # The database record is already gone; a cleanup failure is an orphan
-        # file to reconcile, not a reason to restore a deleted PHI record.
-        pass
+    if legacy_filesystem_storage:
+        try:
+            _remove_stored_file(stored_path)
+        except (OSError, ValueError):
+            # The database record is already gone; cleanup failure is an orphan
+            # legacy file to reconcile, not a reason to restore a deleted PHI record.
+            pass
