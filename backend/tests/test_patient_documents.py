@@ -682,3 +682,45 @@ def test_delete_document_never_follows_symlink_outside_upload_root(
     finally:
         client.app.dependency_overrides.pop(get_current_active_user, None)
         db.close()
+
+
+def test_uploaded_medical_document_survives_local_filesystem_loss(client, tmp_path, monkeypatch):
+    """The database blob is canonical; local cache loss must not break downloads."""
+    from app.config.settings import settings
+
+    monkeypatch.setattr(settings, "UPLOAD_DIR", str(tmp_path))
+    db = SessionLocal()
+    tenant = _tenant(db)
+    admin = User(
+        email=f"durable-upload-{uuid.uuid4().hex}@test.local",
+        hashed_password="not-used",
+        full_name="Clinic admin",
+        role="admin",
+        tenant_id=tenant.id,
+    )
+    db.add(admin)
+    db.commit()
+    seeded, _ = _seed_document(db, tmp_path, tenant.id)
+    client.app.dependency_overrides[get_current_active_user] = lambda: admin
+    try:
+        payload = _valid_pdf_bytes()
+        uploaded = client.post(
+            "/api/v1/patient-documents",
+            data={"patient_id": str(seeded.patient_id), "title": "Durable synthetic document"},
+            files={"file": ("durable.pdf", payload, "application/pdf")},
+        )
+        assert uploaded.status_code == 201, uploaded.text
+        doc = db.get(PatientDocument, uploaded.json()["id"])
+        assert doc is not None
+        assert doc.storage_backend == "database"
+        assert bytes(doc.file_data) == payload
+        cache_path = Path(doc.file_path)
+        assert cache_path.is_file()
+        cache_path.unlink()
+        download = client.get(f"/api/v1/patient-documents/{doc.id}/download")
+        assert download.status_code == 200, download.text
+        assert download.content == payload
+        assert download.headers["cache-control"] == "no-store"
+    finally:
+        client.app.dependency_overrides.pop(get_current_active_user, None)
+        db.close()
