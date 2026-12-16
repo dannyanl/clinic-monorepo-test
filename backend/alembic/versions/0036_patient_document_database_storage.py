@@ -23,8 +23,15 @@ def upgrade() -> None:
             "storage_backend",
             sa.String(length=16),
             nullable=False,
-            server_default="database",
+            server_default="filesystem",
         ),
+    )
+    # Existing rows retain their legacy paths; future ORM inserts default to DB storage.
+    op.alter_column(
+        "patient_documents",
+        "storage_backend",
+        existing_type=sa.String(length=16),
+        server_default="database",
     )
 
 
