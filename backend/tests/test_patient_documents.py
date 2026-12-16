@@ -42,6 +42,7 @@ def _seed_document(db, tmp_path, tenant_id):
         uploaded_by_user_id=patient_user.id,
         title="Test document",
         file_path=str(path),
+        storage_backend="filesystem",
         file_name="test.pdf",
     )
     db.add(doc)
@@ -245,8 +246,10 @@ def test_patient_document_upload_is_bounded_and_sanitizes_filename(
         assert saved is not None
         assert saved.file_name == "lab-result.pdf"
         assert saved.file_size == len(payload)
-        assert Path(saved.file_path).is_file()
-        assert Path(saved.file_path).resolve().is_relative_to(tmp_path.resolve())
+        assert saved.storage_backend == "database"
+        assert bytes(saved.file_data) == payload
+        assert saved.file_path == "database://patient-documents"
+        assert not (tmp_path / "patient_docs").exists()
     finally:
         client.app.dependency_overrides.pop(get_current_active_user, None)
         db.close()
@@ -419,14 +422,16 @@ def test_patient_document_upload_storage_failure_leaves_no_database_row_or_file(
     db.commit()
     seeded, _ = _seed_document(db, tmp_path, tenant.id)
     initial_count = db.query(PatientDocument).count()
-    original_open = Path.open
+    from sqlalchemy.orm import Session
+    from app.models import PatientDocument
+    original_add = Session.add
 
-    def fail_medical_file_creation(path, *args, **kwargs):
-        if "patient_docs" in path.parts and args and args[0] == "xb":
-            raise OSError("simulated disk failure")
-        return original_open(path, *args, **kwargs)
+    def fail_database_document_write(session, instance, _warn=True):
+        if isinstance(instance, PatientDocument):
+            raise OSError("simulated database storage failure")
+        return original_add(session, instance, _warn=_warn)
 
-    monkeypatch.setattr(Path, "open", fail_medical_file_creation)
+    monkeypatch.setattr(Session, "add", fail_database_document_write)
     client.app.dependency_overrides[get_current_active_user] = lambda: admin
     try:
         response = client.post(
@@ -714,9 +719,8 @@ def test_uploaded_medical_document_survives_local_filesystem_loss(client, tmp_pa
         assert doc is not None
         assert doc.storage_backend == "database"
         assert bytes(doc.file_data) == payload
-        cache_path = Path(doc.file_path)
-        assert cache_path.is_file()
-        cache_path.unlink()
+        assert doc.file_path == "database://patient-documents"
+        assert not (tmp_path / "patient_docs").exists()
         download = client.get(f"/api/v1/patient-documents/{doc.id}/download")
         assert download.status_code == 200, download.text
         assert download.content == payload
