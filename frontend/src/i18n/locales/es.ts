@@ -37,6 +37,9 @@ export default {
   'auth.security_note': 'Acceso cifrado AES-256 · 2FA opcional · Auditoría completa',
 
   // Nav
+  'nav.support': 'Ayuda y soporte',
+  'nav.my_health': 'Mi salud',
+  'nav.my_documents': 'Mis documentos',
   'nav.dashboard': 'Inicio',
   'nav.appointments': 'Turnos',
   'nav.calendar': 'Calendario',
