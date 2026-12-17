@@ -32,6 +32,7 @@ class ConsentSignature(Base):
 
     id = Column(Integer, primary_key=True)
     template_id = Column(Integer, ForeignKey("consent_templates.id"), nullable=False)
+    appointment_id = Column(Integer, ForeignKey("appointments.id", ondelete="SET NULL"), nullable=True, index=True)
     template_version = Column(Integer, nullable=True)
     # Historical patient identifier: preserve signed evidence if a patient row is physically deleted.
     patient_id = Column(Integer, nullable=False)
