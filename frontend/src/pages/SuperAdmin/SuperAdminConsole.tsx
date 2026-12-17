@@ -125,14 +125,31 @@ export default function SuperAdminConsole() {
   return <section className="card space-y-5">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div><h2 className="text-xl font-extrabold">Centro de control global</h2><p className="text-sm text-ink-500">Administración SaaS, cuentas y trazabilidad. No muestra historias clínicas ni contenido médico.</p></div>
-      <div className="flex flex-wrap gap-2">
-        {tabs.map(([key, label, Icon]) => <button key={key} onClick={() => { setTab(key); setOffset(0); setError(""); }}
+      <div role="tablist" aria-label="Secciones del centro de control" className="flex flex-wrap gap-2">
+        {tabs.map(([key, label, Icon], index) => <button key={key} type="button" role="tab"
+          id={`sa-console-tab-${key}`} aria-label={label} aria-selected={tab === key}
+          aria-controls={tab === key ? `sa-console-panel-${key}` : undefined}
+          tabIndex={tab === key ? 0 : -1}
+          onKeyDown={(event) => {
+            let nextIndex = index;
+            if (event.key === "ArrowRight") nextIndex = (index + 1) % tabs.length;
+            else if (event.key === "ArrowLeft") nextIndex = (index - 1 + tabs.length) % tabs.length;
+            else if (event.key === "Home") nextIndex = 0;
+            else if (event.key === "End") nextIndex = tabs.length - 1;
+            else return;
+            event.preventDefault();
+            const nextKey = tabs[nextIndex][0];
+            setTab(nextKey);
+            document.getElementById(`sa-console-tab-${nextKey}`)?.focus();
+          }}
+          onClick={() => { setTab(key); setOffset(0); setError(""); }}
           className={`btn-sm rounded-lg px-3 py-2 flex items-center gap-1.5 ${tab === key ? "bg-brand-600 text-white" : "btn-secondary"}`}>
           <Icon className="w-4 h-4" />{label}
         </button>)}
       </div>
     </div>
 
+    <div id={`sa-console-panel-${tab}`} role="tabpanel" aria-labelledby={`sa-console-tab-${tab}`} tabIndex={0} className="outline-none">
     {tab === "plans" && <div className="space-y-4">
       <div className="flex justify-between items-center gap-3"><div><h3 className="font-bold">Catálogo de planes</h3><p className="text-xs text-ink-500">Precios en unidades monetarias; se almacenan en centavos.</p></div><button className="btn-primary btn-sm" onClick={startCreate}><Plus className="w-4 h-4" /> Nuevo plan</button></div>
       {plans.isLoading ? <p>Cargando planes…</p> : plans.isError ? <p className="text-rose-600">No se pudo cargar el catálogo.</p> : <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-3">
@@ -217,6 +234,7 @@ export default function SuperAdminConsole() {
         <OperationCard icon={CreditCard} label="Suscripciones con pago pendiente" value={operations.data.subscriptions_past_due}/>
       </div>}
     </div>}
+    </div>
   </section>;
 }
 
