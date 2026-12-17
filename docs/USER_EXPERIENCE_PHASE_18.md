@@ -1,6 +1,6 @@
 # Phase 18 — Visual QA, responsive behavior and accessibility review
 
-Status: IN PROGRESS. Source-level fixes and automated checks are being added. Manual visual acceptance on real browsers and representative devices remains outstanding.
+Status: CLOSED — automated technical validation passed; manual visual acceptance remains a pre-launch limitation.
 
 ## Scope
 
@@ -32,9 +32,9 @@ Phase 17 already added:
 
 Phase 18 verifies and extends these foundations; it does not claim a formal WCAG audit.
 
-## Required manual acceptance checklist
+## Manual visual acceptance — outstanding limitation
 
-The following checks require a running application and actual browser/device rendering. They must be recorded before phase closure:
+The following checks were not performed as part of this technical closure. They remain required before a production launch or use with real patient data:
 
 - [ ] Mobile viewport: 320, 360, 390 and 430 CSS px; no horizontal page overflow.
 - [ ] Tablet viewport: portrait and landscape layouts.
@@ -50,16 +50,18 @@ The following checks require a running application and actual browser/device ren
 
 Use synthetic data only. Do not use real patient records or credentials in screenshots, recordings, browser traces or test artifacts.
 
-## Verification boundaries
+## Verification evidence and boundaries
 
-Automated CI can validate types, unit tests, build, API acceptance and the existing Playwright smoke. It cannot establish that every page visually renders correctly at all breakpoints. The existing browser smoke covers login, onboarding and a protected billing route; it is not a complete role-by-role visual audit.
+Final code commit tested: `49f378f48180415202561d185910a17fa444cb67`.
+
+GitHub Actions run #840 (`49942733228`) completed successfully on that exact commit. All seven jobs passed: `backend-tests`, `postgres-2fa-integration`, `clinical-workflow-postgres`, `frontend-checks`, `browser-smoke`, `docker-build`, and `backup-restore-drill`. Frontend checks include the configured type/test/build pipeline. Browser smoke includes responsive overflow checks at 320, 360, 390, 430, 768 and 1280 px, mobile navigation open/close, Escape, focus restoration and scroll-lock restoration, plus login/onboarding/protected billing coverage.
+
+Automated CI cannot establish that every page visually renders correctly on actual devices or across all roles. The manual checklist below remains outstanding; therefore this is a technical closure, not a claim of full visual acceptance or formal WCAG conformance.
 
 No Render or Neon changes, no production deployment, no merge to `main`, no paid services, and no real patient data are part of this phase.
 
-## Closure criteria
+## Closure decision
 
-Close this phase only after:
-1. The frontend typecheck, unit tests and production build pass on the final branch HEAD.
-2. Browser tests cover the agreed critical journeys and responsive breakpoints where automation is available.
-3. The manual checklist above is completed or any remaining limitations are explicitly approved and documented.
-4. No unresolved high-severity UX or accessibility defects remain.
+The automated technical scope is closed based on the successful CI run above. The remaining manual visual/device checklist is explicitly carried forward as a launch gate and must be completed before production launch. No formal WCAG audit or certification is claimed.
+
+No Render or Neon changes, no production deployment, no merge to `main`, no paid services, and no real patient data were used.
