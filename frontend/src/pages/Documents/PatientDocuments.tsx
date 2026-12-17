@@ -114,6 +114,7 @@ export default function PatientDocuments() {
                 <p className="font-semibold truncate">{doc.title}</p>
                 <p className="text-xs text-ink-500 truncate">{doc.file_name} · {formatSize(doc.file_size)} · {doc.document_date ? new Date(doc.document_date).toLocaleDateString() : new Date(doc.created_at).toLocaleDateString()}</p>
                 {doc.description && <p className="text-xs text-ink-500 mt-1">{doc.description}</p>}
+                {doc.appointment_id && <p className="text-xs text-brand-700 mt-1">Cita relacionada #{doc.appointment_id}</p>}
               </div>
               <button className="btn-secondary btn-sm" onClick={() => download.mutate({id: doc.id, file_name: doc.file_name})} disabled={download.isPending} aria-label={`Descargar ${doc.title}`}><Download className="w-4 h-4" /></button>
             </li>)}
