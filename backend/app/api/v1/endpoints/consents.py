@@ -10,7 +10,7 @@ from app.api.v1.dependencies.auth import get_current_active_user, require_permis
 from app.core.phi_audit import log_phi
 from app.core.tenant_guard import block_superadmin_phi
 from app.database.database import get_db
-from app.models import ConsentSignature, ConsentTemplate, Patient, User
+from app.models import Appointment, ConsentSignature, ConsentTemplate, Patient, User
 from app.models.consent import consent_digest
 
 router = APIRouter()
@@ -34,6 +34,7 @@ class TemplateIn(BaseModel):
 class SignIn(BaseModel):
     template_id: int = Field(ge=1)
     signature_text: str = Field(min_length=1, max_length=255)
+    appointment_id: int | None = Field(default=None, ge=1)
 
     @field_validator("signature_text")
     @classmethod
@@ -159,6 +160,17 @@ def sign(payload: SignIn, request: Request,
     if not p:
         raise HTTPException(403, "Patient required")
 
+    appointment = None
+    if payload.appointment_id is not None:
+        appointment = db.query(Appointment).filter(
+            Appointment.id == payload.appointment_id,
+            Appointment.patient_id == p.id,
+            Appointment.tenant_id == p.tenant_id,
+            Appointment.deleted_at.is_(None),
+        ).first()
+        if not appointment:
+            raise HTTPException(404, "Appointment not found for this patient")
+
     # Lock the template row first so signing cannot race a concurrent version update.
     # Under READ COMMITTED, a waiter reads the committed version after the updater.
     t = (
@@ -205,6 +217,7 @@ def sign(payload: SignIn, request: Request,
     })
     sig = ConsentSignature(
         template_id=t.id, template_version=t.version, patient_id=p.id,
+        appointment_id=appointment.id if appointment else None,
         signature_text=payload.signature_text, snapshot=t.body,
         snapshot_code=t.code, snapshot_title=t.title,
         snapshot_sha256=snapshot_hash, signature_sha256=signature_hash,
@@ -251,6 +264,6 @@ def my_consents(request: Request, user: User = Depends(get_current_active_user),
     )
     return [
         {"id": s.id, "template_id": s.template_id,
-         "template_version": s.template_version, "signed_at": s.signed_at}
+         "template_version": s.template_version, "appointment_id": s.appointment_id, "signed_at": s.signed_at}
         for s in sigs
     ]
