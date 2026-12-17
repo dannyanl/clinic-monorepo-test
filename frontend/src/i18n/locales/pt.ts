@@ -3,6 +3,14 @@ export default {
   'app.title': 'Clinix Health Suite',
   'app.tagline': 'Sistema de gestão clínica',
 
+  // Accessibility
+  'a11y.skip_to_content': 'Ir para o conteúdo principal',
+  'a11y.primary_navigation': 'Navegação principal',
+  'a11y.app_sections': 'Seções do aplicativo',
+  'a11y.close_navigation': 'Fechar menu de navegação',
+  'a11y.open_navigation': 'Abrir menu de navegação',
+  'a11y.close_dialog': 'Fechar janela',
+
   // Auth
   'auth.login': 'Entrar',
   'auth.register': 'Cadastrar',
