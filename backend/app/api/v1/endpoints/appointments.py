@@ -15,6 +15,7 @@ from app.database.database import get_db
 from app.models import (
     Absence,
     Appointment,
+    ClinicService,
     AppointmentSeries,
     AppointmentStatus,
     AppointmentType,
@@ -60,6 +61,11 @@ def _serialize(a: Appointment) -> AppointmentOut:
         appointment_type=getattr(a, "appointment_type", AppointmentType.CONSULTATION),
         duration_minutes=getattr(a, "duration_minutes", 30),
         is_telemedicine=a.is_telemedicine, telemedicine_url=a.telemedicine_url,
+        clinic_service_id=a.clinic_service_id,
+        clinic_service_name_snapshot=a.clinic_service_name_snapshot,
+        clinic_service_duration_snapshot=a.clinic_service_duration_snapshot,
+        clinic_service_price_snapshot=a.clinic_service_price_snapshot,
+        clinic_service_currency_snapshot=a.clinic_service_currency_snapshot,
         doctor_name=a.doctor.user.full_name if a.doctor and a.doctor.user else None,
         patient_name=a.patient.user.full_name if a.patient and a.patient.user else None,
     )
@@ -288,7 +294,16 @@ def create_appointment(payload: AppointmentCreate, request: Request,
     is_tele = payload.is_telemedicine or appt_type == AppointmentType.TELEMEDICINE
     if is_tele and not doctor.accepts_telemedicine:
         raise HTTPException(409, "Doctor does not accept telemedicine appointments")
-    duration_min = _resolve_duration(doctor, starts.weekday(), appt_type)
+    selected_service = None
+    if payload.clinic_service_id is not None:
+        selected_service = db.query(ClinicService).filter(
+            ClinicService.id == payload.clinic_service_id,
+            ClinicService.tenant_id == doctor.tenant_id,
+            ClinicService.is_active.is_(True),
+        ).first()
+        if not selected_service:
+            raise HTTPException(404, "Active clinic service not found")
+    duration_min = selected_service.duration_minutes if selected_service else _resolve_duration(doctor, starts.weekday(), appt_type)
     ends = starts + timedelta(minutes=duration_min)
     _validate_booking_window(db, doctor, starts, ends, payload.location_id)
 
@@ -305,6 +320,11 @@ def create_appointment(payload: AppointmentCreate, request: Request,
     appt = Appointment(
         doctor_id=doctor.id, patient_id=patient.id,
         location_id=payload.location_id,
+        clinic_service_id=selected_service.id if selected_service else None,
+        clinic_service_name_snapshot=selected_service.name if selected_service else None,
+        clinic_service_duration_snapshot=selected_service.duration_minutes if selected_service else None,
+        clinic_service_price_snapshot=selected_service.price if selected_service else None,
+        clinic_service_currency_snapshot=selected_service.currency if selected_service else None,
         starts_at=starts, ends_at=ends,
         status=AppointmentStatus.PENDING.value,
         appointment_type=appt_type,
