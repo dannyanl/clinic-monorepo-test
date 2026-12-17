@@ -3,6 +3,14 @@ export default {
   'app.title': 'Clinix Health Suite',
   'app.tagline': 'Clinic management system',
 
+  // Accessibility
+  'a11y.skip_to_content': 'Skip to main content',
+  'a11y.primary_navigation': 'Primary navigation',
+  'a11y.app_sections': 'Application sections',
+  'a11y.close_navigation': 'Close navigation menu',
+  'a11y.open_navigation': 'Open navigation menu',
+  'a11y.close_dialog': 'Close dialog',
+
   // Auth
   'auth.login': 'Sign in',
   'auth.register': 'Sign up',
