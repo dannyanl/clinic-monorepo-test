@@ -8,6 +8,7 @@ import { Spinner } from "../../components/ui/Spinner";
 import { createAppointment, createAppointmentSeries, getSlots } from "../../services/appointments";
 import { listDoctors, listSpecialties } from "../../services/doctors";
 import { listPatients } from "../../services/patients";
+import { listBookingServices } from "../../services/clinicServices";
 import { useAuthStore } from "../../store/authStore";
 import type { AppointmentType } from "../../types";
 
@@ -30,6 +31,7 @@ export default function AppointmentBooking() {
 
   const [specialtyId, setSpecialtyId] = useState("");
   const [doctorId, setDoctorId] = useState("");
+  const [clinicServiceId, setClinicServiceId] = useState("");
   const [day, setDay] = useState(format(new Date(), "yyyy-MM-dd"));
   const [reason, setReason] = useState("");
   const [patientId, setPatientId] = useState(params.get("patient") ?? "");
@@ -48,6 +50,7 @@ export default function AppointmentBooking() {
   }
 
   const specialties = useQuery({ queryKey: ["specialties"], queryFn: listSpecialties });
+  const catalog = useQuery({ queryKey: ["booking-services"], queryFn: listBookingServices });
   const doctors = useQuery({
     queryKey: ["doctors", specialtyId],
     queryFn: () => listDoctors(specialtyId ? { specialty_id: Number(specialtyId) } : undefined),
@@ -59,7 +62,7 @@ export default function AppointmentBooking() {
   });
   const slots = useQuery({
     queryKey: ["slots", doctorId, day],
-    queryFn: () => getSlots(Number(doctorId), day),
+    queryFn: () => getSlots(Number(doctorId), day, clinicServiceId ? Number(clinicServiceId) : undefined),
     enabled: !!doctorId && !!day,
   });
 
@@ -71,6 +74,7 @@ export default function AppointmentBooking() {
         reason: reason || undefined,
         patient_id: patientId ? Number(patientId) : undefined,
         appointment_type: apptType,
+        clinic_service_id: clinicServiceId ? Number(clinicServiceId) : undefined,
         is_telemedicine: isTelemedicine || apptType === "telemedicine" || undefined,
       };
       if (isRecurring) return createAppointmentSeries({ ...payload, recurrence, occurrences }) as Promise<any>;
@@ -138,6 +142,18 @@ export default function AppointmentBooking() {
             {apptType === "telemedicine" && !(doctors.data ?? []).some((d) => d.accepts_telemedicine) && (
               <p className="text-xs text-amber-700 mt-1">No hay doctores habilitados para telemedicina en esta especialidad.</p>
             )}
+          </div>
+          <div>
+            <label className="label">Servicio de la clínica (opcional)</label>
+            <select className="select" value={clinicServiceId} onChange={(e) => setClinicServiceId(e.target.value)}>
+              <option value="">Seleccionar según tipo de atención</option>
+              {(catalog.data ?? []).map((service) => (
+                <option key={service.id} value={service.id}>
+                  {service.name} · {service.duration_minutes} min · {service.currency} {Number(service.price).toFixed(2)}
+                </option>
+              ))}
+            </select>
+            {catalog.isError && <p className="text-xs text-rose-600 mt-1">No se pudo cargar el catálogo de servicios.</p>}
           </div>
           <div>
             <label className="label">Día del turno *</label>
