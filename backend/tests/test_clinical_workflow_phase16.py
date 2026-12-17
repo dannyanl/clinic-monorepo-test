@@ -13,7 +13,7 @@ def _headers(token):
     }
 
 
-def _seed_completed_appointment(client, token, receptionist_token):
+def _seed_completed_appointment(client, token, receptionist_token, clinic_service_id=None):
     marker = uuid.uuid4().hex[:8]
     specialty = client.post("/api/v1/specialties", headers=_headers(token), json={
         "name": f"Workflow-{marker}",
@@ -51,6 +51,7 @@ def _seed_completed_appointment(client, token, receptionist_token):
     appointment = client.post("/api/v1/appointments", headers=_headers(token), json={
         "doctor_id": doctor_id, "patient_id": patient.json()["id"],
         "starts_at": starts.isoformat(),
+        **({"clinic_service_id": clinic_service_id} if clinic_service_id else {}),
     })
     assert appointment.status_code == 201, appointment.text
     appointment_id = appointment.json()["id"]
@@ -146,13 +147,13 @@ def _seed_completed_appointment(client, token, receptionist_token):
     completed = client.patch(f"/api/v1/appointments/{appointment_id}",
         headers=_headers(doctor_token), json={"status": "completed"})
     assert completed.status_code == 200, completed.text
-    return appointment_id, patient.json()["id"]
+    return appointment_id, patient.json()["id"], patient_token
 
 
 def test_completed_appointment_can_be_invoiced_from_tenant_service_catalog(
     client, admin_token, receptionist_token,
 ):
-    appointment_id, patient_id = _seed_completed_appointment(
+    appointment_id, patient_id, _patient_token = _seed_completed_appointment(
         client, admin_token, receptionist_token
     )
     service = client.post("/api/v1/clinic-services", headers=_headers(admin_token), json={
@@ -281,3 +282,93 @@ def test_receptionist_can_read_active_clinic_services_for_billing_but_cannot_man
         "currency": "USD",
     })
     assert denied.status_code == 403
+
+
+
+def test_booking_service_snapshot_survives_catalog_edit_and_drives_invoice(
+    client, admin_token, receptionist_token,
+):
+    service = client.post("/api/v1/clinic-services", headers=_headers(admin_token), json={
+        "name": "Historical Service {}".format(uuid.uuid4().hex[:6]),
+        "category": "consultation", "duration_minutes": 45,
+        "price": "72.50", "currency": "USD",
+    })
+    assert service.status_code == 201, service.text
+    service_id = service.json()["id"]
+    appointment_id, _patient_id, _patient_token = _seed_completed_appointment(
+        client, admin_token, receptionist_token, clinic_service_id=service_id
+    )
+
+    appointment = client.get(
+        "/api/v1/appointments/{}".format(appointment_id), headers=_headers(admin_token)
+    )
+    assert appointment.status_code == 200, appointment.text
+    assert appointment.json()["clinic_service_name_snapshot"] == service.json()["name"]
+    assert appointment.json()["clinic_service_duration_snapshot"] == 45
+    assert Decimal(str(appointment.json()["clinic_service_price_snapshot"])) == Decimal("72.50")
+    assert appointment.json()["clinic_service_currency_snapshot"] == "USD"
+    assert appointment.json()["duration_minutes"] == 45
+
+    edited = client.patch("/api/v1/clinic-services/{}".format(service_id), headers=_headers(admin_token), json={
+        "name": "Renamed Historical Service", "duration_minutes": 60,
+        "price": "99.00", "currency": "EUR",
+    })
+    assert edited.status_code == 200, edited.text
+    archived = client.delete("/api/v1/clinic-services/{}".format(service_id), headers=_headers(admin_token))
+    assert archived.status_code == 200, archived.text
+
+    invoice = client.post(
+        "/api/v1/clinic-invoices/from-appointment/{}".format(appointment_id),
+        headers=_headers(receptionist_token),
+        json={"service_ids": [], "tax_rate": "0"},
+    )
+    assert invoice.status_code == 201, invoice.text
+    body = invoice.json()
+    assert body["currency"] == "USD"
+    assert Decimal(body["subtotal"]) == Decimal("72.50")
+    assert body["items"][0]["description"] == service.json()["name"]
+    assert Decimal(body["items"][0]["unit_price"]) == Decimal("72.50")
+
+
+def test_patient_documents_and_consents_reject_appointments_of_other_patients(
+    client, admin_token, receptionist_token,
+):
+    appointment_a, patient_a, patient_token_a = _seed_completed_appointment(
+        client, admin_token, receptionist_token
+    )
+    appointment_b, _patient_b, _patient_token_b = _seed_completed_appointment(
+        client, admin_token, receptionist_token
+    )
+    assert appointment_a != appointment_b
+
+    from pypdf import PdfWriter
+    import io
+    pdf_buffer = io.BytesIO()
+    writer = PdfWriter()
+    writer.add_blank_page(width=72, height=72)
+    writer.write(pdf_buffer)
+    upload = client.post(
+        "/api/v1/patient-documents",
+        headers=_headers(patient_token_a),
+        data={
+            "patient_id": str(patient_a),
+            "title": "Wrong appointment synthetic document",
+            "appointment_id": str(appointment_b),
+        },
+        files={"file": ("wrong-appointment.pdf", pdf_buffer.getvalue(), "application/pdf")},
+    )
+    assert upload.status_code == 404, upload.text
+
+    template = client.post("/api/v1/consents/templates", headers=_headers(admin_token), json={
+        "code": "cross-patient-{}".format(uuid.uuid4().hex[:10]),
+        "title": "Synthetic cross-patient consent",
+        "body": "Synthetic consent text",
+        "version": 1,
+    })
+    assert template.status_code == 201, template.text
+    signed = client.post("/api/v1/consents/sign", headers=_headers(patient_token_a), json={
+        "template_id": template.json()["id"],
+        "signature_text": "Synthetic Patient A",
+        "appointment_id": appointment_b,
+    })
+    assert signed.status_code == 404, signed.text
