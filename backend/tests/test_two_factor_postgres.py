@@ -92,6 +92,13 @@ def test_postgres_migrations_reach_current_head():
             for column in inspect(db.get_bind()).get_columns("consent_signatures")
         }
         assert "appointment_id" in consent_columns
+        consent_appointment_fk = next(
+            fk for fk in inspect(db.get_bind()).get_foreign_keys("consent_signatures")
+            if fk.get("constrained_columns") == ["appointment_id"]
+        )
+        # Signed consent evidence is immutable; hard-deleting an appointment
+        # must not trigger ON DELETE SET NULL on the signature row.
+        assert consent_appointment_fk.get("options", {}).get("ondelete") is None
 
 
         template_columns = {
