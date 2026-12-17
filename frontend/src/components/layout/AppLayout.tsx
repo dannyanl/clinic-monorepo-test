@@ -297,9 +297,9 @@ export default function AppLayout() {
             <span className="font-display font-extrabold">Clinix</span>
             <div className="flex gap-1">
               {canAccess(user ?? null, "patients", "read") && (
-                <Link to="/search" className="btn-ghost btn-sm"><Search className="w-4 h-4" /></Link>
+                <Link to="/search" aria-label={t("nav.search")} className="btn-ghost btn-sm"><Search className="w-4 h-4" /></Link>
               )}
-              <button className="btn-ghost btn-sm" onClick={signOut}><LogOut className="w-4 h-4" /></button>
+              <button type="button" aria-label={t("auth.logout")} className="btn-ghost btn-sm" onClick={signOut}><LogOut className="w-4 h-4" /></button>
             </div>
           </div>
         </header>
