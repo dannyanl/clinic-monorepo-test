@@ -49,14 +49,24 @@ export default function ClinicInvoices() {
     () => (appointments.data ?? []).filter((appointment) => !invoicedAppointmentIds.has(appointment.id)),
     [appointments.data, invoicedAppointmentIds],
   );
+  const selectedAppointment = billableAppointments.find((item) => item.id === Number(appointmentId));
+  const bookedServicePrice = selectedAppointment?.clinic_service_price_snapshot == null
+    ? null : Number(selectedAppointment.clinic_service_price_snapshot);
+  const bookedServiceCurrency = selectedAppointment?.clinic_service_currency_snapshot?.toUpperCase() ?? null;
   const selectedServices = useMemo(
-    () => (services.data ?? []).filter((service) => selectedServiceIds.includes(service.id)),
-    [services.data, selectedServiceIds],
+    () => (services.data ?? []).filter((service) =>
+      selectedServiceIds.includes(service.id) && service.id !== selectedAppointment?.clinic_service_id
+    ),
+    [services.data, selectedServiceIds, selectedAppointment?.clinic_service_id],
   );
-  const currencies = new Set(selectedServices.map((service) => service.currency.toUpperCase()));
+  const currencies = new Set([
+    ...(bookedServiceCurrency ? [bookedServiceCurrency] : []),
+    ...selectedServices.map((service) => service.currency.toUpperCase()),
+  ]);
   const mixedCurrencies = currencies.size > 1;
-  const currency = selectedServices[0]?.currency.toUpperCase() ?? "";
-  const subtotal = selectedServices.reduce((sum, service) => sum + Number(service.price), 0);
+  const currency = bookedServiceCurrency ?? selectedServices[0]?.currency.toUpperCase() ?? "";
+  const subtotal = (bookedServicePrice ?? 0) + selectedServices.reduce((sum, service) => sum + Number(service.price), 0);
+  const hasInvoiceLines = bookedServicePrice !== null || selectedServices.length > 0;
   const tax = subtotal * (Math.min(100, Math.max(0, Number(taxRate) || 0)) / 100);
   const total = subtotal + tax - Math.max(0, Number(discount) || 0);
   const numericTaxRate = Number(taxRate);
@@ -68,7 +78,7 @@ export default function ClinicInvoices() {
 
   const create = useMutation({
     mutationFn: () => createAppointmentInvoice(Number(appointmentId), {
-      service_ids: selectedServiceIds,
+      service_ids: selectedServices.map((service) => service.id),
       tax_rate: taxRate || "0",
       discount_total: discount || "0",
       due_date: dueDate || undefined,
@@ -127,7 +137,7 @@ export default function ClinicInvoices() {
 
   const canCreate = Boolean(
     appointmentId &&
-    selectedServiceIds.length > 0 &&
+    hasInvoiceLines &&
     !mixedCurrencies &&
     total >= 0 &&
     validTaxRate &&
@@ -169,6 +179,7 @@ export default function ClinicInvoices() {
             Cita completada
             <select className="select mt-1 w-full" value={appointmentId} onChange={(event) => {
               setAppointmentId(event.target.value);
+              setSelectedServiceIds([]);
               setError("");
             }}>
               <option value="">Selecciona una cita</option>
@@ -183,8 +194,16 @@ export default function ClinicInvoices() {
           <p className="text-sm text-ink-500">No hay citas completadas pendientes de facturar.</p>
         )}
 
+        {selectedAppointment?.clinic_service_name_snapshot && (
+          <div className="rounded-lg border border-brand-200 bg-brand-50 p-3 text-sm">
+            <p className="font-semibold">Servicio reservado (precio histórico)</p>
+            <p>{selectedAppointment.clinic_service_name_snapshot} · {selectedAppointment.clinic_service_duration_snapshot ?? selectedAppointment.duration_minutes} min</p>
+            {bookedServicePrice !== null && <p className="font-semibold">{bookedServiceCurrency} {bookedServicePrice.toFixed(2)}</p>}
+            <p className="text-xs text-ink-500">Se incluirá automáticamente; no se volverá a cobrar como servicio adicional.</p>
+          </div>
+        )}
         <div className="space-y-2">
-          <h3 className="text-sm font-semibold">Servicios de la clínica</h3>
+          <h3 className="text-sm font-semibold">Servicios adicionales</h3>
           {services.isLoading ? <div className="py-3 flex justify-center"><Spinner /></div> : (
             <div className="grid sm:grid-cols-2 gap-2">
               {(services.data ?? []).map((service) => (
@@ -217,7 +236,7 @@ export default function ClinicInvoices() {
           <label className="text-sm">Notas<input className="input mt-1" maxLength={2000} value={notes} onChange={(event) => setNotes(event.target.value)} /></label>
         </div>
 
-        {selectedServices.length > 0 && (
+        {hasInvoiceLines && (
           <div className="rounded-lg bg-ink-50 p-4 text-sm space-y-1">
             {mixedCurrencies && <p className="text-rose-700" role="alert">No se pueden mezclar servicios de monedas diferentes.</p>}
             {!validTaxRate && <p className="text-rose-700" role="alert">El impuesto debe estar entre 0 y 100 %.</p>}
@@ -226,7 +245,7 @@ export default function ClinicInvoices() {
             <div className="flex justify-between"><span>Impuestos estimados</span><strong>{currency} {tax.toFixed(2)}</strong></div>
             <div className="flex justify-between"><span>Descuento</span><strong>-{currency} {Math.max(0, Number(discount) || 0).toFixed(2)}</strong></div>
             <div className="flex justify-between border-t border-ink-200 pt-2 text-base"><span>Total estimado</span><strong>{currency} {total.toFixed(2)}</strong></div>
-            <p className="text-xs text-ink-500">El servidor vuelve a calcular los importes usando los precios vigentes del catálogo.</p>
+            <p className="text-xs text-ink-500">El servidor utiliza el precio histórico de la reserva y los precios actuales de los servicios adicionales.</p>
           </div>
         )}
 
