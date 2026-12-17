@@ -149,6 +149,7 @@ export interface Appointment {
   telemedicine_url?: string | null;
   series_id?: number | null;
   location_id?: number | null;
+  duration_minutes?: number;
   clinic_service_id?: number | null;
   clinic_service_name_snapshot?: string | null;
   clinic_service_duration_snapshot?: number | null;
