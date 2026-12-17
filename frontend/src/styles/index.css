@@ -78,3 +78,42 @@ h1, h2, h3, h4 { font-family: theme("fontFamily.display"); @apply tracking-tight
 *::-webkit-scrollbar { width: 10px; height: 10px; }
 *::-webkit-scrollbar-thumb { @apply bg-ink-200 rounded-full; }
 *::-webkit-scrollbar-thumb:hover { @apply bg-ink-300; }
+
+
+/* Accessibility and small-screen interaction polish */
+.skip-link {
+  position: fixed;
+  top: 0.75rem;
+  left: 0.75rem;
+  z-index: 100;
+  transform: translateY(-180%);
+  border-radius: 0.75rem;
+  background: #0f172a;
+  color: #fff;
+  padding: 0.75rem 1rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+  box-shadow: 0 8px 24px rgb(15 23 42 / 0.2);
+}
+.skip-link:focus { transform: translateY(0); }
+
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 3px solid #0284c7;
+  outline-offset: 2px;
+}
+
+button, [role="button"] { touch-action: manipulation; }
+
+@media (max-width: 640px) {
+  .card { padding: 1rem; border-radius: 1rem; }
+  .input, .select, .textarea { font-size: 16px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
