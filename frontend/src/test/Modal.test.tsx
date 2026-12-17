@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import Modal from "../components/ui/Modal";
@@ -15,20 +16,26 @@ describe("Modal accessibility", () => {
 
   it("closes on Escape and restores focus to the trigger", () => {
     const onClose = vi.fn();
-    render(
-      <>
-        <button type="button">Open dialog</button>
-        <Modal open title="Confirmation" onClose={onClose}>
-          <button type="button">Continue</button>
-        </Modal>
-      </>
-    );
+    function Harness() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>Open dialog</button>
+          <Modal open={open} title="Confirmation" onClose={() => { onClose(); setOpen(false); }}>
+            <button type="button">Continue</button>
+          </Modal>
+        </>
+      );
+    }
 
+    render(<Harness />);
     const trigger = screen.getByRole("button", { name: "Open dialog" });
-    trigger.focus();
+    fireEvent.click(trigger);
+    expect(screen.getByRole("dialog", { name: "Confirmation" })).toBeInTheDocument();
     fireEvent.keyDown(window, { key: "Escape" });
 
     expect(onClose).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
   });
 });
