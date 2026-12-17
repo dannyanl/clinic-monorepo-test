@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 import { X } from "lucide-react";
 
 interface Props {
@@ -13,6 +13,9 @@ const sizes = { sm: "max-w-sm", md: "max-w-md", lg: "max-w-2xl", xl: "max-w-4xl"
 
 export default function Modal({ open, onClose, title, children, size = "md" }: Props) {
   const dialogRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  const titleId = useId();
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return;
@@ -24,7 +27,7 @@ export default function Modal({ open, onClose, title, children, size = "md" }: P
     const handler = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.stopPropagation();
-        onClose();
+        onCloseRef.current();
         return;
       }
       if (event.key !== "Tab" || !dialogRef.current) return;
@@ -53,16 +56,16 @@ export default function Modal({ open, onClose, title, children, size = "md" }: P
       window.removeEventListener("keydown", handler);
       previouslyFocused?.focus();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-ink-900/50 backdrop-blur-sm" onClick={onClose} />
-      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="modal-title" tabIndex={-1} className={`relative bg-white rounded-2xl shadow-card w-full ${sizes[size]} animate-slide-up max-h-[90vh] flex flex-col`}>
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} className={`relative bg-white rounded-2xl shadow-card w-full ${sizes[size]} animate-slide-up max-h-[90vh] flex flex-col`}>
         <div className="flex items-center justify-between px-6 py-4 border-b border-ink-200">
-          <h2 id="modal-title" className="text-lg font-bold">{title}</h2>
+          <h2 id={titleId} className="text-lg font-bold">{title}</h2>
           <button type="button" aria-label="Cerrar ventana" onClick={onClose} className="btn-ghost btn-sm p-1.5">
             <X className="w-4 h-4" />
           </button>
