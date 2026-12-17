@@ -140,7 +140,7 @@ export default function AppLayout() {
     : t("nav.section.main.other");
 
   const Sidebar = (
-    <aside id="app-sidebar" aria-label="Navegación principal" className={`
+    <aside id="app-sidebar" aria-label={t("a11y.primary_navigation")} className={`
       fixed lg:static inset-y-0 left-0 z-40 w-64 bg-white border-r border-ink-200
       flex flex-col transform transition-transform lg:translate-x-0
       ${mobileOpen ? "translate-x-0" : "-translate-x-full"}
@@ -173,7 +173,7 @@ export default function AppLayout() {
       </div>
 
       {/* Nav */}
-      <nav aria-label="Secciones de la aplicación" className="flex-1 overflow-y-auto p-3 space-y-4">
+      <nav aria-label={t("a11y.app_sections")} className="flex-1 overflow-y-auto p-3 space-y-4">
         <div>
           <div className="text-[10px] font-bold uppercase text-ink-400 px-3 pb-1.5 tracking-wider">
             {mainSectionLabel}
@@ -257,13 +257,13 @@ export default function AppLayout() {
 
   return (
     <div className="min-h-screen flex bg-ink-50">
-      <a href="#main-content" className="skip-link">Saltar al contenido principal</a>
+      <a href="#main-content" className="skip-link">{t("a11y.skip_to_content")}</a>
       {Sidebar}
-      {mobileOpen && <button type="button" aria-label="Cerrar menú de navegación" className="fixed inset-0 z-30 bg-ink-900/30 lg:hidden" onClick={close} />}
+      {mobileOpen && <button type="button" aria-label={t("a11y.close_navigation")} className="fixed inset-0 z-30 bg-ink-900/30 lg:hidden" onClick={close} />}
       <main className="flex-1 min-w-0 flex flex-col">
         <header className="sticky top-0 z-20 bg-white/90 backdrop-blur-sm border-b border-ink-200 lg:hidden">
           <div className="flex items-center justify-between px-4 py-3">
-            <button type="button" aria-label="Abrir menú de navegación" aria-expanded={mobileOpen} aria-controls="app-sidebar" className="btn-ghost btn-sm" onClick={() => setMobileOpen(true)}>
+            <button type="button" aria-label={t("a11y.open_navigation")} aria-expanded={mobileOpen} aria-controls="app-sidebar" className="btn-ghost btn-sm" onClick={() => setMobileOpen(true)}>
               <Menu className="w-5 h-5" />
             </button>
             <span className="font-display font-extrabold">Clinix</span>
