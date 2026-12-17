@@ -94,7 +94,7 @@ export default function ConsentsPage() {
                   <div>
                     <div className="font-semibold text-emerald-800">Documento #{item.template_id}</div>
                     <div className="text-xs text-emerald-600">
-                      Versión {item.template_version} · {new Date(item.signed_at).toLocaleString()}
+                      Versión {item.template_version} · {new Date(item.signed_at).toLocaleString()}{item.appointment_id ? ` · Cita #${item.appointment_id}` : ""}
                     </div>
                   </div>
                 </div>
