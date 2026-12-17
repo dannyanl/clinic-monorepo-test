@@ -30,6 +30,7 @@ describe("Modal accessibility", () => {
 
     render(<Harness />);
     const trigger = screen.getByRole("button", { name: "Open dialog" });
+    trigger.focus();
     fireEvent.click(trigger);
     expect(screen.getByRole("dialog", { name: "Confirmation" })).toBeInTheDocument();
     fireEvent.keyDown(window, { key: "Escape" });
