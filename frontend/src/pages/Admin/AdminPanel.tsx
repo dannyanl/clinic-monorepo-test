@@ -67,7 +67,21 @@ export default function AdminPanel() {
               id={`admin-tab-${id}`}
               aria-label={label}
               aria-selected={tab === id}
-              aria-controls={`admin-panel-${id}`}
+              aria-controls={tab === id ? `admin-panel-${id}` : undefined}
+              tabIndex={tab === id ? 0 : -1}
+              onKeyDown={(event) => {
+                const currentIndex = TABS.findIndex((item) => item.id === id);
+                let nextIndex = currentIndex;
+                if (event.key === "ArrowRight") nextIndex = (currentIndex + 1) % TABS.length;
+                else if (event.key === "ArrowLeft") nextIndex = (currentIndex - 1 + TABS.length) % TABS.length;
+                else if (event.key === "Home") nextIndex = 0;
+                else if (event.key === "End") nextIndex = TABS.length - 1;
+                else return;
+                event.preventDefault();
+                const next = TABS[nextIndex];
+                setTab(next.id);
+                document.getElementById(`admin-tab-${next.id}`)?.focus();
+              }}
               onClick={() => setTab(id)}
               className={`flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-semibold transition whitespace-nowrap flex-shrink-0 ${
                 tab === id
