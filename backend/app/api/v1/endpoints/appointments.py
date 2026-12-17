@@ -193,6 +193,7 @@ def _make_telemedicine_url(tenant_slug: str | None = None) -> str:
 def slots(
     doctor_id: int, day: str,
     appointment_type: str = Query(AppointmentType.CONSULTATION),
+    clinic_service_id: int | None = Query(None, ge=1),
     db: Session = Depends(get_db),
     me: User = Depends(get_current_active_user),
 ):
@@ -215,8 +216,18 @@ def slots(
     if not schedule:
         return []
 
-    # Use type-specific duration if available
-    duration_min = _resolve_duration(doctor, weekday, appointment_type)
+    # A selected catalog service determines slot duration. Validate tenant ownership
+    # before exposing availability for that service.
+    selected_service = None
+    if clinic_service_id is not None:
+        selected_service = db.query(ClinicService).filter(
+            ClinicService.id == clinic_service_id,
+            ClinicService.tenant_id == doctor.tenant_id,
+            ClinicService.is_active.is_(True),
+        ).first()
+        if not selected_service:
+            raise HTTPException(404, "Active clinic service not found")
+    duration_min = selected_service.duration_minutes if selected_service else _resolve_duration(doctor, weekday, appointment_type)
 
     out: list[AppointmentSlot] = []
     cur = datetime.combine(target_date, schedule.start_time, tzinfo=timezone.utc)
