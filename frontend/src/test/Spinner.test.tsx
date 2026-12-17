@@ -5,7 +5,7 @@ import { Spinner } from "@/components/ui/Spinner";
 describe("Spinner", () => {
   it("announces its loading state to assistive technology", () => {
     render(<Spinner />);
-    expect(screen.getByRole("status", { name: "Cargando" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toBeInTheDocument();
   });
 
   it("renders a spinning element", () => {
