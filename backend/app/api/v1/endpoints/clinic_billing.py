@@ -364,7 +364,7 @@ from pydantic import BaseModel, Field
 
 
 class AppointmentInvoiceCreate(BaseModel):
-    service_ids: list[int] = Field(min_length=1, max_length=30)
+    service_ids: list[int] = Field(default_factory=list, max_length=30)
     tax_rate: Decimal = Field(default=Decimal("0.00"), ge=0, le=100, max_digits=5, decimal_places=2)
     discount_total: Decimal = Field(default=Decimal("0.00"), ge=0, max_digits=12, decimal_places=2)
     due_date: date | None = None
@@ -401,31 +401,51 @@ def create_invoice_from_appointment(
     ).first():
         raise HTTPException(409, "An invoice already exists for this appointment")
 
-    # Reject duplicate IDs rather than silently charging a service twice.
+    # When the appointment carries a booking-time service snapshot, it is the
+    # default billable line. Its saved name/price/currency survive catalog edits
+    # or archival. Explicit service_ids remain available for extra line items.
     service_ids = payload.service_ids
     if len(set(service_ids)) != len(service_ids):
         raise HTTPException(422, "Duplicate service IDs are not allowed")
-    services = db.query(ClinicService).filter(
-        ClinicService.id.in_(service_ids),
-        ClinicService.tenant_id == appointment.tenant_id,
-        ClinicService.is_active.is_(True),
-    ).all()
-    if len(services) != len(service_ids):
-        raise HTTPException(404, "One or more active clinic services were not found")
+    services = []
+    if service_ids:
+        services = db.query(ClinicService).filter(
+            ClinicService.id.in_(service_ids),
+            ClinicService.tenant_id == appointment.tenant_id,
+            ClinicService.is_active.is_(True),
+        ).all()
+        if len(services) != len(service_ids):
+            raise HTTPException(404, "One or more active clinic services were not found")
+    has_snapshot = (
+        appointment.clinic_service_name_snapshot
+        and appointment.clinic_service_price_snapshot is not None
+        and appointment.clinic_service_currency_snapshot
+    )
+    if not services and not has_snapshot:
+        raise HTTPException(422, "Select at least one service; this appointment has no saved catalog service")
     currencies = {service.currency.upper() for service in services}
+    if has_snapshot:
+        currencies.add(appointment.clinic_service_currency_snapshot.upper())
     if len(currencies) != 1:
         raise HTTPException(409, "All invoiced services must use the same currency")
 
     invoice_items = []
     subtotal = Decimal("0.00")
     tax_total = Decimal("0.00")
-    for service in services:
-        unit_price = _money(Decimal(service.price))
+    lines = []
+    if has_snapshot:
+        lines.append((
+            appointment.clinic_service_name_snapshot,
+            Decimal(appointment.clinic_service_price_snapshot),
+        ))
+    lines.extend((service.name, Decimal(service.price)) for service in services)
+    for description, price in lines:
+        unit_price = _money(price)
         line_tax = _money(unit_price * payload.tax_rate / Decimal("100"))
         subtotal += unit_price
         tax_total += line_tax
         invoice_items.append(ClinicInvoiceItem(
-            description=service.name[:255], quantity=Decimal("1.00"),
+            description=description[:255], quantity=Decimal("1.00"),
             unit_price=unit_price, tax_rate=payload.tax_rate,
             line_subtotal=unit_price, line_tax=line_tax,
             line_total=unit_price + line_tax,
