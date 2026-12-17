@@ -13,7 +13,7 @@ from app.config.settings import settings
 from app.core.phi_audit import log_phi
 from app.core.tenant_guard import block_superadmin_phi, tenant_scope_ids
 from app.database.database import get_db
-from app.models import Doctor, MedicalRecord, Patient, PatientDocument, User
+from app.models import Appointment, Doctor, MedicalRecord, Patient, PatientDocument, User
 from app.services.storage_service import _reject_symlink_components, open_for_download
 from app.services.medical_file_validation import validate_medical_upload
 
@@ -32,6 +32,7 @@ _CHUNK_SIZE = 1024 * 1024
 class DocumentOut(BaseModel):
     id: int
     patient_id: int
+    appointment_id: int | None = None
     title: str
     description: str | None = None
     file_name: str
@@ -138,6 +139,7 @@ async def upload_document(
     request: Request,
     patient_id: int = Form(...),
     title: str = Form(...),
+    appointment_id: int | None = Form(None),
     description: str | None = Form(None),
     document_date: str | None = Form(None),
     file: UploadFile = File(...),
@@ -160,6 +162,17 @@ async def upload_document(
             raise HTTPException(422, "Invalid document_date") from exc
 
     patient = _patient_for_request(user, patient_id, db, action="write")
+    appointment = None
+    if appointment_id is not None:
+        appointment = db.query(Appointment).filter(
+            Appointment.id == appointment_id,
+            Appointment.patient_id == patient.id,
+            Appointment.tenant_id == patient.tenant_id,
+            Appointment.deleted_at.is_(None),
+        ).first()
+        if not appointment:
+            raise HTTPException(404, "Appointment not found for this patient")
+
     mime_type = file.content_type or ""
     if mime_type not in _ALLOWED_MIME:
         raise HTTPException(415, "File type is not allowed")
@@ -185,6 +198,7 @@ async def upload_document(
 
         doc = PatientDocument(
             patient_id=patient.id,
+            appointment_id=appointment.id if appointment else None,
             tenant_id=patient.tenant_id,
             uploaded_by_user_id=user.id,
             title=title,
@@ -247,6 +261,7 @@ def list_documents(
         DocumentOut(
             id=doc.id,
             patient_id=doc.patient_id,
+            appointment_id=doc.appointment_id,
             title=doc.title,
             description=doc.description,
             file_name=doc.file_name,
