@@ -14,6 +14,7 @@ import {
 } from "../../services/consents";
 import { useAuthStore } from "../../store/authStore";
 import { useI18n } from "../../i18n";
+import { listAppointments } from "../../services/appointments";
 
 export default function ConsentsPage() {
   const { t } = useI18n();
@@ -21,8 +22,14 @@ export default function ConsentsPage() {
   const qc = useQueryClient();
   const [viewingId, setViewingId] = useState<number | null>(null);
   const [signatureText, setSignatureText] = useState("");
+  const [appointmentId, setAppointmentId] = useState("");
   const [err, setErr] = useState<string | null>(null);
 
+  const appointmentsQuery = useQuery({
+    queryKey: ["consents", "appointments"],
+    queryFn: () => listAppointments({ page_size: 100 }),
+    enabled: role === "patient",
+  });
   const templatesQuery = useQuery({
     queryKey: ["consent-templates"],
     queryFn: listConsentTemplates,
@@ -43,12 +50,13 @@ export default function ConsentsPage() {
   const signed: SignedConsent[] = signedQuery.data ?? [];
 
   const sign = useMutation({
-    mutationFn: ({ templateId, signature }: { templateId: number; signature: string }) =>
-      signConsent(templateId, signature),
+    mutationFn: ({ templateId, signature, appointment }: { templateId: number; signature: string; appointment: number | null }) =>
+      signConsent(templateId, signature, appointment),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["my-consents"] });
       setViewingId(null);
       setSignatureText("");
+      setAppointmentId("");
       setErr(null);
     },
     onError: (e: any) => setErr(e?.response?.data?.detail ?? t("common.error")),
@@ -125,6 +133,7 @@ export default function ConsentsPage() {
                   <button className="btn-secondary btn-sm" onClick={() => {
                     setErr(null);
                     setSignatureText("");
+                    setAppointmentId("");
                     setViewingId(template.id);
                   }}>
                     {alreadySigned ? t("consents.view") : role === "patient" ? "Leer y firmar" : t("consents.view")}
@@ -154,6 +163,12 @@ export default function ConsentsPage() {
               {role === "patient" && !isAlreadySigned(viewing.id, viewing.version) && (
                 <div className="border-t border-ink-100 pt-4 space-y-2">
                   <label className="label">{t("consents.signatureLabel")}</label>
+                  <label className="block text-sm">Cita relacionada (opcional)
+                    <select className="select mt-1 w-full" value={appointmentId} onChange={event => setAppointmentId(event.target.value)}>
+                      <option value="">Consentimiento general</option>
+                      {(appointmentsQuery.data ?? []).map(item => <option key={item.id} value={item.id}>{new Date(item.starts_at).toLocaleString()} · Cita #{item.id}</option>)}
+                    </select>
+                  </label>
                   <input
                     className="input"
                     value={signatureText}
@@ -181,7 +196,7 @@ export default function ConsentsPage() {
               <button
                 className="btn-primary"
                 disabled={sign.isPending}
-                onClick={() => sign.mutate({ templateId: viewing.id, signature: signatureText.trim() })}
+                onClick={() => sign.mutate({ templateId: viewing.id, signature: signatureText.trim(), appointment: appointmentId ? Number(appointmentId) : null })}
               >
                 {sign.isPending ? <Spinner /> : <><CheckCircle className="w-4 h-4" /> {t("consents.signBtn")}</>}
               </button>
