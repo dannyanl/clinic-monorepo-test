@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, FileText, FolderOpen, UploadCloud } from "lucide-react";
 import { getMyPatient } from "../../services/patients";
+import { listAppointments } from "../../services/appointments";
 import { downloadPatientDocument, listPatientDocuments, uploadPatientDocument } from "../../services/patientDocuments";
 import { Spinner } from "../../components/ui/Spinner";
 
@@ -18,10 +19,16 @@ export default function PatientDocuments() {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [documentDate, setDocumentDate] = useState("");
+  const [appointmentId, setAppointmentId] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [error, setError] = useState("");
 
   const patient = useQuery({ queryKey: ["patient", "me"], queryFn: getMyPatient, staleTime: 30_000 });
+  const appointments = useQuery({
+    queryKey: ["patient-documents", "appointments"],
+    queryFn: () => listAppointments({ page_size: 100 }),
+    enabled: !!patient.data?.id,
+  });
   const documents = useQuery({
     queryKey: ["patient-documents", patient.data?.id],
     queryFn: () => listPatientDocuments(patient.data!.id),
@@ -32,10 +39,10 @@ export default function PatientDocuments() {
   const upload = useMutation({
     mutationFn: () => {
       if (!patient.data || !file) throw new Error("Selecciona un archivo.");
-      return uploadPatientDocument(patient.data.id, file, title, description, documentDate);
+      return uploadPatientDocument(patient.data.id, file, title, description, documentDate, appointmentId ? Number(appointmentId) : null);
     },
     onSuccess: async () => {
-      setTitle(""); setDescription(""); setDocumentDate(""); setFile(null);
+      setTitle(""); setDescription(""); setDocumentDate(""); setAppointmentId(""); setFile(null);
       if (fileRef.current) fileRef.current.value = "";
       await queryClient.invalidateQueries({ queryKey: ["patient-documents", patient.data?.id] });
     },
@@ -60,7 +67,7 @@ export default function PatientDocuments() {
     <div className="max-w-5xl mx-auto p-4 md:p-8 space-y-6">
       <header>
         <h1 className="text-3xl font-extrabold">Mis documentos médicos</h1>
-        <p className="text-sm text-ink-500 mt-1">Documentos asociados exclusivamente a tu expediente clínico.</p>
+        <p className="text-sm text-ink-500 mt-1">Documentos de tu expediente; puedes vincularlos a una cita cuando corresponda.</p>
       </header>
 
       <section className="card space-y-4">
@@ -71,6 +78,12 @@ export default function PatientDocuments() {
           </label>
           <label className="text-sm">Fecha del documento
             <input className="input mt-1" type="date" value={documentDate} onChange={e => setDocumentDate(e.target.value)} />
+          </label>
+          <label className="text-sm">Cita relacionada (opcional)
+            <select className="select mt-1 w-full" value={appointmentId} onChange={e => setAppointmentId(e.target.value)}>
+              <option value="">Solo expediente del paciente</option>
+              {(appointments.data ?? []).map(item => <option key={item.id} value={item.id}>{new Date(item.starts_at).toLocaleString()} · Cita #{item.id}</option>)}
+            </select>
           </label>
           <label className="text-sm md:col-span-2">Descripción
             <textarea className="input mt-1" rows={2} maxLength={10000} value={description} onChange={e => setDescription(e.target.value)} />
