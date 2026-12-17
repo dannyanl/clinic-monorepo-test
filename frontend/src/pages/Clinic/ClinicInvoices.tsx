@@ -206,7 +206,7 @@ export default function ClinicInvoices() {
           <h3 className="text-sm font-semibold">Servicios adicionales</h3>
           {services.isLoading ? <div className="py-3 flex justify-center"><Spinner /></div> : (
             <div className="grid sm:grid-cols-2 gap-2">
-              {(services.data ?? []).map((service) => (
+              {(services.data ?? []).filter((service) => service.id !== selectedAppointment?.clinic_service_id).map((service) => (
                 <label key={service.id} className="flex items-start gap-3 rounded-lg border border-ink-100 p-3 text-sm">
                   <input
                     type="checkbox"
