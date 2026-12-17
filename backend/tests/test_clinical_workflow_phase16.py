@@ -112,10 +112,11 @@ def _seed_completed_appointment(client, token, receptionist_token, clinic_servic
     patient_upload = client.post(
         "/api/v1/patient-documents",
         headers=_headers(patient_token),
-        data={"patient_id": str(patient.json()["id"]), "title": "Synthetic lab result"},
+        data={"patient_id": str(patient.json()["id"]), "title": "Synthetic lab result", "appointment_id": str(appointment_id)},
         files={"file": ("synthetic-lab.pdf", pdf_buffer.getvalue(), "application/pdf")},
     )
     assert patient_upload.status_code == 201, patient_upload.text
+    assert patient_upload.json()["appointment_id"] == appointment_id
     patient_download = client.get(
         f"/api/v1/patient-documents/{patient_upload.json()['id']}/download",
         headers=_headers(patient_token),
@@ -133,8 +134,10 @@ def _seed_completed_appointment(client, token, receptionist_token, clinic_servic
     signed = client.post("/api/v1/consents/sign", headers=_headers(patient_token), json={
         "template_id": consent.json()["id"],
         "signature_text": "Synthetic Patient Signature",
+        "appointment_id": appointment_id,
     })
     assert signed.status_code == 201, signed.text
+    assert signed.json()["appointment_id"] == appointment_id
 
     duplicate_record = client.post("/api/v1/medical-records", headers=_headers(doctor_token), json={
         "patient_id": patient.json()["id"],
