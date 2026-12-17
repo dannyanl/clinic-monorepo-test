@@ -28,7 +28,6 @@ export default function AppLayout() {
 
   useEffect(() => {
     if (!mobileOpen) return;
-    const previouslyFocused = document.activeElement as HTMLElement | null;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const focusableSelector = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])';
@@ -63,7 +62,7 @@ export default function AppLayout() {
       window.cancelAnimationFrame(focusFirst);
       document.body.style.overflow = previousOverflow;
       window.removeEventListener("keydown", handleKeyDown);
-      previouslyFocused?.focus();
+      mobileMenuTriggerRef.current?.focus();
     };
   }, [mobileOpen]);
 
