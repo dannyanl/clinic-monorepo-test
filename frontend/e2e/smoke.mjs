@@ -1,5 +1,21 @@
 import { chromium } from "playwright";
 
+async function assertNoHorizontalOverflow(label) {
+  const dimensions = await page.evaluate(() => ({
+    viewport: document.documentElement.clientWidth,
+    document: document.documentElement.scrollWidth,
+  }));
+  if (dimensions.document > dimensions.viewport + 1) {
+    throw new Error(`Horizontal overflow on ${label}: ${JSON.stringify(dimensions)}`);
+  }
+}
+
+async function checkResponsiveRoute(path, label) {
+  await page.goto(`http://127.0.0.1:5173${path}`, { waitUntil: "domcontentloaded" });
+  await page.locator("body").waitFor();
+  await assertNoHorizontalOverflow(label);
+}
+
 const browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
 const page = await browser.newPage();
 const pageErrors = [];
@@ -42,8 +58,38 @@ try {
 
   await page.goto("http://127.0.0.1:5173/clinic-invoices", { waitUntil: "domcontentloaded" });
   await page.getByRole("heading", { name: "Facturación clínica" }).waitFor({ timeout: 30000 });
+
+  for (const width of [320, 360, 390, 430, 768, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await assertNoHorizontalOverflow(`clinic invoices at ${width}px`);
+  }
+
+  await page.setViewportSize({ width: 360, height: 800 });
+  const menuTrigger = page.getByRole("button", { name: "Open navigation menu" });
+  await menuTrigger.click();
+  await page.getByRole("dialog", { name: "Primary navigation" }).waitFor();
+  if (await page.evaluate(() => document.body.style.overflow) !== "hidden") {
+    throw new Error("Mobile navigation did not lock background scrolling");
+  }
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog", { name: "Primary navigation" }).waitFor({ state: "detached" });
+  await menuTrigger.waitFor();
+  if (!(await menuTrigger.evaluate((element) => element === document.activeElement))) {
+    throw new Error("Mobile navigation did not restore focus to its trigger");
+  }
+  if (await page.evaluate(() => document.body.style.overflow) === "hidden") {
+    throw new Error("Mobile navigation did not restore background scrolling");
+  }
+
+  for (const width of [320, 360, 390, 430, 768, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await assertNoHorizontalOverflow(`dashboard at ${width}px`);
+  }
+
+  await checkResponsiveRoute("/login", "login page");
+  await checkResponsiveRoute("/", "public landing page");
   if (pageErrors.length) throw new Error("Browser runtime errors: " + pageErrors.join(" | "));
-  console.log("Browser acceptance smoke passed: login, onboarding gate and protected billing route.");
+  console.log("Browser acceptance smoke passed: login, onboarding, billing, responsive overflow and mobile navigation.");
 } finally {
   await browser.close();
 }
