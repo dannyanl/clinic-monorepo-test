@@ -211,6 +211,7 @@ def sign(payload: SignIn, request: Request,
         "patient_id": p.id,
         "template_id": t.id,
         "template_version": t.version,
+        "appointment_id": appointment.id if appointment else None,
         "signature_text": payload.signature_text,
         "snapshot_sha256": snapshot_hash,
         "signed_at": signed_at.isoformat(),
@@ -240,7 +241,7 @@ def sign(payload: SignIn, request: Request,
         db.rollback()
         raise HTTPException(409, "This consent version has already been signed") from exc
     return {"id": sig.id, "template_id": t.id, "template_version": t.version,
-            "signed_at": sig.signed_at}
+            "signed_at": sig.signed_at, "appointment_id": sig.appointment_id}
 
 
 @router.get("/me",
