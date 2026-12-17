@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { NavLink, Outlet, Link, useNavigate } from "react-router-dom";
 import {
   CalendarDays, LayoutDashboard, Stethoscope, Users, BarChart3, ShieldCheck, HeartPulse, FolderOpen,
@@ -23,6 +23,20 @@ export default function AppLayout() {
   const [searchQ, setSearchQ] = useState("");
 
   const close = () => setMobileOpen(false);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") close();
+    };
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [mobileOpen]);
 
   function handleSearch(e: React.FormEvent) {
     e.preventDefault();
@@ -126,7 +140,7 @@ export default function AppLayout() {
     : t("nav.section.main.other");
 
   const Sidebar = (
-    <aside className={`
+    <aside id="app-sidebar" aria-label="Navegación principal" className={`
       fixed lg:static inset-y-0 left-0 z-40 w-64 bg-white border-r border-ink-200
       flex flex-col transform transition-transform lg:translate-x-0
       ${mobileOpen ? "translate-x-0" : "-translate-x-full"}
@@ -148,10 +162,10 @@ export default function AppLayout() {
 
       {/* Search */}
       <div className="px-3 pt-3 flex-shrink-0">
-        <form onSubmit={handleSearch}>
+        <form onSubmit={handleSearch} role="search">
           <div className="flex items-center gap-2 bg-ink-100 rounded-xl px-3 py-2">
             <Search className="w-3.5 h-3.5 text-ink-400 flex-shrink-0" />
-            <input className="bg-transparent flex-1 text-sm outline-none placeholder:text-ink-400"
+            <input aria-label={t("common.search_placeholder")} className="bg-transparent flex-1 text-sm outline-none placeholder:text-ink-400"
               placeholder={t("common.search_placeholder")}
               value={searchQ} onChange={(e) => setSearchQ(e.target.value)} />
           </div>
@@ -159,7 +173,7 @@ export default function AppLayout() {
       </div>
 
       {/* Nav */}
-      <nav className="flex-1 overflow-y-auto p-3 space-y-4">
+      <nav aria-label="Secciones de la aplicación" className="flex-1 overflow-y-auto p-3 space-y-4">
         <div>
           <div className="text-[10px] font-bold uppercase text-ink-400 px-3 pb-1.5 tracking-wider">
             {mainSectionLabel}
@@ -194,7 +208,7 @@ export default function AppLayout() {
 
       {/* User panel */}
       <div className="p-3 border-t border-ink-200 flex-shrink-0">
-        <button onClick={() => setAccountOpen(!accountOpen)}
+        <button aria-expanded={accountOpen} aria-controls="account-menu" onClick={() => setAccountOpen(!accountOpen)}
           className="w-full flex items-center gap-3 p-2 rounded-xl hover:bg-ink-50 transition">
           <div className={`w-9 h-9 rounded-full grid place-items-center text-white font-bold text-sm flex-shrink-0
             ${role === "superadmin" ? "bg-gradient-to-br from-amber-500 to-orange-600" :
@@ -216,7 +230,7 @@ export default function AppLayout() {
         </button>
 
         {accountOpen && (
-          <div className="mt-2 space-y-0.5">
+          <div id="account-menu" className="mt-2 space-y-0.5">
             {ACCOUNT_NAV.map(({ to, labelKey, icon: Icon }) => (
               <NavLink key={to} to={to} onClick={close}
                 className={({ isActive }) =>
@@ -243,12 +257,13 @@ export default function AppLayout() {
 
   return (
     <div className="min-h-screen flex bg-ink-50">
+      <a href="#main-content" className="skip-link">Saltar al contenido principal</a>
       {Sidebar}
-      {mobileOpen && <div className="fixed inset-0 z-30 bg-ink-900/30 lg:hidden" onClick={close} />}
+      {mobileOpen && <button type="button" aria-label="Cerrar menú de navegación" className="fixed inset-0 z-30 bg-ink-900/30 lg:hidden" onClick={close} />}
       <main className="flex-1 min-w-0 flex flex-col">
         <header className="sticky top-0 z-20 bg-white/90 backdrop-blur-sm border-b border-ink-200 lg:hidden">
           <div className="flex items-center justify-between px-4 py-3">
-            <button className="btn-ghost btn-sm" onClick={() => setMobileOpen(true)}>
+            <button type="button" aria-label="Abrir menú de navegación" aria-expanded={mobileOpen} aria-controls="app-sidebar" className="btn-ghost btn-sm" onClick={() => setMobileOpen(true)}>
               <Menu className="w-5 h-5" />
             </button>
             <span className="font-display font-extrabold">Clinix</span>
@@ -260,7 +275,7 @@ export default function AppLayout() {
             </div>
           </div>
         </header>
-        <div className="flex-1 overflow-y-auto">
+        <div id="main-content" tabIndex={-1} className="flex-1 overflow-y-auto outline-none">
           <Outlet />
         </div>
       </main>
