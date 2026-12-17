@@ -27,7 +27,7 @@ def upgrade() -> None:
     op.add_column("consent_signatures", sa.Column("appointment_id", sa.Integer(), nullable=True))
     op.create_foreign_key(
         "fk_consent_signatures_appointment_id", "consent_signatures", "appointments",
-        ["appointment_id"], ["id"], ondelete="SET NULL",
+        ["appointment_id"], ["id"],
     )
     op.create_index("ix_consent_signatures_appointment_id", "consent_signatures", ["appointment_id"])
 
