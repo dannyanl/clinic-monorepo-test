@@ -28,4 +28,11 @@ Improve the consistency, accessibility, and small-screen usability of the applic
 
 ## Verification
 
-Automated CI verification is pending for the final phase commit. The phase must not be considered closed until frontend type-check, tests, production build, browser smoke, and the full repository workflow pass.
+Automated CI verification passed on the final phase commit `ecbb3374751aa13cbc4cd074b6489b7c5886291f`.
+
+- GitHub Actions run: [#828](https://github.com/dannyanl/clinic-monorepo-test/actions/runs/49941318428) — success.
+- All seven jobs passed: `backend-tests`, `frontend-checks`, `browser-smoke`, `clinical-workflow-postgres`, `postgres-2fa-integration`, `backup-restore-drill`, and `docker-build`.
+- The workflow run SHA matches the current branch HEAD.
+- Branch: `audit/medical-files-consents`; no merge to `main` and no deployment.
+
+The phase is technically closed based on automated verification. Manual visual QA on representative devices and browsers remains recommended before production use.
