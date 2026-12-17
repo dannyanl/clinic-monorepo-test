@@ -58,10 +58,16 @@ export default function AdminPanel() {
       </header>
 
       <div className="mb-6 overflow-x-auto pb-1">
-        <div className="flex gap-1 bg-ink-100 p-1 rounded-2xl w-fit min-w-full md:min-w-0 flex-nowrap">
+        <div role="tablist" aria-label={t("admin.title")} className="flex gap-1 bg-ink-100 p-1 rounded-2xl w-fit min-w-full md:min-w-0 flex-nowrap">
           {TABS.map(({ id, label, icon: Icon }) => (
             <button
               key={id}
+              type="button"
+              role="tab"
+              id={`admin-tab-${id}`}
+              aria-label={label}
+              aria-selected={tab === id}
+              aria-controls={`admin-panel-${id}`}
               onClick={() => setTab(id)}
               className={`flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-semibold transition whitespace-nowrap flex-shrink-0 ${
                 tab === id
@@ -76,7 +82,7 @@ export default function AdminPanel() {
         </div>
       </div>
 
-      <div className="animate-fade-in">
+      <div id={`admin-panel-${tab}`} role="tabpanel" aria-labelledby={`admin-tab-${tab}`} tabIndex={0} className="animate-fade-in outline-none">
         {tab === "staff"        && <StaffTab />}
         {tab === "specialties"  && <SpecialtiesTab />}
         {tab === "locations"    && <LocationsTab />}
