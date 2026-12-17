@@ -319,6 +319,9 @@ def test_booking_service_snapshot_survives_catalog_edit_and_drives_invoice(
     assert edited.status_code == 200, edited.text
     archived = client.delete("/api/v1/clinic-services/{}".format(service_id), headers=_headers(admin_token))
     assert archived.status_code == 200, archived.text
+    options = client.get("/api/v1/clinic-services/booking-options", headers=_headers(admin_token))
+    assert options.status_code == 200, options.text
+    assert all(row["id"] != service_id for row in options.json())
 
     invoice = client.post(
         "/api/v1/clinic-invoices/from-appointment/{}".format(appointment_id),
