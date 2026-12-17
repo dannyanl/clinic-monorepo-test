@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef } from "react";
 import { X } from "lucide-react";
+import { useI18n } from "../../i18n";
 
 interface Props {
   open: boolean;
@@ -12,6 +13,7 @@ interface Props {
 const sizes = { sm: "max-w-sm", md: "max-w-md", lg: "max-w-2xl", xl: "max-w-4xl" };
 
 export default function Modal({ open, onClose, title, children, size = "md" }: Props) {
+  const { t } = useI18n();
   const dialogRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   const titleId = useId();
@@ -66,7 +68,7 @@ export default function Modal({ open, onClose, title, children, size = "md" }: P
       <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} className={`relative bg-white rounded-2xl shadow-card w-full ${sizes[size]} animate-slide-up max-h-[90vh] flex flex-col`}>
         <div className="flex items-center justify-between px-6 py-4 border-b border-ink-200">
           <h2 id={titleId} className="text-lg font-bold">{title}</h2>
-          <button type="button" aria-label="Cerrar ventana" onClick={onClose} className="btn-ghost btn-sm p-1.5">
+          <button type="button" aria-label={t("a11y.close_dialog")} onClick={onClose} className="btn-ghost btn-sm p-1.5">
             <X className="w-4 h-4" />
           </button>
         </div>
