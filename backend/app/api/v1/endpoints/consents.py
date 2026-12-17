@@ -207,15 +207,19 @@ def sign(payload: SignIn, request: Request,
     }
     snapshot_hash = consent_digest(snapshot_payload)
     signed_at = datetime.utcnow()
-    signature_hash = consent_digest({
+    signature_payload = {
         "patient_id": p.id,
         "template_id": t.id,
         "template_version": t.version,
-        "appointment_id": appointment.id if appointment else None,
         "signature_text": payload.signature_text,
         "snapshot_sha256": snapshot_hash,
         "signed_at": signed_at.isoformat(),
-    })
+    }
+    # Preserve the legacy digest format for unlinked signatures. For new
+    # appointment-linked signatures, bind the association into the evidence hash.
+    if appointment is not None:
+        signature_payload["appointment_id"] = appointment.id
+    signature_hash = consent_digest(signature_payload)
     sig = ConsentSignature(
         template_id=t.id, template_version=t.version, patient_id=p.id,
         appointment_id=appointment.id if appointment else None,
