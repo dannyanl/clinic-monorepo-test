@@ -57,7 +57,7 @@ def test_postgres_migrations_reach_current_head():
         revision = db.execute(
             text("SELECT version_num FROM alembic_version")
         ).scalar_one()
-        assert revision == "0036_patient_doc_db_storage"
+        assert revision == "0037_clinical_appt_links"
 
         columns = {
             column["name"]
@@ -75,7 +75,23 @@ def test_postgres_migrations_reach_current_head():
             column["name"]
             for column in inspect(db.get_bind()).get_columns("patient_documents")
         }
-        assert {"file_data", "storage_backend"} <= document_columns
+        assert {"file_data", "storage_backend", "appointment_id"} <= document_columns
+
+        appointment_columns = {
+            column["name"]
+            for column in inspect(db.get_bind()).get_columns("appointments")
+        }
+        assert {
+            "clinic_service_id", "clinic_service_name_snapshot",
+            "clinic_service_duration_snapshot", "clinic_service_price_snapshot",
+            "clinic_service_currency_snapshot",
+        } <= appointment_columns
+
+        consent_columns = {
+            column["name"]
+            for column in inspect(db.get_bind()).get_columns("consent_signatures")
+        }
+        assert "appointment_id" in consent_columns
 
 
         template_columns = {
