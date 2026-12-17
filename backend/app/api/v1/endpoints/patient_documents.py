@@ -219,7 +219,8 @@ async def upload_document(
             resource="patient_document_upload", resource_id=doc.id,
             tenant_id=patient.tenant_id, request=request,
         )
-        return {"id": doc.id, "title": doc.title, "file_name": doc.file_name}
+        return {"id": doc.id, "patient_id": doc.patient_id, "appointment_id": doc.appointment_id,
+                "title": doc.title, "file_name": doc.file_name}
     except HTTPException:
         db.rollback()
         raise
