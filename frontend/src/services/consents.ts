@@ -20,6 +20,7 @@ export interface SignedConsent {
   template_id: number;
   template_version: number;
   signed_at: string;
+  appointment_id?: number | null;
 }
 
 export const listConsentTemplates = (): Promise<ConsentTemplateSummary[]> =>
@@ -45,10 +46,12 @@ export const updateConsentTemplate = (
 export const signConsent = (
   templateId: number,
   signatureText: string,
-): Promise<{ id: number; template_id: number; template_version: number; signed_at: string }> =>
+  appointmentId?: number | null,
+): Promise<{ id: number; template_id: number; template_version: number; signed_at: string; appointment_id?: number | null }> =>
   api.post("/consents/sign", {
     template_id: templateId,
     signature_text: signatureText,
+    ...(appointmentId ? { appointment_id: appointmentId } : {}),
   }).then((r) => r.data);
 
 export const myConsents = (): Promise<SignedConsent[]> =>
