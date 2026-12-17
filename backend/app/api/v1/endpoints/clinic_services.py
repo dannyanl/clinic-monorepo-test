@@ -19,6 +19,40 @@ def _clinic_admin(user: User) -> int:
     return user.tenant_id
 
 
+
+@router.get(
+    "/booking-options",
+    dependencies=[Depends(require_permission("appointments", "read", Role.ADMIN, Role.RECEPTIONIST, Role.DOCTOR, Role.PATIENT))],
+)
+def booking_service_options(
+    request: Request,
+    db: Session = Depends(get_db),
+    me: User = Depends(get_current_active_user),
+):
+    """Return only active catalog items for the authenticated clinic's booking flow."""
+    block_superadmin_phi(me)
+    if not me.tenant_id or me.role not in {Role.ADMIN, Role.RECEPTIONIST, Role.DOCTOR, Role.PATIENT}:
+        raise HTTPException(403, "Clinic booking access required")
+    tenant_id = getattr(request.state, "tenant_id", None) or me.tenant_id
+    if tenant_id != me.tenant_id:
+        raise HTTPException(403, "No active clinic context")
+    rows = db.query(ClinicService).filter(
+        ClinicService.tenant_id == tenant_id,
+        ClinicService.is_active.is_(True),
+    ).order_by(ClinicService.category, ClinicService.name).all()
+    return [
+        {
+            "id": row.id,
+            "name": row.name,
+            "description": row.description,
+            "category": row.category,
+            "duration_minutes": row.duration_minutes,
+            "price": row.price,
+            "currency": row.currency,
+        }
+        for row in rows
+    ]
+
 @router.get(
     "",
     response_model=list[ClinicServiceOut],
