@@ -37,6 +37,9 @@ export default {
   'auth.security_note': 'AES-256 encrypted access · Optional 2FA · Full audit trail',
 
   // Nav
+  'nav.support': 'Support',
+  'nav.my_health': 'My health',
+  'nav.my_documents': 'My documents',
   'nav.dashboard': 'Dashboard',
   'nav.appointments': 'Appointments',
   'nav.calendar': 'Calendar',
