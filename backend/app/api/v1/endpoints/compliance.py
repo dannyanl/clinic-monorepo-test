@@ -394,6 +394,8 @@ def _review_request(
     ).first()
     if not row:
         raise HTTPException(404, "Privacy request not found")
+    if row.user_id == user.id:
+        raise HTTPException(403, "A user cannot review their own privacy request")
     if row.status not in {"pending", "in_review"}:
         raise HTTPException(409, "Privacy request has already been reviewed")
 
@@ -855,6 +857,11 @@ def preview_retention_policy(
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     cutoff = now - timedelta(days=policy.retention_days)
     count = _retention_count(db, user.tenant_id, category, cutoff) if policy.enabled else 0
+    log_activity(
+        db, user_id=user.id, action="privacy.retention_preview.created",
+        entity="data_retention_policy", entity_id=policy.id,
+        metadata={"category": category, "candidate_count": count, "legal_hold": policy.legal_hold},
+    )
     return {
         "category": category,
         "enabled": policy.enabled,
