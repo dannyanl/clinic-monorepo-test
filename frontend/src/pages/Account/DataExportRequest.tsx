@@ -59,6 +59,29 @@ export default function DataExportRequest() {
     }
   }
 
+  async function downloadApproved(requestId: number) {
+    setBusy(true);
+    setError(null);
+    try {
+      const response = await api.get("/compliance/me/data-export.json", { params: { request_id: requestId } });
+      const blob = new Blob([JSON.stringify(response.data, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `mis-datos-clinix-${requestId}.json`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+      await loadRequests();
+      setMessage(`La solicitud #${requestId} se descargó y quedó completada.`);
+    } catch (e: any) {
+      setError(e?.response?.data?.detail ?? "No se pudo descargar la exportación aprobada.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function submit(kind: DataRequestKind, requested_changes?: Record<string, unknown>) {
     setBusy(true);
     setError(null);
@@ -176,7 +199,14 @@ export default function DataExportRequest() {
               <p className="text-xs text-ink-500">{new Date(item.created_at).toLocaleString()}</p>
               {item.decision_notes && <p className="text-xs text-ink-500 mt-1">{item.decision_notes}</p>}
             </div>
-            <span className="badge-blue">{STATUS_LABEL[item.status] ?? item.status}</span>
+            <div className="flex items-center gap-2">
+              <span className="badge-blue">{STATUS_LABEL[item.status] ?? item.status}</span>
+              {item.kind === "export" && item.status === "approved" && (
+                <button className="btn-primary btn-sm" onClick={() => void downloadApproved(item.id)} disabled={busy}>
+                  Descargar
+                </button>
+              )}
+            </div>
           </div>
         ))}
       </section>
