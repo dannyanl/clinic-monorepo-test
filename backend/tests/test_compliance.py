@@ -77,21 +77,7 @@ def test_data_export_does_not_expose_authentication_secrets(client, admin_token)
 
 
 
-def test_privacy_request_review_lifecycle_is_scoped_and_serialized(client, admin_token):
-    import uuid
-
-    reviewer_email = f"privacy-reviewer-{uuid.uuid4().hex[:10]}@clinic.app"
-    created_reviewer = client.post(
-        "/api/v1/staff",
-        headers={"Authorization": f"Bearer {admin_token}"},
-        json={
-            "email": reviewer_email,
-            "full_name": "Privacy Reviewer",
-            "password": "Reviewer!12345",
-            "role": "admin",
-        },
-    )
-    assert created_reviewer.status_code == 201, created_reviewer.text
+def test_privacy_request_review_lifecycle_is_scoped_and_serialized(client, admin_token, privacy_reviewer_token):
 
     created = client.post(
         "/api/v1/compliance/data-requests",
@@ -106,12 +92,7 @@ def test_privacy_request_review_lifecycle_is_scoped_and_serialized(client, admin
     )
     assert owner_claim.status_code == 403
 
-    login = client.post(
-        "/api/v1/auth/login",
-        json={"email": reviewer_email, "password": "Reviewer!12345"},
-    )
-    assert login.status_code == 200, login.text
-    reviewer_headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    reviewer_headers = {"Authorization": f"Bearer {privacy_reviewer_token}"}
 
     claimed = client.post(
         f"/api/v1/compliance/data-requests/{request_id}/start-review",
