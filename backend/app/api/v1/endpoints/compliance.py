@@ -870,6 +870,7 @@ def preview_retention_policy(
         "category": category,
         "enabled": policy.enabled,
         "legal_hold": policy.legal_hold,
+        "blocked_by_legal_hold": policy.legal_hold,
         "retention_days": policy.retention_days,
         "cutoff": cutoff,
         "candidate_count": count,
