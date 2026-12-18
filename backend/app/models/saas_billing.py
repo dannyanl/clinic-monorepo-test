@@ -38,6 +38,7 @@ class SaaSSubscription(Base):
     plan_name_snapshot = Column(String(100))
     currency = Column(String(8), nullable=False, server_default="USD")
     unit_amount_cents = Column(Integer)
+    last_event_created = Column(Integer)
     provider_customer_id = Column(String(255), index=True)
     provider_subscription_id = Column(String(255), unique=True)
     checkout_session_id = Column(String(255), unique=True)
@@ -70,6 +71,7 @@ class SaaSInvoice(Base):
     period_end = Column(DateTime(timezone=True))
     due_at = Column(DateTime(timezone=True))
     paid_at = Column(DateTime(timezone=True))
+    last_event_created = Column(Integer)
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
 
