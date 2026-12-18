@@ -247,7 +247,7 @@ export default function GdprTab() {
                   <Save className="w-3.5 h-3.5" /> Guardar política
                 </button>
                 <button className="btn-secondary btn-sm flex items-center gap-1.5" onClick={() => void preview(id)}>
-                  <ScanSearch className="w-3.5 h-3.5" /> Vista previa
+                  <Search className="w-3.5 h-3.5" /> Vista previa
                 </button>
               </div>
               {previewResult && (
