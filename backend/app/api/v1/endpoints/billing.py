@@ -107,6 +107,16 @@ def current_subscription(
     subscription = _active_subscription(db, tenant_id)
     tenant = db.get(Tenant, tenant_id)
     plan = subscription.plan if subscription else get_tenant_plan(db, tenant)
+    plan_data = _plan_out(plan) if plan else None
+    if subscription and plan_data:
+        plan_data["code"] = subscription.plan_code_snapshot or plan.code
+        plan_data["name"] = subscription.plan_name_snapshot or plan.name
+        plan_data["currency"] = subscription.currency or plan.currency
+        if subscription.unit_amount_cents is not None:
+            if subscription.billing_interval == "year":
+                plan_data["yearly_price_cents"] = subscription.unit_amount_cents
+            else:
+                plan_data["monthly_price_cents"] = subscription.unit_amount_cents
     return {
         "subscription": {
             "id": subscription.id, "status": subscription.status,
@@ -121,7 +131,7 @@ def current_subscription(
             "trial_ends_at": subscription.trial_ends_at,
             "can_cancel": bool(subscription.provider_subscription_id),
         } if subscription else None,
-        "plan": _plan_out(plan) if plan else None,
+        "plan": plan_data,
     }
 
 
