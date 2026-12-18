@@ -1,6 +1,6 @@
 # Fase 20 — Privacidad y gestión integral de datos
 
-**Estado:** implementación en validación (no cerrada).
+**Estado:** implementación terminada; validación CI pendiente (no cerrada).
 **Rama:** `audit/medical-files-consents`
 **Entorno:** datos sintéticos y CI aislado. No desplegado.
 
@@ -23,6 +23,9 @@ Cambios añadidos en esta fase:
 - Bloqueo de la solicitud durante la transición con `SELECT FOR UPDATE`, impidiendo que dos administradores reclamen simultáneamente la misma solicitud.
 - La pestaña administrativa inicia la transición a revisión antes de abrir el diálogo de decisión.
 - La decisión final también bloquea la fila para serializar revisiones concurrentes.
+- Una solicitud en revisión queda asignada al administrador que la reclamó; otro administrador no puede apropiarse ni resolverla.
+- El titular puede consultar las notas de decisión de sus propias solicitudes.
+- La descarga aprobada marca la solicitud como completada y refleja ese estado en el JSON entregado.
 - La exportación explicita que los adjuntos clínicos legacy alojados fuera de PostgreSQL se entregan como metadatos, no como contenido binario.
 - Pruebas añadidas para rechazar campos de rectificación no permitidos y cambios vacíos, validar la vista previa de retención con legal hold y comprobar que la exportación no expone secretos de autenticación.
 
@@ -52,7 +55,7 @@ Cambios añadidos en esta fase:
 ## Validación pendiente
 
 - Ejecutar y revisar la suite completa de backend, frontend, integración PostgreSQL, navegador, Docker y backup/restore en CI.
-- Confirmar los resultados sobre el SHA final, no sobre commits anteriores.
+- Confirmar los resultados sobre el SHA final, no sobre commits anteriores. El último commit de código de esta fase es `a6a6a2c5d43f5984af313072dd2ec5411b7496a9`; la ejecución de Actions asociada aparece en estado `pending` y todavía no publica jobs.
 - Si hay fallos, corregirlos y repetir CI.
 - Revisar aislamiento multi-tenant en escenarios con dos clínicas y dos administradores.
 - Prueba visual manual y revisión legal/operativa por jurisdicción antes de usar datos reales.
