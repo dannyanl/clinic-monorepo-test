@@ -260,6 +260,7 @@ def test_retention_policy_is_tenant_scoped_review_only_and_never_deletes(client)
         db.add(old_document)
         db.commit()
         document_id = old_document.id
+        retention_tenant_id = tenant.id
         admin_headers = _headers(admin)
         other_headers = _headers(other_admin)
     finally:
@@ -295,7 +296,7 @@ def test_retention_policy_is_tenant_scoped_review_only_and_never_deletes(client)
     try:
         assert db.get(PatientDocument, document_id) is not None
         policy = db.query(DataRetentionPolicy).filter(
-            DataRetentionPolicy.tenant_id == db.query(Tenant).filter(Tenant.slug.like("retention-%")).first().id,
+            DataRetentionPolicy.tenant_id == retention_tenant_id,
             DataRetentionPolicy.category == "patient_documents",
         ).one()
         assert policy.legal_hold is True
