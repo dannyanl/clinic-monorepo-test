@@ -25,7 +25,7 @@ from .branding import Branding
 from .survey import SurveyResponse
 from .ehr_version import MedicalRecordVersion
 from .policy import ReminderPolicy, ReminderDelivery, NoShowEvent
-from .compliance import PHIAccessLog, PrivacyPolicy, PolicyAcceptance, DataExportRequest
+from .compliance import PHIAccessLog, PrivacyPolicy, PolicyAcceptance, DataExportRequest, DataRetentionPolicy
 from .saas_billing import SaaSPlan, SaaSSubscription, SaaSInvoice, SaaSUsageCounter
 from .clinic_billing import ClinicInvoice, ClinicInvoiceItem, ClinicInvoicePayment, InsuranceClaim
 from .platform_admin import PlatformSetting, SupportTicket
@@ -49,7 +49,7 @@ __all__ = [
     "MessageTemplate", "Branding", "SurveyResponse",
     "MedicalRecordVersion",
     "ReminderPolicy", "ReminderDelivery", "NoShowEvent",
-    "PHIAccessLog", "PrivacyPolicy", "PolicyAcceptance", "DataExportRequest",
+    "PHIAccessLog", "PrivacyPolicy", "PolicyAcceptance", "DataExportRequest", "DataRetentionPolicy",
     "SaaSPlan", "SaaSSubscription", "SaaSInvoice", "SaaSUsageCounter",
     "ClinicInvoice", "ClinicInvoiceItem", "ClinicInvoicePayment", "InsuranceClaim",
     "PlatformSetting", "SupportTicket", "ClinicService",
