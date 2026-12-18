@@ -325,6 +325,10 @@ def list_requests(
     rows = query.order_by(
         DataExportRequest.created_at.desc(), DataExportRequest.id.desc()
     ).limit(limit).all()
+    log_activity(
+        db, user_id=user.id, action="privacy.requests.listed",
+        entity="data_export_request", metadata={"count": len(rows)},
+    )
     return [_request_out(row, email) for row, email in rows]
 
 
@@ -445,7 +449,7 @@ def _review_request(
     if patient:
         log_phi(
             db, user_id=user.id, patient_id=patient.id,
-            action="update" if row.kind == "rectification" else "delete",
+            action="update",
             resource="privacy_request_review", resource_id=row.id,
             tenant_id=patient.tenant_id, request=request,
         )
@@ -537,9 +541,10 @@ def my_data_export(
         "consent_signatures": [],
         "phi_access_history": [],
         "privacy_requests": [],
+        "policy_acceptances": [],
         "file_export_notes": [
             "Binary contents are embedded for documents stored in the database.",
-            "Legacy filesystem attachments are listed as metadata only and require a verified file-store export.",
+            "Legacy filesystem files are listed as metadata only and require a separately verified file-store export.",
         ],
     }
     if patient:
@@ -656,6 +661,19 @@ def my_data_export(
             for row in logs
         ]
 
+    acceptances = db.query(PolicyAcceptance).filter(
+        PolicyAcceptance.user_id == user.id
+    ).order_by(PolicyAcceptance.accepted_at, PolicyAcceptance.id).all()
+    payload["policy_acceptances"] = [
+        {
+            "policy_id": item.policy_id,
+            "policy_kind": item.policy.kind if item.policy else None,
+            "policy_version": item.policy.version if item.policy else None,
+            "accepted_at": _iso(item.accepted_at),
+        }
+        for item in acceptances
+    ]
+
     requests = db.query(DataExportRequest).filter(
         DataExportRequest.user_id == user.id,
         DataExportRequest.tenant_id == user.tenant_id,
@@ -754,6 +772,10 @@ def list_retention_policies(
     rows = db.query(DataRetentionPolicy).filter(
         DataRetentionPolicy.tenant_id.in_(tenant_scope_ids(user, db))
     ).order_by(DataRetentionPolicy.category).all()
+    log_activity(
+        db, user_id=user.id, action="privacy.retention_policies.listed",
+        entity="data_retention_policy", metadata={"count": len(rows)},
+    )
     return [
         {"id": row.id, "category": row.category, "retention_days": row.retention_days,
          "enabled": row.enabled, "legal_hold": row.legal_hold, "notes": row.notes,
