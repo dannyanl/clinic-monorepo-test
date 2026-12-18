@@ -102,8 +102,8 @@ export default function GdprTab() {
     onError: (e: any) => setPreviewError(e?.response?.data?.detail ?? "No se pudo guardar la política"),
   });
 
-  const pending = requests.filter((r) => ["pending", "in_review", "approved"].includes(r.status));
-  const resolved = requests.filter((r) => ["completed", "rejected", "retained"].includes(r.status));
+  const pending = requests.filter((r) => ["pending", "in_review"].includes(r.status));
+  const resolved = requests.filter((r) => ["approved", "completed", "rejected", "retained"].includes(r.status));
 
   function updateDraft(category: string, patch: Partial<Draft>) {
     setDrafts((current) => ({
