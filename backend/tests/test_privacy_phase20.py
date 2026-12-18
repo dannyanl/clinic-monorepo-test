@@ -286,6 +286,7 @@ def test_retention_policy_is_tenant_scoped_review_only_and_never_deletes(client)
     assert preview.status_code == 200, preview.text
     assert preview.json()["candidate_count"] == 1
     assert preview.json()["legal_hold"] is True
+    assert preview.json()["blocked_by_legal_hold"] is True
     assert preview.json()["deletion_performed"] is False
 
     foreign = client.get("/api/v1/compliance/retention-policies", headers=other_headers)
@@ -370,3 +371,31 @@ def test_request_owner_cannot_review_their_own_privacy_request(client):
         json={"status": "approved"},
     )
     assert reviewed.status_code == 403
+
+
+def test_reading_phi_audit_stream_is_itself_audited(client):
+    db = SessionLocal()
+    try:
+        tenant = _tenant(db, "audit-read")
+        admin = _user(db, tenant.id, "admin", "audit-read-admin")
+        headers = _headers(admin)
+        tenant_id = tenant.id
+        user_id = admin.id
+    finally:
+        db.close()
+
+    response = client.get("/api/v1/compliance/phi-access-logs", headers=headers)
+    assert response.status_code == 200, response.text
+
+    db = SessionLocal()
+    try:
+        event = db.query(PHIAccessLog).filter(
+            PHIAccessLog.user_id == user_id,
+            PHIAccessLog.tenant_id == tenant_id,
+            PHIAccessLog.patient_id.is_(None),
+            PHIAccessLog.action == "read",
+            PHIAccessLog.resource == "phi_access_logs",
+        ).one()
+        assert event.patient_id is None
+    finally:
+        db.close()
