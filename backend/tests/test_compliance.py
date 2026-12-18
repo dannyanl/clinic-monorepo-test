@@ -108,6 +108,11 @@ def test_privacy_request_review_lifecycle_is_scoped_and_serialized(client, admin
     )
     assert created.status_code == 201, created.text
     request_id = created.json()["id"]
+    owner_claim = client.post(
+        f"/api/v1/compliance/data-requests/{request_id}/start-review",
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+    assert owner_claim.status_code == 403
 
     login = client.post(
         "/api/v1/auth/login",
