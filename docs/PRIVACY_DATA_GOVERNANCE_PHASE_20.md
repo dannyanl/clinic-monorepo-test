@@ -1,6 +1,6 @@
 # Phase 20 — Privacy rights and data governance
 
-Status: IN PROGRESS — implementation and acceptance coverage added; final CI validation pending.
+Status: CLOSED TECHNICALLY — implementation, acceptance tests, PostgreSQL migration validation, and full CI passed.
 
 ## Scope
 
@@ -56,7 +56,18 @@ Complete the existing privacy foundation without duplicating it:
 
 ## Verification
 
-Pending final CI run on the completed Phase 20 commit. Acceptance tests cover:
+Final verification on code commit `3cd2f513e47e36c7ab05464c99f8eee36e33d879`:
+
+- GitHub Actions run `50199959619`: **success, 7/7 jobs**.
+- Backend: **303 passed, 7 skipped**, 605 warnings.
+- PostgreSQL migration and TOTP integration: success; Alembic head `0038_privacy_rights_retention`.
+- Clinical workflow PostgreSQL integration: success.
+- Frontend TypeScript, tests, and production build: success.
+- Playwright browser smoke: success.
+- Docker image builds and complete stack smoke: success.
+- Encrypted backup/restore drill: success.
+
+Acceptance tests cover:
 - Tenant-scoped request handling and self-review rejection.
 - Rectification allowlist and preservation of clinical notes.
 - Deletion approval, session revocation, and retained evidence.
@@ -69,3 +80,10 @@ Pending final CI run on the completed Phase 20 commit. Acceptance tests cover:
 - Legacy filesystem attachment content needs a verified export/migration path.
 - Clinical-record amendments need a separately governed addendum/correction workflow.
 - No Render/Neon changes, deployment, merge to `main`, or paid services are part of this phase.
+
+
+## Repository / deployment state
+
+- Phase changes remain on `audit/medical-files-consents`; PR #1 remains open and unmerged.
+- `main` is unchanged.
+- Render and Neon were not modified; no deployment or paid service was used.
