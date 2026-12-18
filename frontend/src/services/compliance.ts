@@ -41,6 +41,7 @@ export interface RetentionPreview {
   category: string;
   enabled: boolean;
   legal_hold: boolean;
+  blocked_by_legal_hold: boolean;
   retention_days: number;
   cutoff: string;
   candidate_count: number;
