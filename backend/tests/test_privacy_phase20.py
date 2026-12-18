@@ -386,6 +386,7 @@ def test_request_owner_cannot_review_their_own_privacy_request(client):
     try:
         tenant = _tenant(db, "self-review")
         admin = _user(db, tenant.id, "admin", "self-review-admin")
+        db.commit()
         headers = _headers(admin)
     finally:
         db.close()
@@ -409,6 +410,7 @@ def test_reading_phi_audit_stream_is_itself_audited(client):
     try:
         tenant = _tenant(db, "audit-read")
         admin = _user(db, tenant.id, "admin", "audit-read-admin")
+        db.commit()
         headers = _headers(admin)
         tenant_id = tenant.id
         user_id = admin.id
