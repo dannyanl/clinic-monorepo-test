@@ -55,7 +55,7 @@ Cambios añadidos en esta fase:
 ## Validación pendiente
 
 - Ejecutar y revisar la suite completa de backend, frontend, integración PostgreSQL, navegador, Docker y backup/restore en CI.
-- Confirmar los resultados sobre el SHA final, no sobre commits anteriores. El último commit de código de esta fase es `a6a6a2c5d43f5984af313072dd2ec5411b7496a9`; la ejecución de Actions asociada aparece en estado `pending` y todavía no publica jobs.
+- Confirmar los resultados sobre el SHA final, no sobre commits anteriores. El último commit de código de esta fase es `a6a6a2c5d43f5984af313072dd2ec5411b7496a9`; la ejecución de Actions de push #979 (`50202918817`) aparece en estado `pending` y todavía no publica jobs; la ejecución de PR #980 (`50202924207`) fue cancelada por la concurrencia del workflow antes de iniciar las pruebas.
 - Si hay fallos, corregirlos y repetir CI.
 - Revisar aislamiento multi-tenant en escenarios con dos clínicas y dos administradores.
 - Prueba visual manual y revisión legal/operativa por jurisdicción antes de usar datos reales.
