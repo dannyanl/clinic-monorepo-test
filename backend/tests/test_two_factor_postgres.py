@@ -57,13 +57,24 @@ def test_postgres_migrations_reach_current_head():
         revision = db.execute(
             text("SELECT version_num FROM alembic_version")
         ).scalar_one()
-        assert revision == "0039_saas_price_snapshots"
+        assert revision == "0040_saas_webhook_ordering"
 
         columns = {
             column["name"]
             for column in inspect(db.get_bind()).get_columns("two_factor_secrets")
         }
         assert {"secret", "pending_secret", "backup_codes", "pending_backup_codes", "last_used_step"} <= columns
+
+        subscription_columns = {
+            column["name"]
+            for column in inspect(db.get_bind()).get_columns("saas_subscriptions")
+        }
+        invoice_columns = {
+            column["name"]
+            for column in inspect(db.get_bind()).get_columns("saas_invoices")
+        }
+        assert "last_event_created" in subscription_columns
+        assert "last_event_created" in invoice_columns
 
         consent_column_info = {
             column["name"]: column
