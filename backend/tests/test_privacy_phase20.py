@@ -302,3 +302,71 @@ def test_retention_policy_is_tenant_scoped_review_only_and_never_deletes(client)
         assert policy.legal_hold is True
     finally:
         db.close()
+
+
+def test_export_request_requires_approval_and_completes_on_download(client):
+    db = SessionLocal()
+    try:
+        tenant = _tenant(db, "export-approval")
+        patient_user = _user(db, tenant.id, "patient", "export-approval-patient")
+        admin = _user(db, tenant.id, "admin", "export-approval-admin")
+        db.add(Patient(user_id=patient_user.id, tenant_id=tenant.id))
+        db.commit()
+        patient_headers = _headers(patient_user)
+        admin_headers = _headers(admin)
+    finally:
+        db.close()
+
+    created = client.post(
+        "/api/v1/compliance/data-requests",
+        headers=patient_headers,
+        json={"kind": "export"},
+    )
+    assert created.status_code == 201, created.text
+    request_id = created.json()["id"]
+
+    approved = client.post(
+        f"/api/v1/compliance/data-requests/{request_id}/review",
+        headers=admin_headers,
+        json={"status": "approved", "decision_notes": "Verified request owner."},
+    )
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["status"] == "approved"
+
+    downloaded = client.get(
+        f"/api/v1/compliance/me/data-export.json?request_id={request_id}",
+        headers=patient_headers,
+    )
+    assert downloaded.status_code == 200, downloaded.text
+    assert downloaded.json()["export_version"] == "2.0"
+
+    db = SessionLocal()
+    try:
+        row = db.get(DataExportRequest, request_id)
+        assert row.status == "completed"
+        assert row.resolved_at is not None
+    finally:
+        db.close()
+
+
+def test_request_owner_cannot_review_their_own_privacy_request(client):
+    db = SessionLocal()
+    try:
+        tenant = _tenant(db, "self-review")
+        admin = _user(db, tenant.id, "admin", "self-review-admin")
+        headers = _headers(admin)
+    finally:
+        db.close()
+
+    created = client.post(
+        "/api/v1/compliance/data-requests",
+        headers=headers,
+        json={"kind": "export"},
+    )
+    assert created.status_code == 201, created.text
+    reviewed = client.post(
+        f"/api/v1/compliance/data-requests/{created.json()['id']}/review",
+        headers=headers,
+        json={"status": "approved"},
+    )
+    assert reviewed.status_code == 403
