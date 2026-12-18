@@ -883,3 +883,37 @@ def preview_retention_policy(
             "This is a preview only. No automatic or immediate deletion occurs."
         ),
     }
+
+
+@router.post(
+    "/data-requests/{rid}/start-review",
+    dependencies=[Depends(require_permission("admin", "write", "admin"))],
+)
+def start_review_request(
+    rid: int,
+    request: Request,
+    user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    """Atomically claim a pending request for review within the active clinic."""
+    block_superadmin_phi(user)
+    row = db.query(DataExportRequest).filter(
+        DataExportRequest.id == rid,
+        DataExportRequest.tenant_id.in_(tenant_scope_ids(user, db)),
+    ).with_for_update().first()
+    if not row:
+        raise HTTPException(404, "Privacy request not found")
+    if row.user_id == user.id:
+        raise HTTPException(403, "A user cannot review their own privacy request")
+    if row.status != "pending":
+        raise HTTPException(409, "Only pending privacy requests can enter review")
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    row.status = "in_review"
+    row.reviewed_by_user_id = user.id
+    row.reviewed_at = now
+    log_activity(
+        db, user_id=user.id, action="privacy.request.review_started",
+        entity="data_export_request", entity_id=row.id,
+        metadata={"kind": row.kind}, request=request,
+    )
+    return {"id": row.id, "kind": row.kind, "status": row.status, "reviewed_at": row.reviewed_at}
