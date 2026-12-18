@@ -1,7 +1,7 @@
 from uuid import uuid4
 
 from app.models import (
-    Doctor, Patient, SaaSPlan, Tenant, User,
+    Doctor, Patient, SaaSPlan, SaaSSubscription, Tenant, User,
 )
 from app.services.saas_billing_service import assert_plan_feature, assert_plan_limit, get_usage_snapshot, record_usage
 from app.database.database import SessionLocal
@@ -230,6 +230,43 @@ def test_plan_limit_raises_payment_required_for_exhausted_patient_quota():
         except HTTPException as exc:
             assert exc.status_code == 402
             assert exc.detail["code"] == "plan_limit_reached"
+    finally:
+        db.rollback()
+        db.close()
+
+
+
+def test_subscription_keeps_contracted_price_when_plan_catalog_changes():
+    db = SessionLocal()
+    try:
+        tenant = _tenant(db)
+        plan = SaaSPlan(
+            code=f"snapshot-{uuid4().hex[:8]}", name="Snapshot Plan",
+            currency="USD", monthly_price_cents=4900, yearly_price_cents=49000,
+            max_staff=10, max_doctors=5, max_patients=1000,
+            max_appointments_month=2000, features=["reports"], is_active=True,
+        )
+        db.add(plan)
+        db.flush()
+        subscription = SaaSSubscription(
+            tenant_id=tenant.id, plan_id=plan.id, provider="stripe",
+            status="active", billing_interval="month",
+            plan_code_snapshot=plan.code, plan_name_snapshot=plan.name,
+            currency=plan.currency, unit_amount_cents=4900,
+        )
+        db.add(subscription)
+        db.commit()
+
+        plan.monthly_price_cents = 6900
+        plan.name = "Renamed Plan"
+        db.commit()
+        db.refresh(subscription)
+
+        assert subscription.unit_amount_cents == 4900
+        assert subscription.currency == "USD"
+        assert subscription.plan_code_snapshot == plan.code
+        assert subscription.plan_name_snapshot == "Snapshot Plan"
+        assert subscription.plan.monthly_price_cents == 6900
     finally:
         db.rollback()
         db.close()
