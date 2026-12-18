@@ -78,28 +78,20 @@ def test_data_export_does_not_expose_authentication_secrets(client, admin_token)
 
 
 def test_privacy_request_review_lifecycle_is_scoped_and_serialized(client, admin_token):
-    import os
-    from conftest import TestingSession
-    from app.core.security import hash_password
-    from app.models import User
+    import uuid
 
-    db = TestingSession()
-    try:
-        owner = db.query(User).filter(User.email == os.environ["FIRST_ADMIN_EMAIL"]).one()
-        reviewer_email = "privacy-reviewer-test@clinic.app"
-        reviewer = User(
-            email=reviewer_email,
-            full_name="Privacy Reviewer",
-            hashed_password=hash_password("Reviewer!12345"),
-            role="admin",
-            tenant_id=owner.tenant_id,
-            is_active=True,
-            email_verified=True,
-        )
-        db.add(reviewer)
-        db.commit()
-    finally:
-        db.close()
+    reviewer_email = f"privacy-reviewer-{uuid.uuid4().hex[:10]}@clinic.app"
+    created_reviewer = client.post(
+        "/api/v1/staff",
+        headers={"Authorization": f"Bearer {admin_token}"},
+        json={
+            "email": reviewer_email,
+            "full_name": "Privacy Reviewer",
+            "password": "Reviewer!12345",
+            "role": "admin",
+        },
+    )
+    assert created_reviewer.status_code == 201, created_reviewer.text
 
     created = client.post(
         "/api/v1/compliance/data-requests",
