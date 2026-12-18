@@ -26,11 +26,18 @@ def saas_overview(db: Session = Depends(get_db)):
     active = db.query(SaaSSubscription).filter(SaaSSubscription.status.in_(ENTITLED)).all()
     mrr_rows = []
     for sub in active:
-        price = sub.plan.monthly_price_cents if sub.billing_interval == "month" else (
-            round(sub.plan.yearly_price_cents / 12) if sub.plan.yearly_price_cents is not None else None
+        contracted_amount = sub.unit_amount_cents
+        if contracted_amount is None:
+            contracted_amount = (
+                sub.plan.monthly_price_cents if sub.billing_interval == "month"
+                else sub.plan.yearly_price_cents
+            )
+        monthly_equivalent = (
+            contracted_amount if sub.billing_interval == "month"
+            else round(contracted_amount / 12) if contracted_amount is not None else None
         )
-        if price is not None:
-            mrr_rows.append((sub.plan.currency, price))
+        if monthly_equivalent is not None:
+            mrr_rows.append((sub.currency or sub.plan.currency, monthly_equivalent))
     mrr = {}
     for currency, cents in mrr_rows:
         code = (currency or "USD").upper()
@@ -87,9 +94,18 @@ def saas_subscriptions(
             "plan_name": plan.name,
             "status": sub.status,
             "billing_interval": sub.billing_interval,
-            "currency": plan.currency,
-            "monthly_price_cents": plan.monthly_price_cents,
-            "yearly_price_cents": plan.yearly_price_cents,
+            "currency": sub.currency or plan.currency,
+            "monthly_price_cents": (
+                sub.unit_amount_cents if sub.billing_interval == "month" and sub.unit_amount_cents is not None
+                else plan.monthly_price_cents
+            ),
+            "yearly_price_cents": (
+                sub.unit_amount_cents if sub.billing_interval == "year" and sub.unit_amount_cents is not None
+                else plan.yearly_price_cents
+            ),
+            "plan_code_snapshot": sub.plan_code_snapshot or plan.code,
+            "plan_name_snapshot": sub.plan_name_snapshot or plan.name,
+            "unit_amount_cents": sub.unit_amount_cents,
             "current_period_end": sub.current_period_end.isoformat() if sub.current_period_end else None,
             "cancel_at_period_end": bool(sub.cancel_at_period_end),
             "created_at": sub.created_at.isoformat() if sub.created_at else None,
