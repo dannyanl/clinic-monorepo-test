@@ -86,10 +86,8 @@ export default function GdprTab() {
   async function openForReview(item: DataRequest) {
     setErr(null);
     try {
-      if (item.status === "pending") {
-        await startReviewDataRequest(item.id);
-        await qc.invalidateQueries({ queryKey: ["data-requests"] });
-      }
+      await startReviewDataRequest(item.id);
+      await qc.invalidateQueries({ queryKey: ["data-requests"] });
       setResolving(item);
       setAction("approved");
       setNotes("");
@@ -149,6 +147,7 @@ export default function GdprTab() {
             Revisa exportaciones, correcciones y solicitudes de supresión. Cada decisión queda auditada.
           </p>
         </div>
+        {err && !resolving && <div role="alert" className="text-sm text-rose-700 bg-rose-50 rounded-lg px-3 py-2 mb-3">{err}</div>}
 
         {isLoading ? <Spinner /> : (
           <div className="space-y-6">
