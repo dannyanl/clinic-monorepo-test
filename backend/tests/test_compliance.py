@@ -74,3 +74,65 @@ def test_data_export_does_not_expose_authentication_secrets(client, admin_token)
     assert "hashed_password" not in payload["user"]
     assert "token_version" not in payload["user"]
     assert response.headers["cache-control"] == "no-store"
+
+
+
+def test_privacy_request_review_lifecycle_is_scoped_and_serialized(client, admin_token):
+    import os
+    from conftest import TestingSession
+    from app.core.security import hash_password
+    from app.models import User
+
+    db = TestingSession()
+    try:
+        owner = db.query(User).filter(User.email == os.environ["FIRST_ADMIN_EMAIL"]).one()
+        reviewer_email = "privacy-reviewer-test@clinic.app"
+        reviewer = User(
+            email=reviewer_email,
+            full_name="Privacy Reviewer",
+            hashed_password=hash_password("Reviewer!12345"),
+            role="admin",
+            tenant_id=owner.tenant_id,
+            is_active=True,
+            email_verified=True,
+        )
+        db.add(reviewer)
+        db.commit()
+    finally:
+        db.close()
+
+    created = client.post(
+        "/api/v1/compliance/data-requests",
+        headers={"Authorization": f"Bearer {admin_token}"},
+        json={"kind": "export", "notes": "Synthetic lifecycle test"},
+    )
+    assert created.status_code == 201, created.text
+    request_id = created.json()["id"]
+
+    login = client.post(
+        "/api/v1/auth/login",
+        json={"email": reviewer_email, "password": "Reviewer!12345"},
+    )
+    assert login.status_code == 200, login.text
+    reviewer_headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+    claimed = client.post(
+        f"/api/v1/compliance/data-requests/{request_id}/start-review",
+        headers=reviewer_headers,
+    )
+    assert claimed.status_code == 200, claimed.text
+    assert claimed.json()["status"] == "in_review"
+
+    approved = client.post(
+        f"/api/v1/compliance/data-requests/{request_id}/review",
+        headers=reviewer_headers,
+        json={"status": "approved", "decision_notes": "Identity checked; synthetic test."},
+    )
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["status"] == "approved"
+
+    duplicate_claim = client.post(
+        f"/api/v1/compliance/data-requests/{request_id}/start-review",
+        headers=reviewer_headers,
+    )
+    assert duplicate_claim.status_code == 409
