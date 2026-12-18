@@ -111,6 +111,10 @@ def current_subscription(
         "subscription": {
             "id": subscription.id, "status": subscription.status,
             "billing_interval": subscription.billing_interval,
+            "plan_code": subscription.plan_code_snapshot or subscription.plan.code,
+            "plan_name": subscription.plan_name_snapshot or subscription.plan.name,
+            "currency": subscription.currency or subscription.plan.currency,
+            "unit_amount_cents": subscription.unit_amount_cents,
             "current_period_start": subscription.current_period_start,
             "current_period_end": subscription.current_period_end,
             "cancel_at_period_end": subscription.cancel_at_period_end,
@@ -194,6 +198,10 @@ def create_checkout(
     )
     subscription.plan_id = plan.id
     subscription.billing_interval = payload.interval
+    subscription.plan_code_snapshot = plan.code
+    subscription.plan_name_snapshot = plan.name
+    subscription.currency = plan.currency.upper()
+    subscription.unit_amount_cents = amount
     if amount == 0:
         subscription.status = "active"
         tenant.plan = plan.code
@@ -455,7 +463,7 @@ async def stripe_saas_webhook(
                         status="paid" if paid else "open",
                         amount_due_cents=int(obj.get("amount_due") or 0),
                         amount_paid_cents=int(obj.get("amount_paid") or 0),
-                        currency=str(obj.get("currency") or subscription.plan.currency).upper(),
+                        currency=str(obj.get("currency") or subscription.currency or subscription.plan.currency).upper(),
                         hosted_invoice_url=obj.get("hosted_invoice_url"),
                         invoice_pdf_url=obj.get("invoice_pdf"),
                         period_start=datetime.fromtimestamp(obj["period_start"], timezone.utc) if obj.get("period_start") else None,
