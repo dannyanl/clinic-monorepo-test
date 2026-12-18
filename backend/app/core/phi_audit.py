@@ -21,7 +21,7 @@ def _rollback_after_failure(db: Session) -> None:
 
 
 def log_phi(
-    db: Session, *, user_id: Optional[int], patient_id: int, action: str,
+    db: Session, *, user_id: Optional[int], patient_id: Optional[int], action: str,
     resource: str, resource_id: Optional[int] = None,
     purpose: Optional[str] = None, request: Optional[Request] = None,
     tenant_id: Optional[int] = None,
