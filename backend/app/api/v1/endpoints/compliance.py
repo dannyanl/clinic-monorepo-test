@@ -303,7 +303,11 @@ def my_data_requests(
         DataExportRequest.user_id == user.id,
         DataExportRequest.tenant_id == user.tenant_id,
     ).order_by(DataExportRequest.created_at.desc()).limit(100).all()
-    return [_request_out(row, user.email) for row in rows]
+    return [
+        {key: value for key, value in _request_out(row, user.email).items()
+         if key != "decision_notes"}
+        for row in rows
+    ]
 
 
 @router.get(
@@ -683,7 +687,7 @@ def my_data_export(
     payload["privacy_requests"] = [
         {"id": row.id, "kind": row.kind, "status": row.status,
          "created_at": _iso(row.created_at), "reviewed_at": _iso(row.reviewed_at),
-         "resolved_at": _iso(row.resolved_at), "decision_notes": row.decision_notes}
+         "resolved_at": _iso(row.resolved_at)}
         for row in requests
     ]
 
