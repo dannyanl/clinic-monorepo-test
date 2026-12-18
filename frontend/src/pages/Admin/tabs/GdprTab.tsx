@@ -10,7 +10,6 @@ import {
   saveRetentionPolicy,
   previewRetentionPolicy,
   type DataRequest,
-  type RetentionPolicy,
   type RetentionPreview,
 } from "../../../services/compliance";
 
