@@ -1,6 +1,6 @@
 # Fase 20 — Privacidad y gestión integral de datos
 
-**Estado:** implementación terminada; validación CI pendiente (no cerrada).
+**Estado:** CERRADA TÉCNICAMENTE tras CI completo satisfactorio. La validación manual visual, revisión legal/operativa y comprobaciones previas al uso de datos reales siguen siendo requisitos de lanzamiento.
 **Rama:** `audit/medical-files-consents`
 **Entorno:** datos sintéticos y CI aislado. No desplegado.
 
@@ -52,13 +52,28 @@ Cambios añadidos en esta fase:
 - La exportación no contiene hashes de contraseña ni versiones de token.
 - Los adjuntos legacy y los documentos cuyo binario reside fuera de PostgreSQL se identifican como metadatos; no se declara una exportación binaria completa.
 
-## Validación pendiente
+## Validación CI final
 
-- Ejecutar y revisar la suite completa de backend, frontend, integración PostgreSQL, navegador, Docker y backup/restore en CI.
-- Confirmar los resultados sobre el SHA final, no sobre commits anteriores. El último commit de código de esta fase es `a6a6a2c5d43f5984af313072dd2ec5411b7496a9`; la ejecución de Actions de push #979 (`50202918817`) aparece en estado `pending` y todavía no publica jobs; la ejecución de PR #980 (`50202924207`) fue cancelada por la concurrencia del workflow antes de iniciar las pruebas.
-- Si hay fallos, corregirlos y repetir CI.
-- Revisar aislamiento multi-tenant en escenarios con dos clínicas y dos administradores.
-- Prueba visual manual y revisión legal/operativa por jurisdicción antes de usar datos reales.
+- Commit de código validado: `d0e1c7e93c19bcf16b7334b8cd2bee90fc5e7b31`.
+- GitHub Actions push run #988 (`50380558933`): **7/7 jobs correctos**.
+- `backend-tests`: **308 passed, 7 skipped**, sin fallos.
+- `frontend-checks`: TypeScript, tests y build satisfactorios.
+- `clinical-workflow-postgres`: migraciones y aceptación clínica sobre PostgreSQL satisfactorias.
+- `postgres-2fa-integration`: satisfactorio.
+- `browser-smoke`: satisfactorio.
+- `docker-build`: build y smoke del stack completos satisfactorios.
+- `backup-restore-drill`: backup cifrado, restauración aislada, integridad y protección de destino no vacío satisfactorios.
+- Corrección que permitió el pase: el fixture del segundo administrador de privacidad ahora lo desactiva al terminar, evitando contaminar la base compartida de pruebas y preservar el test de último administrador activo.
+- No se ha realizado merge ni despliegue; Render y Neon permanecen sin cambios.
+
+## Limitaciones y requisitos antes del lanzamiento
+
+- Las pruebas de retención comprueban aislamiento entre dos clínicas; se requiere ampliar pruebas de aislamiento cruzado para cada operación de solicitudes, exportación y revisión.
+- Los documentos legacy almacenados fuera de PostgreSQL se exportan como metadatos, no como binarios. Deben migrarse o re-subirse antes de prometer portabilidad binaria completa.
+- La inspección visual manual de todas las pantallas, roles, dispositivos y navegadores sigue pendiente.
+- Deben definirse y validar con asesoría competente las políticas de conservación, supresión, contratos y requisitos de privacidad por jurisdicción.
+- Antes de datos reales: revisar y aplicar migraciones de forma controlada, verificar backups y recuperación, almacenamiento, límites de tamaño, retención y procedimientos de incidentes.
+- Esta fase no acredita cumplimiento HIPAA, GDPR ni certificación legal.
 
 ## Restricciones de lanzamiento
 
