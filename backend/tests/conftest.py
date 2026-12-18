@@ -144,4 +144,16 @@ def privacy_reviewer_token(client, admin_token):
         json={"email": email, "password": "Reviewer!12345"},
     )
     assert login.status_code == 200, login.text
-    return login.json()["access_token"]
+    try:
+        yield login.json()["access_token"]
+    finally:
+        # Keep the reviewer row for any audit/FK references, but never leak an
+        # extra active administrator into the shared test database.
+        cleanup_db = TestingSession()
+        try:
+            cleanup_reviewer = cleanup_db.query(User).filter(User.email == email).one_or_none()
+            if cleanup_reviewer is not None:
+                cleanup_reviewer.is_active = False
+                cleanup_db.commit()
+        finally:
+            cleanup_db.close()
