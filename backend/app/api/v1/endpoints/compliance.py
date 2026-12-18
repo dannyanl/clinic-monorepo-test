@@ -395,7 +395,7 @@ def _review_request(
     row = db.query(DataExportRequest).filter(
         DataExportRequest.id == rid,
         DataExportRequest.tenant_id.in_(tenant_scope_ids(user, db)),
-    ).first()
+    ).with_for_update().first()
     if not row:
         raise HTTPException(404, "Privacy request not found")
     if row.user_id == user.id:
@@ -552,6 +552,7 @@ def my_data_export(
         "file_export_notes": [
             "Binary contents are embedded for documents stored in the database.",
             "Legacy filesystem files are listed as metadata only and require a separately verified file-store export.",
+            "Record attachments stored in the legacy file service are exported as metadata only; binary payloads are not included.",
         ],
     }
     if patient:
