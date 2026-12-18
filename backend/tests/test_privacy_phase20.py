@@ -60,6 +60,7 @@ def test_rectification_request_requires_review_and_updates_only_allowlisted_fiel
         db.add(patient)
         db.commit()
         patient_id = patient.id
+        patient_user_id = patient_user.id
         patient_headers = _headers(patient_user)
         admin_headers = _headers(admin)
     finally:
@@ -96,7 +97,7 @@ def test_rectification_request_requires_review_and_updates_only_allowlisted_fiel
 
     db = SessionLocal()
     try:
-        db.refresh(patient_user)
+        patient_user = db.get(User, patient_user_id)
         patient = db.get(Patient, patient_id)
         assert patient_user.full_name == "Corrected Patient"
         assert patient_user.phone == "+15551234567"
