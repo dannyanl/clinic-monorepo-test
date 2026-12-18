@@ -57,7 +57,7 @@ def test_postgres_migrations_reach_current_head():
         revision = db.execute(
             text("SELECT version_num FROM alembic_version")
         ).scalar_one()
-        assert revision == "0038_privacy_rights_retention"
+        assert revision == "0039_saas_price_snapshots"
 
         columns = {
             column["name"]
@@ -105,6 +105,13 @@ def test_postgres_migrations_reach_current_head():
         assert {
             "tenant_id", "category", "retention_days", "enabled", "legal_hold"
         } <= retention_columns
+        subscription_columns = {
+            column["name"]
+            for column in inspect(db.get_bind()).get_columns("saas_subscriptions")
+        }
+        assert {
+            "plan_code_snapshot", "plan_name_snapshot", "currency", "unit_amount_cents"
+        } <= subscription_columns
         consent_appointment_fk = next(
             fk for fk in inspect(db.get_bind()).get_foreign_keys("consent_signatures")
             if fk.get("constrained_columns") == ["appointment_id"]
