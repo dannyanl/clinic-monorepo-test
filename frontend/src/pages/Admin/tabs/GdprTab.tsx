@@ -71,7 +71,7 @@ export default function GdprTab() {
         const policy = policies.find((item) => item.category === category.id);
         if (!next[category.id]) {
           next[category.id] = {
-            retention_days: policy?.retention_days ?? 3650,
+            retention_days: policy?.retention_days ?? 0,
             enabled: policy?.enabled ?? false,
             legal_hold: policy?.legal_hold ?? false,
             notes: policy?.notes ?? "",
@@ -108,7 +108,7 @@ export default function GdprTab() {
   function updateDraft(category: string, patch: Partial<Draft>) {
     setDrafts((current) => ({
       ...current,
-      [category]: { ...(current[category] ?? { retention_days: 3650, enabled: false, legal_hold: false, notes: "" }), ...patch },
+      [category]: { ...(current[category] ?? { retention_days: 0, enabled: false, legal_hold: false, notes: "" }), ...patch },
     }));
   }
 
@@ -221,7 +221,8 @@ export default function GdprTab() {
               <div className="grid sm:grid-cols-3 gap-3">
                 <label className="text-sm">Conservar durante (días)
                   <input className="input mt-1" type="number" min={1} max={36500}
-                    value={draft.retention_days}
+                    value={draft.retention_days || ""}
+                    placeholder="Sin definir"
                     onChange={(e) => updateDraft(id, { retention_days: Number(e.target.value) })} />
                 </label>
                 <label className="flex items-center gap-2 text-sm mt-2">
