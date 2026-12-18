@@ -210,7 +210,7 @@ export default function GdprTab() {
           </p>
         </div>
         {policiesLoading ? <Spinner /> : RETENTION_CATEGORIES.map(({ id, label }) => {
-          const draft = drafts[id] ?? { retention_days: 3650, enabled: false, legal_hold: false, notes: "" };
+          const draft = drafts[id] ?? { retention_days: 0, enabled: false, legal_hold: false, notes: "" };
           const previewResult = previews[id];
           return (
             <div key={id} className="card space-y-3">
