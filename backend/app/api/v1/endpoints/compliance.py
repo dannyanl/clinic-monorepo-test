@@ -403,7 +403,8 @@ def _review_request(
     if row.status not in {"pending", "in_review"}:
         raise HTTPException(409, "Privacy request has already been reviewed")
 
-    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    now_aware = datetime.now(timezone.utc)
+    now = now_aware.replace(tzinfo=None)
     subject = db.query(User).filter(
         User.id == row.user_id,
         User.tenant_id == row.tenant_id,
@@ -431,14 +432,14 @@ def _review_request(
         # Clinical, signed-consent, billing and immutable audit evidence is NOT
         # physically erased: retention/legal-hold requirements must be reviewed.
         subject.is_active = False
-        subject.deleted_at = now
+        subject.deleted_at = now_aware
         subject.token_version = (subject.token_version or 0) + 1
         db.query(RefreshToken).filter(
             RefreshToken.user_id == subject.id,
             RefreshToken.revoked.is_(False),
         ).update({"revoked": True}, synchronize_session=False)
         if patient:
-            patient.deleted_at = now
+            patient.deleted_at = now_aware
         row.status = "retained"
         row.resolved_at = now
         retention_note = (
