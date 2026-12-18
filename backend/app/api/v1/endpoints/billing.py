@@ -269,8 +269,10 @@ def create_checkout(
     except Exception as exc:
         db.rollback()
         subscription = db.get(SaaSSubscription, subscription_id)
-        if subscription and subscription.status == "incomplete":
-            subscription.status = "incomplete_expired"
+        if subscription and _is_newer_stripe_event(event_created, subscription.last_event_created):
+            if subscription.status == "incomplete":
+                subscription.status = "incomplete_expired"
+            subscription.last_event_created = event_created
             db.commit()
         from app.core.logging import log
         log.exception("saas_stripe_checkout_failed", error=str(exc))
@@ -379,6 +381,11 @@ def update_plan(
     return _plan_out(plan)
 
 
+def _is_newer_stripe_event(incoming_created: int, stored_created: int | None) -> bool:
+    """Only let an event at least as recent as the stored event mutate billing state."""
+    return incoming_created >= (stored_created or 0)
+
+
 def _claim_billing_event(db: Session, event_id: str, event_type: str) -> bool:
     if not event_id or len(event_id) > 255:
         raise HTTPException(400, "Invalid Stripe event identifier")
@@ -412,6 +419,7 @@ async def stripe_saas_webhook(
 
     event_id = str(event.get("id") or "")
     event_type = str(event.get("type") or "unknown")
+    event_created = int(event.get("created") or 0)
     if not _claim_billing_event(db, event_id, event_type):
         return {"received": True, "duplicate": True}
 
@@ -424,9 +432,10 @@ async def stripe_saas_webhook(
     elif event_type == "checkout.session.completed":
         local_id = (obj.get("metadata") or {}).get("saas_subscription_id")
         subscription = db.get(SaaSSubscription, int(local_id)) if str(local_id or "").isdigit() else None
-        if subscription:
+        if subscription and _is_newer_stripe_event(event_created, subscription.last_event_created):
             subscription.provider_customer_id = str(obj.get("customer") or "") or None
             subscription.provider_subscription_id = str(obj.get("subscription") or "") or None
+            subscription.last_event_created = event_created
     elif event_type in {"customer.subscription.created", "customer.subscription.updated", "customer.subscription.deleted"}:
         metadata = obj.get("metadata") or {}
         local_id = metadata.get("saas_subscription_id")
@@ -435,7 +444,7 @@ async def stripe_saas_webhook(
             subscription = db.query(SaaSSubscription).filter(
                 SaaSSubscription.provider_subscription_id == str(obj.get("id"))
             ).first()
-        if subscription:
+        if subscription and _is_newer_stripe_event(event_created, subscription.last_event_created):
             subscription.provider_customer_id = str(obj.get("customer") or subscription.provider_customer_id or "") or None
             subscription.provider_subscription_id = str(obj.get("id") or subscription.provider_subscription_id or "") or None
             subscription.status = str(obj.get("status") or ("canceled" if event_type.endswith("deleted") else subscription.status))
@@ -444,12 +453,17 @@ async def stripe_saas_webhook(
             subscription.current_period_end = datetime.fromtimestamp(obj["current_period_end"], timezone.utc) if obj.get("current_period_end") else subscription.current_period_end
             subscription.trial_ends_at = datetime.fromtimestamp(obj["trial_end"], timezone.utc) if obj.get("trial_end") else None
             subscription.canceled_at = datetime.fromtimestamp(obj["canceled_at"], timezone.utc) if obj.get("canceled_at") else None
+            subscription.last_event_created = event_created
             tenant = db.get(Tenant, subscription.tenant_id)
             if tenant and subscription.status in {"active", "trialing", "past_due"}:
                 tenant.plan = subscription.plan.code
             elif tenant and subscription.status in {"canceled", "unpaid", "incomplete_expired"}:
                 tenant.plan = "starter"
-    elif event_type in {"invoice.finalized", "invoice.paid", "invoice.payment_failed", "invoice.payment_action_required"}:
+    elif event_type in {
+        "invoice.finalized", "invoice.paid", "invoice.payment_failed",
+        "invoice.payment_action_required", "invoice.voided",
+        "invoice.marked_uncollectible",
+    }:
         stripe_sub_id = obj.get("subscription")
         subscription = db.query(SaaSSubscription).filter(
             SaaSSubscription.provider_subscription_id == str(stripe_sub_id or "")
@@ -457,10 +471,13 @@ async def stripe_saas_webhook(
         if subscription:
             paid = event_type == "invoice.paid"
             failed = event_type in {"invoice.payment_failed", "invoice.payment_action_required"}
-            if paid:
-                subscription.status = "active"
-            elif failed:
-                subscription.status = "past_due"
+            if _is_newer_stripe_event(event_created, subscription.last_event_created):
+                if paid:
+                    subscription.status = "active"
+                elif failed:
+                    subscription.status = "past_due"
+                subscription.last_event_created = event_created
+
             invoice_id = str(obj.get("id") or "")
             if invoice_id:
                 invoice = db.query(SaaSInvoice).filter(SaaSInvoice.provider_invoice_id == invoice_id).first()
@@ -470,7 +487,7 @@ async def stripe_saas_webhook(
                         subscription_id=subscription.id,
                         provider_invoice_id=invoice_id,
                         invoice_number=obj.get("number"),
-                        status="paid" if paid else "open",
+                        status="paid" if paid else "void" if event_type == "invoice.voided" else "uncollectible" if event_type == "invoice.marked_uncollectible" else "open",
                         amount_due_cents=int(obj.get("amount_due") or 0),
                         amount_paid_cents=int(obj.get("amount_paid") or 0),
                         currency=str(obj.get("currency") or subscription.currency or subscription.plan.currency).upper(),
@@ -480,12 +497,14 @@ async def stripe_saas_webhook(
                         period_end=datetime.fromtimestamp(obj["period_end"], timezone.utc) if obj.get("period_end") else None,
                         due_at=datetime.fromtimestamp(obj["due_date"], timezone.utc) if obj.get("due_date") else None,
                         paid_at=datetime.now(timezone.utc) if paid else None,
+                        last_event_created=event_created,
                     )
                     db.add(invoice)
-                else:
-                    invoice.status = "paid" if paid else "open"
+                elif _is_newer_stripe_event(event_created, invoice.last_event_created):
+                    invoice.status = "paid" if paid else "void" if event_type == "invoice.voided" else "uncollectible" if event_type == "invoice.marked_uncollectible" else "open"
                     invoice.amount_due_cents = int(obj.get("amount_due") or 0)
                     invoice.amount_paid_cents = int(obj.get("amount_paid") or 0)
                     invoice.paid_at = datetime.now(timezone.utc) if paid else None
+                    invoice.last_event_created = event_created
     db.commit()
     return {"received": True}
