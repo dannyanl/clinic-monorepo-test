@@ -8,6 +8,8 @@ from app.database.database import SessionLocal
 from app.models import (
     DataExportRequest,
     DataRetentionPolicy,
+    ConsentSignature,
+    ConsentTemplate,
     Patient,
     PatientDocument,
     PHIAccessLog,
@@ -137,6 +139,31 @@ def test_deletion_request_revokes_access_but_preserves_clinical_and_audit_record
         patient = Patient(user_id=patient_user.id, tenant_id=tenant.id, notes="RETAINED-CLINICAL-RECORD")
         db.add(patient)
         db.flush()
+        document = PatientDocument(
+            patient_id=patient.id, tenant_id=tenant.id,
+            title="Retained synthetic clinical document",
+            file_path="database://patient-documents",
+            file_data=b"retained-document-content",
+            storage_backend="database",
+            file_name="retained.pdf", file_size=25, mime_type="application/pdf",
+        )
+        template = ConsentTemplate(
+            code=f"RET-{uuid4().hex[:20]}",
+            title="Retention consent", body="Signed synthetic consent text.",
+            version=1, active="active",
+        )
+        db.add_all([document, template])
+        db.flush()
+        signature = ConsentSignature(
+            template_id=template.id, patient_id=patient.id,
+            template_version=1, signature_text="Synthetic patient signature",
+            snapshot=template.body, snapshot_code=template.code,
+            snapshot_title=template.title,
+            snapshot_sha256="a" * 64, signature_sha256="b" * 64,
+        )
+        db.add(signature)
+        db.flush()
+        document_id, signature_id = document.id, signature.id
         token = RefreshToken(
             user_id=patient_user.id,
             jti=uuid4().hex,
@@ -177,6 +204,9 @@ def test_deletion_request_revokes_access_but_preserves_clinical_and_audit_record
         assert subject.is_active is False and subject.deleted_at is not None
         assert patient.deleted_at is not None
         assert patient.notes == "RETAINED-CLINICAL-RECORD"
+        assert db.get(PatientDocument, document_id).file_data == b"retained-document-content"
+        retained_signature = db.get(ConsentSignature, signature_id)
+        assert retained_signature.signature_sha256 == "b" * 64
         assert token.revoked is True
         assert request_row.status == "retained"
         assert "remain retained" in request_row.decision_notes
