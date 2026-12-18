@@ -6,6 +6,7 @@ import Modal from "../../../components/ui/Modal";
 import {
   listDataRequests,
   resolveDataRequest,
+  startReviewDataRequest,
   listRetentionPolicies,
   saveRetentionPolicy,
   previewRetentionPolicy,
@@ -81,6 +82,21 @@ export default function GdprTab() {
       return next;
     });
   }, [policies]);
+
+  async function openForReview(item: DataRequest) {
+    setErr(null);
+    try {
+      if (item.status === "pending") {
+        await startReviewDataRequest(item.id);
+        await qc.invalidateQueries({ queryKey: ["data-requests"] });
+      }
+      setResolving(item);
+      setAction("approved");
+      setNotes("");
+    } catch (e: any) {
+      setErr(e?.response?.data?.detail ?? "No se pudo iniciar la revisión");
+    }
+  }
 
   const resolve = useMutation({
     mutationFn: () => resolveDataRequest(resolving!.id, {
@@ -162,7 +178,7 @@ export default function GdprTab() {
                       </div>
                       <button
                         className="btn-primary btn-sm flex items-center gap-1.5 self-start"
-                        onClick={() => { setResolving(r); setAction("approved"); setNotes(""); setErr(null); }}>
+                        onClick={() => void openForReview(r)}>
                         <Eye className="w-3.5 h-3.5" /> Revisar
                       </button>
                     </div>
