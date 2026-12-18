@@ -136,6 +136,15 @@ def test_privacy_request_review_lifecycle_is_scoped_and_serialized(client, admin
     assert approved.status_code == 200, approved.text
     assert approved.json()["status"] == "approved"
 
+    delivered = client.get(
+        "/api/v1/compliance/me/data-export.json",
+        params={"request_id": request_id},
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+    assert delivered.status_code == 200, delivered.text
+    delivered_request = next(item for item in delivered.json()["privacy_requests"] if item["id"] == request_id)
+    assert delivered_request["status"] == "completed"
+
     duplicate_claim = client.post(
         f"/api/v1/compliance/data-requests/{request_id}/start-review",
         headers=reviewer_headers,
