@@ -84,3 +84,6 @@ export const saveRetentionPolicy = (
 
 export const previewRetentionPolicy = (category: string): Promise<RetentionPreview> =>
   api.post<RetentionPreview>(`/compliance/retention-policies/${category}/preview`).then((r) => r.data);
+
+export const startReviewDataRequest = (id: number): Promise<Pick<DataRequest, "id" | "kind" | "status" | "reviewed_at">> =>
+  api.post(`/compliance/data-requests/${id}/start-review`).then((r) => r.data);
