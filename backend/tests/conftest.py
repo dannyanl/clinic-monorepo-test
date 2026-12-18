@@ -113,3 +113,35 @@ def receptionist_token(client, admin_token):
     )
     assert login.status_code == 200, login.text
     return login.json()["access_token"]
+
+
+@pytest.fixture
+def privacy_reviewer_token(client, admin_token):
+    """Create a second clinic administrator for privacy-review workflow tests."""
+    from uuid import uuid4
+    from app.core.security import hash_password
+    from app.models import User
+
+    email = f"privacy-reviewer-{uuid4().hex[:10]}@clinic.app"
+    db = TestingSession()
+    try:
+        owner = db.query(User).filter(User.email == os.environ["FIRST_ADMIN_EMAIL"]).one()
+        reviewer = User(
+            email=email,
+            full_name="Privacy Reviewer",
+            hashed_password=hash_password("Reviewer!12345"),
+            role="admin",
+            tenant_id=owner.tenant_id,
+            is_active=True,
+            email_verified=True,
+        )
+        db.add(reviewer)
+        db.commit()
+    finally:
+        db.close()
+    login = client.post(
+        "/api/v1/auth/login",
+        json={"email": email, "password": "Reviewer!12345"},
+    )
+    assert login.status_code == 200, login.text
+    return login.json()["access_token"]
