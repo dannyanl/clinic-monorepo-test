@@ -400,6 +400,8 @@ def _review_request(
         raise HTTPException(404, "Privacy request not found")
     if row.user_id == user.id:
         raise HTTPException(403, "A user cannot review their own privacy request")
+    if row.status == "in_review" and row.reviewed_by_user_id != user.id:
+        raise HTTPException(409, "Privacy request is assigned to another reviewer")
     if row.status not in {"pending", "in_review"}:
         raise HTTPException(409, "Privacy request has already been reviewed")
 
@@ -906,6 +908,10 @@ def start_review_request(
         raise HTTPException(404, "Privacy request not found")
     if row.user_id == user.id:
         raise HTTPException(403, "A user cannot review their own privacy request")
+    if row.status == "in_review":
+        if row.reviewed_by_user_id != user.id:
+            raise HTTPException(409, "Privacy request is assigned to another reviewer")
+        return {"id": row.id, "kind": row.kind, "status": row.status, "reviewed_at": row.reviewed_at}
     if row.status != "pending":
         raise HTTPException(409, "Only pending privacy requests can enter review")
     now = datetime.now(timezone.utc).replace(tzinfo=None)
