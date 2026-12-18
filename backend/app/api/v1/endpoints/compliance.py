@@ -684,16 +684,21 @@ def my_data_export(
         DataExportRequest.user_id == user.id,
         DataExportRequest.tenant_id == user.tenant_id,
     ).order_by(DataExportRequest.created_at, DataExportRequest.id).all()
-    payload["privacy_requests"] = [
-        {"id": row.id, "kind": row.kind, "status": row.status,
-         "created_at": _iso(row.created_at), "reviewed_at": _iso(row.reviewed_at),
-         "resolved_at": _iso(row.resolved_at)}
-        for row in requests
-    ]
-
+    export_completed_at = datetime.now(timezone.utc).replace(tzinfo=None) if approved_request else None
     if approved_request:
         approved_request.status = "completed"
-        approved_request.resolved_at = datetime.now(timezone.utc).replace(tzinfo=None)
+        approved_request.resolved_at = export_completed_at
+    payload["privacy_requests"] = [
+        {
+            "id": row.id,
+            "kind": row.kind,
+            "status": "completed" if approved_request and row.id == approved_request.id else row.status,
+            "created_at": _iso(row.created_at),
+            "reviewed_at": _iso(row.reviewed_at),
+            "resolved_at": _iso(export_completed_at if approved_request and row.id == approved_request.id else row.resolved_at),
+        }
+        for row in requests
+    ]
     if patient:
         log_phi(
             db, user_id=user.id, patient_id=patient.id, action="export",
