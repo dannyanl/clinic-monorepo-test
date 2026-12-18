@@ -270,3 +270,12 @@ def test_subscription_keeps_contracted_price_when_plan_catalog_changes():
     finally:
         db.rollback()
         db.close()
+
+
+def test_stripe_webhook_ordering_rejects_older_events_and_accepts_newer_events():
+    from app.api.v1.endpoints.billing import _is_newer_stripe_event
+
+    assert _is_newer_stripe_event(200, 100) is True
+    assert _is_newer_stripe_event(99, 100) is False
+    assert _is_newer_stripe_event(100, None) is True
+    assert _is_newer_stripe_event(100, 100) is True
