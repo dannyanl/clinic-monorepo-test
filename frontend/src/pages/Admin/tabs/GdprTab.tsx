@@ -154,7 +154,9 @@ export default function GdprTab() {
                         </div>
                         <div className="text-xs text-ink-400 mt-1">Solicitado: {new Date(r.created_at).toLocaleString()}</div>
                         {r.requested_changes && (
-                          <p className="text-xs text-ink-500 mt-1">Campos solicitados: {Object.keys(r.requested_changes).join(", ")}</p>
+                          <pre className="text-xs text-ink-600 mt-2 rounded bg-ink-50 p-2 whitespace-pre-wrap break-words">
+                            {JSON.stringify(r.requested_changes, null, 2)}
+                          </pre>
                         )}
                         {r.notes && <p className="text-xs text-ink-500 mt-1">{r.notes}</p>}
                       </div>
