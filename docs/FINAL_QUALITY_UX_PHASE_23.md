@@ -1,6 +1,6 @@
 # Phase 23 — Final quality, UX and integrated validation
 
-Status: IN PROGRESS — implementation committed; final CI and review required before closure.
+Status: CLOSED TECHNICALLY — implementation reviewed; latest pull-request CI run #1079 passed all 7 jobs. Manual visual/device and assistive-technology acceptance remains a pre-launch gate.
 
 ## Scope
 
@@ -63,4 +63,8 @@ Do not place real patient information, credentials, tokens or PHI in screenshots
 
 ## Closure criteria
 
-Close this phase only after the latest pull-request CI run passes all jobs, the new frontend regression tests pass, and the code review confirms the changes. Manual visual/device acceptance remains a pre-launch gate and must not be represented as completed by CI alone.
+Closure record:
+- Pull-request CI run #1079 for commit `b47d71ef2869032631f8ec9ece24b4c323c43c9b`: all 7 jobs passed (`backend-tests`, `frontend-checks`, `docker-build`, `postgres-2fa-integration`, `clinical-workflow-postgres`, `backup-restore-drill`, `browser-smoke`).
+- Reviewed the locale hydration synchronization, regression tests, error-boundary fallback test, modal accessibility tests and Playwright smoke changes.
+- No blocking defect found in the Phase 23 changes.
+- Manual visual/device and assistive-technology acceptance remains outstanding and is a required pre-launch gate; CI does not certify it.
