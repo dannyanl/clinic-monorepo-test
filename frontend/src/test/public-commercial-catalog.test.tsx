@@ -32,7 +32,8 @@ describe("public commercial catalog", () => {
     vi.mocked(api.get).mockResolvedValue({ data: [starterPlan] } as never);
     render(<MemoryRouter><Landing /></MemoryRouter>);
 
-    expect(await screen.findByRole("link", { name: /Create a Starter account/ })).toBeInTheDocument();
+    const registrationLinks = await screen.findAllByRole("link", { name: /Create a Starter account/ });
+    expect(registrationLinks).toHaveLength(3);
     expect(screen.getByText("5 staff members")).toBeInTheDocument();
     expect(screen.getByText("250 patients")).toBeInTheDocument();
     expect(screen.getByText("Patient management")).toBeInTheDocument();
@@ -45,7 +46,8 @@ describe("public commercial catalog", () => {
     } as never);
     render(<MemoryRouter><Landing /></MemoryRouter>);
 
-    expect(await screen.findByText("Starter registration is currently unavailable")).toBeInTheDocument();
+    const unavailableMessages = await screen.findAllByText("Starter registration is currently unavailable");
+    expect(unavailableMessages).toHaveLength(2);
     expect(screen.queryByRole("link", { name: /Create a Starter account/ })).not.toBeInTheDocument();
     expect(screen.getByText("Price not configured")).toBeInTheDocument();
   });
