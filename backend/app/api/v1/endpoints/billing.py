@@ -314,6 +314,10 @@ def change_subscription_plan(
 ):
     tenant_id = _clinic_admin(me)
     subscription = _active_subscription(db, tenant_id)
+    if subscription:
+        subscription = db.query(SaaSSubscription).filter(
+            SaaSSubscription.id == subscription.id
+        ).with_for_update().first()
     if not subscription or not subscription.provider_subscription_id:
         raise HTTPException(409, "A paid Stripe subscription is required to change plans")
     if subscription.status not in {"active", "trialing"}:
@@ -332,6 +336,18 @@ def change_subscription_plan(
     if (plan.currency or "").upper() != (subscription.currency or subscription.plan.currency or "USD").upper():
         raise HTTPException(409, "Changing subscription currency requires a separate checkout")
 
+    if subscription.plan_code_snapshot == plan.code and subscription.billing_interval == payload.interval:
+        return {
+            "subscription_id": subscription.id, "status": subscription.status,
+            "plan_code": plan.code, "plan_name": subscription.plan_name_snapshot or plan.name,
+            "billing_interval": payload.interval, "unit_amount_cents": subscription.unit_amount_cents,
+            "currency": subscription.currency, "proration_behavior": "none",
+        }
+
+    transition_key = (
+        f"saas-change-{subscription.id}-{subscription.plan_code_snapshot or subscription.plan.code}-"
+        f"{subscription.billing_interval}-to-{plan.code}-{payload.interval}"
+    )
     usage = get_usage_snapshot(db, tenant_id)
     limits = {
         "staff": plan.max_staff,
@@ -377,12 +393,14 @@ def change_subscription_plan(
             unit_amount=amount,
             recurring={"interval": payload.interval},
             metadata={"plan_code": plan.code, "tenant_id": str(tenant_id)},
+            idempotency_key=f"{transition_key}-price",
         )
         updated = stripe.Subscription.modify(
             subscription.provider_subscription_id,
             items=[{"id": item_id, "price": new_price.id}],
             proration_behavior="create_prorations",
             expand=["latest_invoice.payment_intent"],
+            idempotency_key=transition_key,
         )
         subscription.plan_id = plan.id
         subscription.plan_code_snapshot = plan.code
