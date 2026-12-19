@@ -31,14 +31,15 @@ export default function MarketingFooter() {
         <div>
           <div className="font-semibold text-ink-800 mb-3">Legal</div>
           <ul className="space-y-2 text-ink-600">
-            <li><span className="text-ink-500">Legal documents pending jurisdictional review</span></li>
+            <li><a href="/privacy" className="hover:text-ink-900">Privacy information — pending approval</a></li>
+            <li><a href="/terms" className="hover:text-ink-900">Terms — pending approval</a></li>
           </ul>
         </div>
       </div>
       <div className="border-t border-ink-200">
         <div className="container-wide py-5 flex flex-col md:flex-row justify-between text-xs text-ink-500">
-          <span>© {new Date().getFullYear()} Clinix Health Systems. All rights reserved.</span>
-          <span>Made with ♥ for healthcare professionals.</span>
+          <span>© {new Date().getFullYear()} Clinix</span>
+          <span>Healthcare operations software</span>
         </div>
       </div>
     </footer>
