@@ -27,6 +27,12 @@ El repositorio ya incluía catálogo de planes, checkout y portal Stripe, cancel
 - Existe una pantalla de facturación con catálogo, selector mensual/anual, estado actual, uso, facturas, portal de pago y cancelación al final del periodo.
 - El cambio de plan de una suscripción de pago no se ejecuta directamente en la aplicación; depende de las capacidades habilitadas en el portal de Stripe. No se ha verificado esa configuración ni un cambio real en modo test.
 
+## Correcciones de revisión adicional
+- El fallo al crear una sesión de Checkout ya no consulta una variable de webhook fuera de alcance.
+- Si la llamada a Stripe falla, la suscripción local permanece `incomplete`: un error de red no demuestra que Stripe no haya creado la sesión, y conservar el estado permite reintentar con la misma clave de idempotencia.
+- `checkout.session.expired` ahora respeta `last_event_created` y no puede hacer retroceder el estado por un evento antiguo.
+- Se añadieron pruebas para el fallo simulado del proveedor y para eventos de expiración antiguos y recientes.
+
 ## Pendiente para cerrar la fase
 1. Completar y probar cambios de plan (upgrade/downgrade), prorrateo y cambio mensual/anual.
 2. Endurecer webhooks: eventos fuera de orden, conciliación de estados de facturas y recuperación ante fallos transitorios.
