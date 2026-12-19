@@ -279,3 +279,133 @@ def test_stripe_webhook_ordering_rejects_older_events_and_accepts_newer_events()
     assert _is_newer_stripe_event(99, 100) is False
     assert _is_newer_stripe_event(100, None) is True
     assert _is_newer_stripe_event(100, 100) is True
+
+
+def test_checkout_provider_failure_keeps_subscription_retryable(client, monkeypatch):
+    import stripe
+    from app.config.settings import settings
+
+    email = f"billing-checkout-failure-{uuid4().hex}@clinic.app"
+    db = SessionLocal()
+    try:
+        tenant = _tenant(db)
+        plan = SaaSPlan(
+            code=f"paid-{uuid4().hex[:8]}", name="Paid Plan", currency="USD",
+            monthly_price_cents=1900, yearly_price_cents=19000,
+            max_staff=10, max_doctors=5, max_patients=1000,
+            max_appointments_month=2000, features=[], is_active=True,
+        )
+        user = User(
+            email=email, full_name="Checkout Failure Admin",
+            hashed_password=hash_password("CheckoutFailurePassword123!"),
+            role="admin", tenant_id=tenant.id, is_active=True, email_verified=True,
+        )
+        db.add_all([plan, user])
+        db.commit()
+        plan_code = plan.code
+    finally:
+        db.close()
+
+    login = client.post("/api/v1/auth/login", json={
+        "email": email, "password": "CheckoutFailurePassword123!",
+    })
+    assert login.status_code == 200, login.text
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+    def fail_checkout(**kwargs):
+        raise RuntimeError("simulated Stripe network failure")
+
+    monkeypatch.setattr(settings, "STRIPE_SECRET_KEY", "sk_test_checkout_failure")
+    monkeypatch.setattr(stripe.checkout.Session, "create", fail_checkout)
+
+    response = client.post(
+        "/api/v1/billing/checkout",
+        headers=headers,
+        json={"plan_code": plan_code, "interval": "month"},
+    )
+    assert response.status_code == 502, response.text
+    assert response.json()["detail"] == "Could not create subscription checkout"
+
+    check = SessionLocal()
+    try:
+        tenant = check.query(Tenant).filter(Tenant.slug.like("billing-%")).filter(
+            Tenant.id == check.query(User.tenant_id).filter(User.email == email).scalar_subquery()
+        ).one()
+        subscription = check.query(SaaSSubscription).filter(
+            SaaSSubscription.tenant_id == tenant.id
+        ).one()
+        assert subscription.status == "incomplete"
+        assert subscription.checkout_session_id is None
+    finally:
+        check.close()
+
+
+def test_expired_checkout_webhook_respects_event_order(client, monkeypatch):
+    import stripe
+    from app.config.settings import settings
+
+    db = SessionLocal()
+    try:
+        tenant = _tenant(db)
+        plan = SaaSPlan(
+            code=f"webhook-{uuid4().hex[:8]}", name="Webhook Plan",
+            currency="USD", monthly_price_cents=1900, yearly_price_cents=19000,
+            features=[], is_active=True,
+        )
+        db.add(plan)
+        db.flush()
+        subscription = SaaSSubscription(
+            tenant_id=tenant.id, plan_id=plan.id, provider="stripe",
+            status="incomplete", billing_interval="month",
+            plan_code_snapshot=plan.code, plan_name_snapshot=plan.name,
+            currency="USD", unit_amount_cents=1900, last_event_created=200,
+        )
+        db.add(subscription)
+        db.commit()
+        subscription_id = subscription.id
+    finally:
+        db.close()
+
+    monkeypatch.setattr(settings, "STRIPE_SAAS_WEBHOOK_SECRET", "whsec_test")
+    event = {
+        "id": f"evt_old_{uuid4().hex}",
+        "type": "checkout.session.expired",
+        "created": 100,
+        "data": {"object": {"metadata": {"saas_subscription_id": str(subscription_id)}}},
+    }
+    monkeypatch.setattr(stripe.Webhook, "construct_event", lambda **kwargs: event)
+    response = client.post(
+        "/api/v1/billing/webhook/stripe",
+        content=b"{}",
+        headers={"Stripe-Signature": "test-signature"},
+    )
+    assert response.status_code == 200, response.text
+
+    check = SessionLocal()
+    try:
+        subscription = check.get(SaaSSubscription, subscription_id)
+        assert subscription.status == "incomplete"
+        assert subscription.last_event_created == 200
+    finally:
+        check.close()
+
+    event = {
+        "id": f"evt_new_{uuid4().hex}",
+        "type": "checkout.session.expired",
+        "created": 300,
+        "data": {"object": {"metadata": {"saas_subscription_id": str(subscription_id)}}},
+    }
+    response = client.post(
+        "/api/v1/billing/webhook/stripe",
+        content=b"{}",
+        headers={"Stripe-Signature": "test-signature"},
+    )
+    assert response.status_code == 200, response.text
+
+    check = SessionLocal()
+    try:
+        subscription = check.get(SaaSSubscription, subscription_id)
+        assert subscription.status == "incomplete_expired"
+        assert subscription.last_event_created == 300
+    finally:
+        check.close()
