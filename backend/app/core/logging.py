@@ -15,10 +15,9 @@ _SENSITIVE_KEY = re.compile(
     re.IGNORECASE,
 )
 _TEXT_PATTERNS = (
-    # Credentials embedded in exception messages, URLs, or free-form fields.
     (re.compile(r"(?i)\b(bearer)\s+[A-Za-z0-9._~+/=-]+"), r"\1 [REDACTED]"),
     (re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}\b"), "[REDACTED_JWT]"),
-    (re.compile(r"(?i)\b(password|passwd|secret|token|access_token|refresh_token|api[_-]?key|authorization|cookie)\s*[:=]\s*([^\s,;&]+)"), r"\1=[REDACTED]"),
+    (re.compile(r"(?i)\b(password|passwd|secret|token|access_token|refresh_token|api[_-]?key|cookie)\s*[:=]\s*([^\s,;&]+)"), r"\1=[REDACTED]"),
     (re.compile(r"(?i)\b(email|phone|patient_id|date_of_birth|dob)\s*[:=]\s*([^\s,;&]+)"), r"\1=[REDACTED]"),
     (re.compile(r"(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b"), "[REDACTED_EMAIL]"),
 )
