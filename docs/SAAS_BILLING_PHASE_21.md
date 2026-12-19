@@ -39,6 +39,15 @@ El repositorio ya incluía catálogo de planes, checkout y portal Stripe, cancel
 - Se añaden pruebas de handler con Stripe simulado para fallo de Checkout, expiración fuera de orden, fallo de pago, recuperación mediante pago exitoso, evento duplicado, evento antiguo y cancelación.
 - Se cubre el cambio de plan con prorrateo y se verifica que se rechace un plan destino cuyos límites son inferiores al uso actual.
 
+## Validación CI de cierre
+- SHA de código probado: `8445664571da46576bc32a79417bec30972a7484`.
+- GitHub Actions push run #1043 (`50417273134`): 7/7 jobs correctos.
+- GitHub Actions pull request run #1044 (`50417280875`): 7/7 jobs correctos.
+- Backend: 315 passed, 7 skipped.
+- Frontend TypeScript/tests/build, integración clínica PostgreSQL, PostgreSQL + 2FA, browser smoke, Docker build + stack smoke y backup/restore cifrado: correctos.
+- La primera ejecución de revisión detectó dos fallos de prueba en el mock Stripe y el orden de validación de límites; ambos se corrigieron antes de las ejecuciones verdes finales.
+- La rama sigue aislada; no se fusionó a `main`, no se desplegó y Render/Neon no fueron modificados.
+
 ## Validación externa pendiente (gate de lanzamiento)
 - Ejecutar en Stripe test mode con credenciales de prueba administradas fuera del repositorio: alta, cambio de plan mensual/anual, prorrateo, fallo/reintento, cancelación, portal y reintentos de webhook.
 - Verificar configuración de portal, métodos de pago, impuestos, facturación y reglas comerciales por país.
