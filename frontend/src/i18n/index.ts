@@ -87,6 +87,11 @@ export const useI18n = create<I18nState>()(
     {
       name: 'clinic-lang',
       partialize: (state) => ({ lang: state.lang }),
+      onRehydrateStorage: () => (state) => {
+        if (state && typeof document !== 'undefined') {
+          document.documentElement.lang = state.lang
+        }
+      },
     }
   )
 )
