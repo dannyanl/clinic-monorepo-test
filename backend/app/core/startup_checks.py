@@ -1,6 +1,7 @@
 """Startup safety checks — fail closed on insecure production configuration."""
 import re
 import sys
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from cryptography.fernet import Fernet
@@ -43,6 +44,16 @@ def _is_https_origin(value: str) -> bool:
         return False
 
 
+def _has_valid_redis_endpoint(value: str | None) -> bool:
+    if not value:
+        return False
+    try:
+        parsed = urlsplit(value)
+        return parsed.scheme in ("redis", "rediss") and bool(parsed.hostname) and parsed.port != 0
+    except ValueError:
+        return False
+
+
 def run_startup_checks() -> None:
     env = (settings.ENVIRONMENT or "").strip().lower()
     if env not in _VALID_ENVIRONMENTS:
@@ -71,8 +82,8 @@ def run_startup_checks() -> None:
                 Fernet(settings.TOTP_ENCRYPTION_KEY.encode("ascii"))
             except (ValueError, UnicodeEncodeError):
                 errors.append("TOTP_ENCRYPTION_KEY is invalid; provide a valid Fernet key.")
-        if not settings.REDIS_URL or not settings.REDIS_URL.startswith(("redis://", "rediss://")):
-            errors.append("REDIS_URL must point to shared Redis; in-memory rate limits are unsafe across workers.")
+        if not _has_valid_redis_endpoint(settings.REDIS_URL):
+            errors.append("REDIS_URL must point to a valid shared Redis endpoint; in-memory rate limits are unsafe across workers.")
         origins = settings.BACKEND_CORS_ORIGINS or []
         if not origins or "*" in origins:
             errors.append("BACKEND_CORS_ORIGINS must contain explicit origins; wildcard CORS is forbidden.")
@@ -88,6 +99,12 @@ def run_startup_checks() -> None:
             errors.append("HEALTHCHECK_REDIS_TIMEOUT_SECONDS must be positive.")
         if not 0 <= settings.SENTRY_TRACES_SAMPLE_RATE <= 1:
             errors.append("SENTRY_TRACES_SAMPLE_RATE must be between 0 and 1.")
+        if not settings.UPLOAD_STORAGE_DURABLE:
+            errors.append("UPLOAD_STORAGE_DURABLE must be true only after private persistent medical-file storage is configured and restore-tested.")
+        if not Path(settings.UPLOAD_DIR).is_absolute():
+            errors.append("UPLOAD_DIR must be an absolute path on the configured private persistent storage.")
+        if settings.MAX_UPLOAD_MB < 1:
+            errors.append("MAX_UPLOAD_MB must be at least 1.")
         if not settings.SMTP_HOST:
             log.warning("startup_check_warn", msg="SMTP_HOST not configured — email notifications disabled.")
         if not settings.SENTRY_DSN:
