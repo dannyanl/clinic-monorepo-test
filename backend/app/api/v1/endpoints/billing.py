@@ -322,9 +322,6 @@ def change_subscription_plan(
         raise HTTPException(409, "A paid Stripe subscription is required to change plans")
     if subscription.status not in {"active", "trialing"}:
         raise HTTPException(409, "Only active or trialing subscriptions can change plans")
-    if not settings.STRIPE_SECRET_KEY:
-        raise HTTPException(503, "SaaS billing provider is not configured")
-
     plan = db.query(SaaSPlan).filter(
         SaaSPlan.code == payload.plan_code, SaaSPlan.is_active.is_(True)
     ).first()
@@ -369,6 +366,9 @@ def change_subscription_plan(
                 "conflicts": conflicts,
             },
         )
+
+    if not settings.STRIPE_SECRET_KEY:
+        raise HTTPException(503, "SaaS billing provider is not configured")
 
     try:
         import stripe
