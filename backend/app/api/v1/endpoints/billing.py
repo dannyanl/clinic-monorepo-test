@@ -78,6 +78,11 @@ class CheckoutRequest(BaseModel):
     interval: Literal["month", "year"]
 
 
+class ChangePlanRequest(BaseModel):
+    plan_code: str = Field(min_length=2, max_length=32)
+    interval: Literal["month", "year"]
+
+
 def _active_subscription(db: Session, tenant_id: int):
     return (
         db.query(SaaSSubscription)
@@ -299,6 +304,125 @@ def create_billing_portal(
         from app.core.logging import log
         log.exception("saas_stripe_portal_failed", error=str(exc))
         raise HTTPException(502, "Could not open billing portal") from exc
+
+
+@router.post("/change-plan")
+def change_subscription_plan(
+    payload: ChangePlanRequest,
+    db: Session = Depends(get_db),
+    me: User = Depends(get_current_active_user),
+):
+    tenant_id = _clinic_admin(me)
+    subscription = _active_subscription(db, tenant_id)
+    if not subscription or not subscription.provider_subscription_id:
+        raise HTTPException(409, "A paid Stripe subscription is required to change plans")
+    if subscription.status not in {"active", "trialing"}:
+        raise HTTPException(409, "Only active or trialing subscriptions can change plans")
+    if not settings.STRIPE_SECRET_KEY:
+        raise HTTPException(503, "SaaS billing provider is not configured")
+
+    plan = db.query(SaaSPlan).filter(
+        SaaSPlan.code == payload.plan_code, SaaSPlan.is_active.is_(True)
+    ).first()
+    if not plan:
+        raise HTTPException(404, "Plan not found")
+    amount = plan.monthly_price_cents if payload.interval == "month" else plan.yearly_price_cents
+    if amount is None or amount <= 0:
+        raise HTTPException(409, "The selected plan and interval are not available for paid subscription changes")
+    if (plan.currency or "").upper() != (subscription.currency or subscription.plan.currency or "USD").upper():
+        raise HTTPException(409, "Changing subscription currency requires a separate checkout")
+
+    usage = get_usage_snapshot(db, tenant_id)
+    limits = {
+        "staff": plan.max_staff,
+        "doctors": plan.max_doctors,
+        "patients": plan.max_patients,
+        "appointments_month": plan.max_appointments_month,
+    }
+    conflicts = [
+        {"metric": metric, "used": int(usage.get(metric, 0)), "limit": limit}
+        for metric, limit in limits.items()
+        if limit is not None and int(usage.get(metric, 0)) > limit
+    ]
+    if conflicts:
+        raise HTTPException(
+            409,
+            detail={
+                "code": "plan_limit_conflict",
+                "message": "The clinic's current usage exceeds the selected plan limits. Reduce usage before changing plans.",
+                "conflicts": conflicts,
+            },
+        )
+
+    try:
+        import stripe
+        stripe.api_key = settings.STRIPE_SECRET_KEY
+        remote = stripe.Subscription.retrieve(
+            subscription.provider_subscription_id, expand=["items.data.price"]
+        )
+        items = ((remote.get("items") or {}).get("data") or [])
+        if not items:
+            raise HTTPException(409, "Stripe subscription has no billable item to update")
+        item = items[0]
+        item_id = item.get("id")
+        old_price = item.get("price") or {}
+        product = old_price.get("product")
+        product_id = product.get("id") if isinstance(product, dict) else product
+        if not item_id or not product_id:
+            raise HTTPException(409, "Stripe subscription item is missing its product reference")
+
+        new_price = stripe.Price.create(
+            product=product_id,
+            currency=plan.currency.lower(),
+            unit_amount=amount,
+            recurring={"interval": payload.interval},
+            metadata={"plan_code": plan.code, "tenant_id": str(tenant_id)},
+        )
+        updated = stripe.Subscription.modify(
+            subscription.provider_subscription_id,
+            items=[{"id": item_id, "price": new_price.id}],
+            proration_behavior="create_prorations",
+            expand=["latest_invoice.payment_intent"],
+        )
+        subscription.plan_id = plan.id
+        subscription.plan_code_snapshot = plan.code
+        subscription.plan_name_snapshot = plan.name
+        subscription.currency = plan.currency.upper()
+        subscription.unit_amount_cents = amount
+        subscription.billing_interval = payload.interval
+        subscription.status = str(updated.get("status") or subscription.status)
+        subscription.cancel_at_period_end = bool(updated.get("cancel_at_period_end", False))
+        tenant = db.get(Tenant, tenant_id)
+        if tenant and subscription.status in {"active", "trialing", "past_due"}:
+            tenant.plan = plan.code
+        db.add(ActivityLog(
+            user_id=me.id, action="saas_subscription.plan_changed",
+            entity="saas_subscription", entity_id=subscription.id,
+            metadata_json=json.dumps({
+                "plan_code": plan.code, "interval": payload.interval,
+                "amount_cents": amount, "currency": plan.currency.upper(),
+                "proration_behavior": "create_prorations",
+            }),
+        ))
+        db.commit()
+        return {
+            "subscription_id": subscription.id,
+            "status": subscription.status,
+            "plan_code": subscription.plan_code_snapshot,
+            "plan_name": subscription.plan_name_snapshot,
+            "billing_interval": subscription.billing_interval,
+            "unit_amount_cents": subscription.unit_amount_cents,
+            "currency": subscription.currency,
+            "proration_behavior": "create_prorations",
+        }
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception as exc:
+        db.rollback()
+        from app.core.logging import log
+        log.exception("saas_subscription_plan_change_failed", error=str(exc))
+        raise HTTPException(502, "Could not change subscription plan") from exc
 
 
 @router.post("/cancel")
