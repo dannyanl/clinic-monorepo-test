@@ -74,6 +74,20 @@ export default function BillingPage() {
     }
   }
 
+  async function changePlan(plan: Plan) {
+    setBusy(plan.code);
+    setError("");
+    try {
+      await api.post("/billing/change-plan", { plan_code: plan.code, interval });
+      await load();
+    } catch (e: any) {
+      const detail = e?.response?.data?.detail;
+      setError(typeof detail === "string" ? detail : detail?.message ?? "No se pudo cambiar el plan.");
+    } finally {
+      setBusy("");
+    }
+  }
+
   async function portal() {
     setBusy("portal");
     try {
@@ -152,7 +166,12 @@ export default function BillingPage() {
         <div className="grid md:grid-cols-2 xl:grid-cols-4 gap-4">
           {plans.map(plan => {
             const price = interval === "month" ? plan.monthly_price_cents : plan.yearly_price_cents;
-            const active = currentPlan?.code === plan.code && subscription?.status !== "canceled";
+            const active = currentPlan?.code === plan.code
+              && subscription?.status !== "canceled"
+              && (!subscription || subscription.billing_interval === interval);
+            const canChange = !!subscription?.can_cancel
+              && ["active", "trialing"].includes(subscription.status)
+              && !active;
             return <article key={plan.id} className="card p-5 space-y-3">
               <h3 className="text-lg font-bold">{plan.name}</h3>
               <p className="text-sm text-ink-500 min-h-10">{plan.description}</p>
@@ -163,8 +182,8 @@ export default function BillingPage() {
                 <li>{numberLabel(plan.max_patients)} pacientes</li>
                 <li>{numberLabel(plan.max_appointments_month)} citas / mes</li>
               </ul>
-              <button className="btn-gradient w-full" disabled={!!busy || active || price === null} onClick={() => void checkout(plan)}>
-                {busy === plan.code ? <Loader2 className="w-4 h-4 animate-spin" /> : active ? "Plan actual" : price === null ? "Próximamente" : "Seleccionar plan"}
+              <button className="btn-gradient w-full" disabled={!!busy || active || price === null} onClick={() => void (canChange ? changePlan(plan) : checkout(plan))}>
+                {busy === plan.code ? <Loader2 className="w-4 h-4 animate-spin" /> : active ? "Plan actual" : price === null ? "Próximamente" : canChange ? "Cambiar plan" : "Seleccionar plan"}
               </button>
             </article>;
           })}
