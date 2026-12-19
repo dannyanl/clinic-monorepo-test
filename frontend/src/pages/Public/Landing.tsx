@@ -70,8 +70,10 @@ const FEATURE_LABELS: Record<string, string> = {
   priority_support: "Priority support",
 };
 
-const capacityLabel = (value: number | null, unit: string) =>
-  value === null ? `No configured limit for ${unit}` : `${value.toLocaleString()} ${unit}`;
+const capacityLabel = (value: number | null, unit: string, planCode: string) =>
+  value === null
+    ? planCode === "enterprise" ? `Negotiated capacity for ${unit}` : `Limit not configured for ${unit}`
+    : `${value.toLocaleString()} ${unit}`;
 
 const priceLabel = (cents: number | null, currency: string, interval: "month" | "year") => {
   if (cents === null) return "Price not configured";
@@ -99,6 +101,13 @@ export default function Landing() {
   const [plans, setPlans] = useState<PublicPlan[]>([]);
   const [plansLoading, setPlansLoading] = useState(true);
   const [plansUnavailable, setPlansUnavailable] = useState(false);
+
+  const starterPlan = plans.find((plan) => plan.code === "starter");
+  const starterIsFree = Boolean(
+    starterPlan
+    && starterPlan.monthly_price_cents === 0
+    && starterPlan.yearly_price_cents === 0,
+  );
 
   useEffect(() => {
     let mounted = true;
@@ -135,12 +144,20 @@ export default function Landing() {
                 Clinix brings appointments, clinical records, patient workflows, billing and operational reporting into a secure, multi-clinic platform.
               </p>
               <div className="mt-8 flex flex-wrap gap-3">
-                <Link to="/register" className="btn-gradient btn-lg">
-                  Create a Starter account <ArrowRight className="w-4 h-4" />
-                </Link>
+                {starterIsFree ? (
+                  <Link to="/register" className="btn-gradient btn-lg">
+                    Create a Starter account <ArrowRight className="w-4 h-4" />
+                  </Link>
+                ) : (
+                  <span className="btn-secondary btn-lg" role="status">
+                    {plansLoading ? "Loading registration availability…" : "Starter registration is currently unavailable"}
+                  </span>
+                )}
               </div>
               <p className="mt-5 text-sm text-ink-500">
-                Start with the free Starter plan. Paid plans are quoted until their prices are configured for online checkout.
+                {starterIsFree
+                  ? "Starter is currently free. Paid-plan enrollment remains unavailable until the sales and billing processes are approved."
+                  : "Review the active plan catalog below. Registration availability follows the published Starter plan."}
               </p>
             </div>
             <div className="card-glass p-5 md:p-7 shadow-card">
@@ -242,12 +259,10 @@ export default function Landing() {
             ) : (
               <div className="grid md:grid-cols-2 xl:grid-cols-4 gap-5 items-stretch">
                 {plans.map((plan) => {
-                  const isStarter = plan.code === "starter"
-                    && plan.monthly_price_cents === 0
-                    && plan.yearly_price_cents === 0;
-                  const featureNames = plan.features.map((feature) =>
-                    FEATURE_LABELS[feature] ?? feature.replace(/[_-]+/g, " "),
-                  );
+                  const isStarter = plan.code === "starter" && starterIsFree;
+                  const featureNames = plan.features
+                    .filter((feature) => Boolean(FEATURE_LABELS[feature]))
+                    .map((feature) => FEATURE_LABELS[feature]);
                   return (
                     <article key={plan.id} className={`card flex flex-col ${isStarter ? "ring-2 ring-brand-500 shadow-card" : ""}`}>
                       <h3 className="font-display text-xl font-bold">{plan.name}</h3>
@@ -262,10 +277,10 @@ export default function Landing() {
                         <p className="text-xs font-bold uppercase tracking-wider text-ink-500">Plan capacity</p>
                         <ul className="mt-2 space-y-2">
                           {[
-                            capacityLabel(plan.max_staff, "staff members"),
-                            capacityLabel(plan.max_doctors, "doctors"),
-                            capacityLabel(plan.max_patients, "patients"),
-                            capacityLabel(plan.max_appointments_month, "appointments per month"),
+                            capacityLabel(plan.max_staff, "staff members", plan.code),
+                            capacityLabel(plan.max_doctors, "doctors", plan.code),
+                            capacityLabel(plan.max_patients, "patients", plan.code),
+                            capacityLabel(plan.max_appointments_month, "appointments per month", plan.code),
                           ].map((limit) => (
                             <li key={limit} className="flex items-start gap-2 text-sm text-ink-700">
                               <Check className="w-4 h-4 text-emerald-600 mt-0.5 flex-shrink-0" /> {limit}
