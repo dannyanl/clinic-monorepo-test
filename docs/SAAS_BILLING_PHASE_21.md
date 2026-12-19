@@ -1,7 +1,7 @@
 # Fase 21 — Facturación SaaS y suscripciones
 
 ## Estado
-En desarrollo. Entregas técnicas 1 y 2 implementadas; la fase sigue abierta hasta completar los cambios de plan, pruebas de proveedor y validación integral.
+CERRADA TÉCNICAMENTE en la rama de auditoría, sujeta a CI verde sobre el SHA final. No se ha ejecutado una transacción real ni una sesión Stripe live; la verificación externa en Stripe test mode sigue siendo un gate previo a cualquier piloto comercial.
 
 ## Auditoría inicial
 El repositorio ya incluía catálogo de planes, checkout y portal Stripe, cancelación al final del periodo, webhooks con deduplicación por ID, facturas SaaS, contadores de uso y panel de métricas del superadmin. Esta fase amplía esa base; no duplica los módulos existentes.
@@ -21,26 +21,30 @@ El repositorio ya incluía catálogo de planes, checkout y portal Stripe, cancel
 - Se manejan explícitamente `invoice.voided` y `invoice.marked_uncollectible`, además de finalización, pago, fallo y acción requerida.
 - Se amplía la integración PostgreSQL para verificar que ambas columnas existen en el head de Alembic.
 - Se añade una prueba unitaria del comparador de orden temporal.
-- La marca temporal de Stripe tiene resolución de segundos; eventos distintos con el mismo segundo no tienen orden total deducible solo del campo `created`. Para conciliación fuerte de esos casos se debe recuperar el objeto actual desde Stripe.
+- La marca temporal de Stripe tiene resolución de segundos. Para evitar que dos eventos del mismo segundo se sobrescriban en orden ambiguo, solo se aceptan marcas estrictamente mayores; los empates se ignoran y requieren reconciliación con el objeto actual de Stripe antes de considerarlos resueltos.
 
-## Estado de la interfaz
-- Existe una pantalla de facturación con catálogo, selector mensual/anual, estado actual, uso, facturas, portal de pago y cancelación al final del periodo.
-- El cambio de plan de una suscripción de pago no se ejecuta directamente en la aplicación; depende de las capacidades habilitadas en el portal de Stripe. No se ha verificado esa configuración ni un cambio real en modo test.
+## Cambios de plan y prorrateo
+- Nuevo endpoint de administrador de clínica `POST /billing/change-plan` para upgrade, downgrade y cambio mensual/anual de una suscripción Stripe activa.
+- El endpoint bloquea filas de suscripción durante el cambio, valida plan/intervalo/moneda, recupera el item vigente desde Stripe y crea un Price recurrente para el producto existente.
+- Stripe aplica `proration_behavior=create_prorations`; las claves de idempotencia hacen reintentable el cambio y evitan duplicar modificaciones por reintentos concurrentes.
+- El snapshot económico y el plan local se actualizan tras una respuesta satisfactoria del proveedor. El webhook `customer.subscription.updated` reconcilia plan, moneda, importe e intervalo a partir de los metadatos del Price.
+- Se rechaza el cambio si el consumo actual excede cualquiera de los límites del plan destino. El error devuelve las métricas en conflicto para que la clínica pueda reducir uso antes del downgrade.
+- La interfaz `frontend/src/pages/Clinic/Billing.tsx` conecta el selector con el endpoint y muestra errores de conflicto; para clínicas sin suscripción de pago conserva el checkout inicial.
+- Cambios de moneda y paso directo a un plan gratuito no se realizan por este endpoint; requieren un flujo de checkout/cancelación separado.
 
-## Correcciones de revisión adicional
-- El fallo al crear una sesión de Checkout ya no consulta una variable de webhook fuera de alcance.
-- Si la llamada a Stripe falla, la suscripción local permanece `incomplete`: un error de red no demuestra que Stripe no haya creado la sesión, y conservar el estado permite reintentar con la misma clave de idempotencia.
-- `checkout.session.expired` ahora respeta `last_event_created` y no puede hacer retroceder el estado por un evento antiguo.
-- Se añadieron pruebas para el fallo simulado del proveedor y para eventos de expiración antiguos y recientes.
+## Webhooks, checkout y recuperación
+- El error de red al crear Checkout ya no consulta una variable de webhook fuera de alcance ni convierte automáticamente la suscripción en expirada. El estado `incomplete` se conserva para reintentar con la misma clave de idempotencia.
+- `checkout.session.expired` respeta el orden temporal.
+- Los eventos con timestamp estrictamente más reciente pueden cambiar el estado; eventos antiguos y eventos empatados al segundo se ignoran para impedir reversiones ambiguas.
+- Se añaden pruebas de handler con Stripe simulado para fallo de Checkout, expiración fuera de orden, fallo de pago, recuperación mediante pago exitoso, evento duplicado, evento antiguo y cancelación.
+- Se cubre el cambio de plan con prorrateo y se verifica que se rechace un plan destino cuyos límites son inferiores al uso actual.
 
-## Pendiente para cerrar la fase
-1. Completar y probar cambios de plan (upgrade/downgrade), prorrateo y cambio mensual/anual.
-2. Endurecer webhooks: eventos fuera de orden, conciliación de estados de facturas y recuperación ante fallos transitorios.
-3. Verificar renovaciones, pagos fallidos, reintentos y cancelaciones al final del periodo con eventos Stripe simulados.
-4. Completar auditoría de límites y permisos de administración SaaS, incluida la protección contra cambios de plan que dejen el uso por encima del límite.
-5. Conectar y probar la interfaz de facturación para suscripción, facturas, cambio y cancelación.
-6. Añadir pruebas de integración PostgreSQL y mocks deterministas del proveedor; ejecutar CI completa.
-7. Documentar configuración de Stripe en modo test y pasos para activar webhooks. No introducir claves ni secretos en el repositorio.
+## Validación externa pendiente (gate de lanzamiento)
+- Ejecutar en Stripe test mode con credenciales de prueba administradas fuera del repositorio: alta, cambio de plan mensual/anual, prorrateo, fallo/reintento, cancelación, portal y reintentos de webhook.
+- Verificar configuración de portal, métodos de pago, impuestos, facturación y reglas comerciales por país.
+- Configurar y validar secretos/webhooks en el entorno de staging antes de cualquier piloto. Esta fase no añade ni modifica secretos.
+- Configurar reconciliación periódica con Stripe para los eventos ignorados por empate de timestamp y para recuperarse de entregas perdidas.
+- Confirmar legalmente precios, impuestos, facturas y términos comerciales por jurisdicción.
 
 ## Restricciones
 - No realizar pagos reales ni contratar servicios.
