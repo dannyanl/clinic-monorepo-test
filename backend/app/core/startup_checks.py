@@ -49,7 +49,12 @@ def _has_valid_redis_endpoint(value: str | None) -> bool:
         return False
     try:
         parsed = urlsplit(value)
-        return parsed.scheme in ("redis", "rediss") and bool(parsed.hostname) and parsed.port != 0
+        return (
+            parsed.scheme in ("redis", "rediss")
+            and bool(parsed.hostname)
+            and parsed.hostname.lower() not in {"localhost", "127.0.0.1", "::1"}
+            and parsed.port != 0
+        )
     except ValueError:
         return False
 
@@ -83,7 +88,7 @@ def run_startup_checks() -> None:
             except (ValueError, UnicodeEncodeError):
                 errors.append("TOTP_ENCRYPTION_KEY is invalid; provide a valid Fernet key.")
         if not _has_valid_redis_endpoint(settings.REDIS_URL):
-            errors.append("REDIS_URL must point to a valid shared Redis endpoint; in-memory rate limits are unsafe across workers.")
+            errors.append("REDIS_URL must point to a valid shared, non-loopback Redis endpoint; in-memory and per-container rate limits are unsafe across workers.")
         origins = settings.BACKEND_CORS_ORIGINS or []
         if not origins or "*" in origins:
             errors.append("BACKEND_CORS_ORIGINS must contain explicit origins; wildcard CORS is forbidden.")
