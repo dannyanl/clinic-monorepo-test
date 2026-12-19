@@ -268,12 +268,9 @@ def create_checkout(
         return {"subscription_id": subscription.id, "status": subscription.status, "checkout_url": session.url}
     except Exception as exc:
         db.rollback()
-        subscription = db.get(SaaSSubscription, subscription_id)
-        if subscription and _is_newer_stripe_event(event_created, subscription.last_event_created):
-            if subscription.status == "incomplete":
-                subscription.status = "incomplete_expired"
-            subscription.last_event_created = event_created
-            db.commit()
+        # A failed API request does not prove that Checkout expired: Stripe may
+        # have created the session before the network error. Keep the local
+        # subscription incomplete so a retry can reuse the same idempotency key.
         from app.core.logging import log
         log.exception("saas_stripe_checkout_failed", error=str(exc))
         raise HTTPException(502, "Could not create subscription checkout") from exc
@@ -427,8 +424,13 @@ async def stripe_saas_webhook(
     if event_type == "checkout.session.expired":
         local_id = (obj.get("metadata") or {}).get("saas_subscription_id")
         subscription = db.get(SaaSSubscription, int(local_id)) if str(local_id or "").isdigit() else None
-        if subscription and subscription.status == "incomplete":
+        if (
+            subscription
+            and subscription.status == "incomplete"
+            and _is_newer_stripe_event(event_created, subscription.last_event_created)
+        ):
             subscription.status = "incomplete_expired"
+            subscription.last_event_created = event_created
     elif event_type == "checkout.session.completed":
         local_id = (obj.get("metadata") or {}).get("saas_subscription_id")
         subscription = db.get(SaaSSubscription, int(local_id)) if str(local_id or "").isdigit() else None
