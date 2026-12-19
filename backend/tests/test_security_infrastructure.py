@@ -17,6 +17,9 @@ def _production_settings(monkeypatch):
         "REDIS_URL": "rediss://redis.example:6379/0",
         "BACKEND_CORS_ORIGINS": ["https://app.example.com"],
         "PUBLIC_FRONTEND_URL": "https://app.example.com",
+        "UPLOAD_DIR": "/var/lib/clinix/uploads",
+        "UPLOAD_STORAGE_DURABLE": True,
+        "MAX_UPLOAD_MB": 15,
         "SMTP_HOST": "smtp.example.com",
         "SENTRY_DSN": "https://public@example.ingest.sentry.io/1",
     }
@@ -33,11 +36,15 @@ def test_production_startup_accepts_explicit_secure_configuration(monkeypatch):
     ("setting", "value", "message"),
     [
         ("REDIS_URL", None, "shared Redis"),
+        ("REDIS_URL", "redis://", "shared Redis"),
         ("BACKEND_CORS_ORIGINS", ["*"], "wildcard CORS"),
         ("BACKEND_CORS_ORIGINS", ["http://app.example.com"], "HTTPS origin"),
         ("PUBLIC_FRONTEND_URL", "http://app.example.com", "HTTPS origin"),
         ("SIGNED_LINK_SECRET", "TestKey-2026-" + "aB3x" * 10, "different from SECRET_KEY"),
         ("ALGORITHM", "none", "must be HS256"),
+        ("UPLOAD_STORAGE_DURABLE", False, "UPLOAD_STORAGE_DURABLE"),
+        ("UPLOAD_DIR", "./uploads", "UPLOAD_DIR must be an absolute path"),
+        ("MAX_UPLOAD_MB", 0, "MAX_UPLOAD_MB"),
     ],
 )
 def test_production_startup_rejects_unsafe_configuration(monkeypatch, setting, value, message):
@@ -69,6 +76,27 @@ def test_log_processor_redacts_nested_credentials_and_phi():
     assert redacted["metadata"]["password"] == "[REDACTED]"
     assert redacted["metadata"]["status_code"] == 403
     assert redacted["safe_count"] == 2
+
+
+def test_log_processor_redacts_credentials_and_identifiers_inside_text():
+    event = {
+        "event": "request_failed",
+        "detail": (
+            "Login failed for jane.patient@example.com; "
+            "Authorization: Bearer abc.def-123; token=reset-secret-value"
+        ),
+        "url": "https://clinic.example/reset?email=jane.patient@example.com&token=opaque-value",
+    }
+
+    redacted = redact_sensitive_fields(None, None, event)
+    serialized = str(redacted)
+
+    assert "jane.patient@example.com" not in serialized
+    assert "abc.def-123" not in serialized
+    assert "reset-secret-value" not in serialized
+    assert "opaque-value" not in serialized
+    assert "[REDACTED_EMAIL]" in serialized
+    assert "Bearer [REDACTED]" in serialized
 
 
 def test_security_headers_and_cors_are_enforced(client, monkeypatch):
