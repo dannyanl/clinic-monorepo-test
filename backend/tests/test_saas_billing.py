@@ -465,7 +465,7 @@ def test_paid_clinic_admin_can_change_plan_with_proration(client, monkeypatch):
             {"id": "si_existing", "price": {"product": "prod_clinix"}}
         ]}},
     )
-    monkeypatch.setattr(stripe.Price, "create", lambda **kwargs: {"id": "price_new"})
+    monkeypatch.setattr(stripe.Price, "create", lambda **kwargs: type("StripePrice", (), {"id": "price_new"})())
     calls = {}
 
     def modify(subscription_id, **kwargs):
