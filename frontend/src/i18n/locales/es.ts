@@ -3,6 +3,14 @@ export default {
   'app.title': 'Clinix Health Suite',
   'app.tagline': 'Sistema de gestión clínica',
 
+  // Accessibility
+  'a11y.skip_to_content': 'Saltar al contenido principal',
+  'a11y.primary_navigation': 'Navegación principal',
+  'a11y.app_sections': 'Secciones de la aplicación',
+  'a11y.close_navigation': 'Cerrar menú de navegación',
+  'a11y.open_navigation': 'Abrir menú de navegación',
+  'a11y.close_dialog': 'Cerrar ventana',
+
   // Auth
   'auth.login': 'Iniciar sesión',
   'auth.register': 'Registrarse',
@@ -29,6 +37,9 @@ export default {
   'auth.security_note': 'Acceso cifrado AES-256 · 2FA opcional · Auditoría completa',
 
   // Nav
+  'nav.support': 'Ayuda y soporte',
+  'nav.my_health': 'Mi salud',
+  'nav.my_documents': 'Mis documentos',
   'nav.dashboard': 'Inicio',
   'nav.appointments': 'Turnos',
   'nav.calendar': 'Calendario',
@@ -43,6 +54,8 @@ export default {
   'nav.inventory': 'Inventario',
   'nav.reports': 'Reportes',
   'nav.admin': 'Administración',
+  'nav.billing': 'Facturación',
+  'nav.clinic_invoices': 'Facturas clínicas',
   'nav.phi_audit': 'Auditoría PHI',
   'nav.roles': 'Roles y permisos',
   'nav.superadmin': 'Red de clínicas',
@@ -398,6 +411,25 @@ export default {
   'reports.revenue': 'Ingresos del período',
   'reports.byDoctor': 'Por doctor:',
   'reports.noRevenue': 'Sin datos de ingresos por doctor.',
+  'reports.executiveTitle': 'Inteligencia de negocio',
+  'reports.executiveSubtitle': 'Indicadores, tendencias y señales operativas del período.',
+  'reports.vsPrevious': 'vs. período anterior',
+  'reports.patientsWithAppointments': 'Pacientes con turnos',
+  'reports.invoicesIssued': 'Facturas emitidas',
+  'reports.appointments': 'Turnos registrados',
+  'reports.appointmentTrend': 'Evolución diaria de turnos',
+  'reports.dailyCounts': 'Cada barra representa un día del período.',
+  'reports.aiInsights': 'Análisis y recomendaciones',
+  'reports.noInsights': 'No se detectaron señales que requieran atención.',
+  'reports.insightDisclaimer': 'Análisis estadístico agregado; no realiza diagnósticos ni sustituye el criterio profesional.',
+  'reports.invoiceFinancials': 'Facturación clínica (por moneda)',
+  'reports.billed': 'Importe facturado',
+  'reports.collected': 'Importe cobrado',
+  'reports.analyticsError': 'No se pudieron cargar los indicadores ejecutivos.',
+  'reports.insight.high_cancellation': 'La proporción de cancelaciones y ausencias es elevada:',
+  'reports.insight.high_no_show': 'La tasa de ausencias requiere atención:',
+  'reports.insight.appointment_drop': 'Los turnos disminuyeron frente al período anterior:',
+  'reports.insight.strong_completion': 'Buen nivel de finalización de turnos:', 
 
   // Super Admin
   'superadmin.title': 'Red de clínicas',

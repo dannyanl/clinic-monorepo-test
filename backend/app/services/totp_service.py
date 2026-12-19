@@ -89,12 +89,18 @@ def get_setup(db: Session, user: User) -> tuple[TwoFactorSecret | None, str | No
     return row, uri
 
 
+def _matching_totp_step(secret: str, code: str) -> int | None:
+    """Return the accepted TOTP counter within the configured clock window."""
+    totp = pyotp.TOTP(secret)
+    current = totp.timecode(now_utc())
+    for step in (current - 1, current, current + 1):
+        if secrets.compare_digest(totp.at(step * totp.interval), code):
+            return step
+    return None
+
+
 def verify_totp_code(db: Session, user: User, code: str) -> bool:
-    row = db.query(TwoFactorSecret).filter(
-        TwoFactorSecret.user_id == user.id,
-        TwoFactorSecret.enabled.is_(True),
-    ).with_for_update().first()
-    return bool(row and pyotp.TOTP(_active_secret(db, row)).verify(code, valid_window=1))
+    return verify_code(db, user, code)
 
 
 def issue_plain_backup_codes() -> list[str]:
@@ -109,10 +115,12 @@ def setup(
     ).with_for_update().first()
     was_enabled = bool(row and row.enabled)
     if was_enabled:
-        if not current_code or not pyotp.TOTP(_active_secret(db, row)).verify(
-            current_code, valid_window=1
+        current_step = _matching_totp_step(_active_secret(db, row), current_code or "")
+        if current_step is None or (
+            row.last_used_step is not None and current_step <= row.last_used_step
         ):
-            raise ValueError("Current authenticator code is required to rotate 2FA")
+            raise ValueError("A fresh current authenticator code is required to rotate 2FA")
+        row.last_used_step = current_step
 
     secret = pyotp.random_base32()
     backup_codes = issue_plain_backup_codes()
@@ -141,16 +149,19 @@ def setup(
     return row, uri, backup_codes
 
 
-def confirm(db: Session, user: User, code: str) -> bool:
+def confirm(db: Session, user: User, code: str, *, commit: bool = True) -> bool:
     row = db.query(TwoFactorSecret).filter(
         TwoFactorSecret.user_id == user.id
     ).with_for_update().first()
-    if not row:
+    if not row or (row.enabled and not row.pending_secret):
         return False
 
     field = "pending_secret" if row.pending_secret else "secret"
     secret = _decrypt_value(db, row, field)
-    if not pyotp.TOTP(secret).verify(code, valid_window=1):
+    accepted_step = _matching_totp_step(secret, code)
+    if accepted_step is None:
+        return False
+    if field == "secret" and row.last_used_step is not None and accepted_step <= row.last_used_step:
         return False
 
     if row.pending_secret:
@@ -161,8 +172,12 @@ def confirm(db: Session, user: User, code: str) -> bool:
         row.pending_backup_codes = None
     row.enabled = True
     row.confirmed_at = now_utc()
+    row.last_used_step = accepted_step
     user.two_factor_enabled = True
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
     return True
 
 
@@ -173,7 +188,13 @@ def verify_code(db: Session, user: User, code: str) -> bool:
     ).with_for_update().first()
     if not row:
         return False
-    if pyotp.TOTP(_active_secret(db, row)).verify(code, valid_window=1):
+    secret = _active_secret(db, row)
+    accepted_step = _matching_totp_step(secret, code)
+    if accepted_step is not None:
+        if row.last_used_step is not None and accepted_step <= row.last_used_step:
+            return False
+        row.last_used_step = accepted_step
+        db.commit()
         return True
     try:
         codes = json.loads(row.backup_codes or "[]")
@@ -188,7 +209,10 @@ def verify_code(db: Session, user: User, code: str) -> bool:
     return False
 
 
-def disable(db: Session, user: User) -> None:
+def disable(db: Session, user: User, *, commit: bool = True) -> None:
     db.query(TwoFactorSecret).filter(TwoFactorSecret.user_id == user.id).delete()
     user.two_factor_enabled = False
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()

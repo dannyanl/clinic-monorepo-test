@@ -11,6 +11,7 @@ import { Spinner } from "../components/ui/Spinner";
 import { api } from "../services/api";
 import { useAuthStore } from "../store/authStore";
 import { useI18n } from "../i18n";
+import PostConsultationModal from "../components/consultation/PostConsultationModal";
 
 const APPT_STATUS_LABEL: Record<string, string> = {
   pending: "Pendiente", confirmed: "Confirmado", cancelled: "Cancelado",
@@ -49,11 +50,13 @@ export default function Appointments() {
   const role = useAuthStore((s) => s.user?.role);
   const isPatient = role === "patient";
   const isAdmin = role === "admin" || role === "receptionist";
+  const isDoctor = role === "doctor";
   const qc = useQueryClient();
 
   const [statusFilter, setStatusFilter] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
   const [expanded, setExpanded] = useState<number | null>(null);
+  const [consultationAppointment, setConsultationAppointment] = useState<Appointment | null>(null);
 
   // Booking form
   const [form, setForm] = useState({
@@ -252,12 +255,30 @@ export default function Appointments() {
                     </a>
                   )}
                   {/* Staff-only quick actions */}
-                  {isAdmin && a.status === "pending" && (
+                  {(isAdmin || isDoctor) && a.status === "pending" && (
                     <button
                       className="btn-secondary btn-sm"
+                      disabled={updateStatus.isPending}
+                      onClick={() => updateStatus.mutate({ id: a.id, status: "confirmed" })}
+                    >
+                      <Check className="w-3.5 h-3.5" /> Confirmar
+                    </button>
+                  )}
+                  {(isAdmin || isDoctor) && a.status === "confirmed" && (
+                    <button
+                      className="btn-secondary btn-sm"
+                      disabled={checkIn.isPending}
                       onClick={() => checkIn.mutate(a.id)}
                     >
                       <Check className="w-3.5 h-3.5" /> Check-in
+                    </button>
+                  )}
+                  {isDoctor && a.status === "checked_in" && (
+                    <button
+                      className="btn-primary btn-sm"
+                      onClick={() => setConsultationAppointment(a)}
+                    >
+                      <Check className="w-3.5 h-3.5" /> Atender
                     </button>
                   )}
                   <button
@@ -308,14 +329,7 @@ export default function Appointments() {
                         <X className="w-3.5 h-3.5" /> Cancelar turno
                       </button>
                     )}
-                    {isAdmin && a.status === "confirmed" && (
-                      <button
-                        className="btn-secondary btn-sm"
-                        onClick={() => updateStatus.mutate({ id: a.id, status: "completed" })}
-                      >
-                        <Check className="w-3.5 h-3.5" /> Marcar completado
-                      </button>
-                    )}
+
                   </div>
                 </div>
               )}
@@ -323,6 +337,12 @@ export default function Appointments() {
           );
         })}
       </div>
+
+      <PostConsultationModal
+        key={consultationAppointment?.id ?? "closed"}
+        appointment={consultationAppointment}
+        onClose={() => setConsultationAppointment(null)}
+      />
 
       {/* Create appointment modal */}
       <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Reservar turno" size="lg">

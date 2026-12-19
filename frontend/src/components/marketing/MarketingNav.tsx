@@ -1,10 +1,38 @@
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuthStore } from "../../store/authStore";
 import { useI18n } from "../../i18n";
+import api from "../../services/api";
+
+type PublicPlan = {
+  code: string;
+  monthly_price_cents: number | null;
+  yearly_price_cents: number | null;
+};
 
 export default function MarketingNav() {
   const { t } = useI18n();
   const user = useAuthStore((s) => s.user);
+  const [starterIsFree, setStarterIsFree] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+    api.get<PublicPlan[]>("/billing/plans")
+      .then((response) => {
+        const starter = response.data.find((plan) => plan.code === "starter");
+        if (mounted) {
+          setStarterIsFree(Boolean(
+            starter
+            && starter.monthly_price_cents === 0
+            && starter.yearly_price_cents === 0,
+          ));
+        }
+      })
+      .catch(() => {
+        if (mounted) setStarterIsFree(false);
+      });
+    return () => { mounted = false; };
+  }, []);
 
   return (
     <header className="sticky top-0 z-30 backdrop-blur bg-white/75 border-b border-ink-200/60">
@@ -20,8 +48,7 @@ export default function MarketingNav() {
         <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-ink-600">
           <a href="#features" className="hover:text-ink-900">{t("landing.features.title")}</a>
           <a href="#pricing" className="hover:text-ink-900">{t("landing.pricing.title")}</a>
-          <a href="#testimonials" className="hover:text-ink-900">Testimonials</a>
-          <a href="#compliance" className="hover:text-ink-900">Compliance</a>
+          <a href="#security" className="hover:text-ink-900">Security</a>
         </nav>
         <div className="flex items-center gap-2">
           {user ? (
@@ -29,7 +56,9 @@ export default function MarketingNav() {
           ) : (
             <>
               <Link to="/login" className="btn-ghost btn-sm">{t("landing.hero.login")}</Link>
-              <Link to="/register" className="btn-gradient btn-sm">{t("landing.hero.cta")}</Link>
+              {starterIsFree && (
+                <Link to="/register" className="btn-gradient btn-sm">Create account</Link>
+              )}
             </>
           )}
         </div>

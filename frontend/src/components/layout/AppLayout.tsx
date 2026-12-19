@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { NavLink, Outlet, Link, useNavigate } from "react-router-dom";
 import {
-  CalendarDays, LayoutDashboard, Stethoscope, Users, BarChart3, ShieldCheck,
+  CalendarDays, LayoutDashboard, Stethoscope, Users, BarChart3, ShieldCheck, HeartPulse, FolderOpen,
   LogOut, FileText, CreditCard, KeyRound, Menu, FileLock2, Download, FileSearch,
   Package, Shield, Clock, Search, Calendar, User, ChevronDown,
   Globe, FileCheck, CalendarClock, HelpCircle,
@@ -21,8 +21,50 @@ export default function AppLayout() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [searchQ, setSearchQ] = useState("");
+  const sidebarRef = useRef<HTMLElement>(null);
+  const mobileMenuTriggerRef = useRef<HTMLButtonElement>(null);
 
   const close = () => setMobileOpen(false);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const focusableSelector = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])';
+    const focusFirst = window.requestAnimationFrame(() => {
+      sidebarRef.current?.querySelector<HTMLElement>(focusableSelector)?.focus();
+    });
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        close();
+        return;
+      }
+      if (event.key !== "Tab" || !sidebarRef.current) return;
+      const focusable = sidebarRef.current.querySelectorAll<HTMLElement>(focusableSelector);
+      if (focusable.length === 0) {
+        event.preventDefault();
+        sidebarRef.current.focus();
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && (document.activeElement === first || !sidebarRef.current.contains(document.activeElement))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (document.activeElement === last || !sidebarRef.current.contains(document.activeElement))) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.cancelAnimationFrame(focusFirst);
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", handleKeyDown);
+      mobileMenuTriggerRef.current?.focus();
+    };
+  }, [mobileOpen]);
 
   function handleSearch(e: React.FormEvent) {
     e.preventDefault();
@@ -36,6 +78,9 @@ export default function AppLayout() {
 
   const MAIN_NAV: NavItemDef[] = [
     { to: "/dashboard",       labelKey: "nav.dashboard",      icon: LayoutDashboard,  roles: ["superadmin","admin","doctor","receptionist","patient"] },
+    { to: "/support",         labelKey: "nav.support",      icon: HelpCircle,        roles: ["superadmin","admin","doctor","receptionist","patient","nurse","pharmacist"] },
+    { to: "/my-health",       labelKey: "nav.my_health",              icon: HeartPulse,        roles: ["patient"] },
+    { to: "/my-documents",    labelKey: "nav.my_documents",        icon: FolderOpen,        roles: ["patient"] },
     { to: "/appointments",    labelKey: "nav.appointments",   icon: CalendarDays,     roles: ["admin","doctor","receptionist","patient"], resource: "appointments" },
     { to: "/calendar",        labelKey: "nav.calendar",       icon: Calendar,         roles: ["admin","doctor","receptionist"], resource: "appointments" },
     { to: "/waiting-room",    labelKey: "nav.waiting_room",   icon: Clock,            roles: ["admin","doctor","receptionist"], resource: "appointments" },
@@ -48,6 +93,7 @@ export default function AppLayout() {
 
   const CLINICAL_NAV: NavItemDef[] = [
     { to: "/payments",        labelKey: "nav.payments",       icon: CreditCard,       roles: ["admin","receptionist"], resource: "payments" },
+    { to: "/clinic-invoices",  labelKey: "nav.clinic_invoices", icon: FileText,          roles: ["admin","receptionist"], resource: "payments" },
     { to: "/insurance",       labelKey: "nav.insurance",      icon: Shield,           roles: ["admin","receptionist","patient"], resource: "insurance" },
     { to: "/inventory",       labelKey: "nav.inventory",      icon: Package,          roles: ["admin","receptionist","doctor"], resource: "inventory" },
     { to: "/reports",         labelKey: "nav.reports",        icon: BarChart3,        roles: ["admin","receptionist"], resource: "reports" },
@@ -55,6 +101,7 @@ export default function AppLayout() {
 
   const ADMIN_NAV: NavItemDef[] = [
     { to: "/admin",           labelKey: "nav.admin",          icon: ShieldCheck,      roles: ["admin"], resource: "admin" },
+    { to: "/billing",         labelKey: "nav.billing",        icon: CreditCard,       roles: ["admin"], resource: "admin" },
     { to: "/admin/phi-logs",  labelKey: "nav.phi_audit",      icon: FileSearch,       roles: ["admin"], resource: "admin" },
     { to: "/roles",           labelKey: "nav.roles",          icon: HelpCircle,       roles: ["admin"], resource: "admin" },
   ];
@@ -121,7 +168,7 @@ export default function AppLayout() {
     : t("nav.section.main.other");
 
   const Sidebar = (
-    <aside className={`
+    <aside ref={sidebarRef} id="app-sidebar" role={mobileOpen ? "dialog" : undefined} aria-modal={mobileOpen ? true : undefined} aria-label={t("a11y.primary_navigation")} tabIndex={-1} className={`
       fixed lg:static inset-y-0 left-0 z-40 w-64 bg-white border-r border-ink-200
       flex flex-col transform transition-transform lg:translate-x-0
       ${mobileOpen ? "translate-x-0" : "-translate-x-full"}
@@ -143,10 +190,10 @@ export default function AppLayout() {
 
       {/* Search */}
       <div className="px-3 pt-3 flex-shrink-0">
-        <form onSubmit={handleSearch}>
+        <form onSubmit={handleSearch} role="search">
           <div className="flex items-center gap-2 bg-ink-100 rounded-xl px-3 py-2">
             <Search className="w-3.5 h-3.5 text-ink-400 flex-shrink-0" />
-            <input className="bg-transparent flex-1 text-sm outline-none placeholder:text-ink-400"
+            <input aria-label={t("common.search_placeholder")} className="bg-transparent flex-1 text-sm outline-none placeholder:text-ink-400"
               placeholder={t("common.search_placeholder")}
               value={searchQ} onChange={(e) => setSearchQ(e.target.value)} />
           </div>
@@ -154,7 +201,7 @@ export default function AppLayout() {
       </div>
 
       {/* Nav */}
-      <nav className="flex-1 overflow-y-auto p-3 space-y-4">
+      <nav aria-label={t("a11y.app_sections")} className="flex-1 overflow-y-auto p-3 space-y-4">
         <div>
           <div className="text-[10px] font-bold uppercase text-ink-400 px-3 pb-1.5 tracking-wider">
             {mainSectionLabel}
@@ -189,7 +236,7 @@ export default function AppLayout() {
 
       {/* User panel */}
       <div className="p-3 border-t border-ink-200 flex-shrink-0">
-        <button onClick={() => setAccountOpen(!accountOpen)}
+        <button aria-expanded={accountOpen} aria-controls="account-menu" onClick={() => setAccountOpen(!accountOpen)}
           className="w-full flex items-center gap-3 p-2 rounded-xl hover:bg-ink-50 transition">
           <div className={`w-9 h-9 rounded-full grid place-items-center text-white font-bold text-sm flex-shrink-0
             ${role === "superadmin" ? "bg-gradient-to-br from-amber-500 to-orange-600" :
@@ -211,7 +258,7 @@ export default function AppLayout() {
         </button>
 
         {accountOpen && (
-          <div className="mt-2 space-y-0.5">
+          <div id="account-menu" className="mt-2 space-y-0.5">
             {ACCOUNT_NAV.map(({ to, labelKey, icon: Icon }) => (
               <NavLink key={to} to={to} onClick={close}
                 className={({ isActive }) =>
@@ -238,24 +285,25 @@ export default function AppLayout() {
 
   return (
     <div className="min-h-screen flex bg-ink-50">
+      <a href="#main-content" className="skip-link">{t("a11y.skip_to_content")}</a>
       {Sidebar}
-      {mobileOpen && <div className="fixed inset-0 z-30 bg-ink-900/30 lg:hidden" onClick={close} />}
+      {mobileOpen && <button type="button" aria-label={t("a11y.close_navigation")} className="fixed inset-0 z-30 bg-ink-900/30 lg:hidden" onClick={close} />}
       <main className="flex-1 min-w-0 flex flex-col">
         <header className="sticky top-0 z-20 bg-white/90 backdrop-blur-sm border-b border-ink-200 lg:hidden">
           <div className="flex items-center justify-between px-4 py-3">
-            <button className="btn-ghost btn-sm" onClick={() => setMobileOpen(true)}>
+            <button ref={mobileMenuTriggerRef} type="button" aria-label={t("a11y.open_navigation")} aria-expanded={mobileOpen} aria-controls="app-sidebar" className="btn-ghost btn-sm" onClick={() => setMobileOpen(true)}>
               <Menu className="w-5 h-5" />
             </button>
             <span className="font-display font-extrabold">Clinix</span>
             <div className="flex gap-1">
               {canAccess(user ?? null, "patients", "read") && (
-                <Link to="/search" className="btn-ghost btn-sm"><Search className="w-4 h-4" /></Link>
+                <Link to="/search" aria-label={t("nav.search")} className="btn-ghost btn-sm"><Search className="w-4 h-4" /></Link>
               )}
-              <button className="btn-ghost btn-sm" onClick={signOut}><LogOut className="w-4 h-4" /></button>
+              <button type="button" aria-label={t("auth.logout")} className="btn-ghost btn-sm" onClick={signOut}><LogOut className="w-4 h-4" /></button>
             </div>
           </div>
         </header>
-        <div className="flex-1 overflow-y-auto">
+        <div id="main-content" tabIndex={-1} className="flex-1 overflow-y-auto outline-none">
           <Outlet />
         </div>
       </main>

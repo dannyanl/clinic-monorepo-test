@@ -8,6 +8,7 @@ import {
   registerStaff as apiRegisterStaff,
 } from "../services/auth";
 import { useAuthStore } from "../store/authStore";
+import { getClinicOnboarding } from "../services/tenants";
 
 export function useAuth() {
   const { accessToken, user, setTokens, setUser, logout } = useAuthStore();
@@ -24,7 +25,16 @@ export function useAuth() {
     setTokens(tokens.access_token, tokens.refresh_token);
     const me = await getMe();
     setUser(me);
-    navigate("/dashboard");
+    if (me.role === "admin") {
+      try {
+        const onboarding = await getClinicOnboarding();
+        navigate(onboarding.onboarding_completed ? "/dashboard" : "/onboarding");
+      } catch {
+        navigate("/dashboard");
+      }
+    } else {
+      navigate("/dashboard");
+    }
   }
 
   async function signUp(payload: {
@@ -69,12 +79,11 @@ export function useAuth() {
     clinic_phone?: string;
     clinic_lat?: number;
     clinic_lng?: number;
+    timezone?: string;
+    default_currency?: string;
+    default_lang?: string;
   }) {
-    const tokens = await apiRegisterAdmin(payload);
-    setTokens(tokens.access_token, tokens.refresh_token);
-    const me = await getMe();
-    setUser(me);
-    navigate("/dashboard");
+    return apiRegisterAdmin(payload);
   }
 
   async function registerStaff(payload: {

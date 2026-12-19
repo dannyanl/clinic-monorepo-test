@@ -233,6 +233,7 @@ function PatientDashboard({ user }: { user: any }) {
         </div>
         <div className="flex gap-2 flex-wrap">
           <Link to="/appointments/new" className="btn-gradient"><Plus className="w-4 h-4" /> {t("dashboard.patient.book")}</Link>
+          <Link to="/my-health" className="btn-secondary"><Activity className="w-4 h-4" /> Mi salud</Link>
           <Link to="/medical-records" className="btn-secondary"><FileText className="w-4 h-4" /> {t("dashboard.patient.records")}</Link>
         </div>
       </header>

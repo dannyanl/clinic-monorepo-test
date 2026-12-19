@@ -1,6 +1,6 @@
 import uuid as _uuid
 
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String, Text, func
+from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Integer, String, Text, func
 from sqlalchemy.orm import relationship
 
 from app.database.database import Base
@@ -18,6 +18,14 @@ class MedicalRecord(Base):
     # ICD-10 / ICD-11 international disease classification codes
     icd10_code = Column(String(16))
     icd11_code = Column(String(16))
+    systolic_bp_mm_hg = Column(Integer)
+    diastolic_bp_mm_hg = Column(Integer)
+    heart_rate_bpm = Column(Integer)
+    respiratory_rate_min = Column(Integer)
+    temperature_celsius = Column(Float)
+    oxygen_saturation_pct = Column(Float)
+    weight_kg = Column(Float)
+    height_cm = Column(Float)
     treatment_plan = Column(Text)
     notes = Column(Text)
     created_at = Column(DateTime, server_default=func.now(), nullable=False)
@@ -27,6 +35,13 @@ class MedicalRecord(Base):
     doctor = relationship("Doctor")
     appointment = relationship("Appointment", back_populates="medical_record")
     prescriptions = relationship("Prescription", back_populates="record", cascade="all, delete-orphan")
+
+    @property
+    def bmi(self) -> float | None:
+        if self.weight_kg is None or self.height_cm is None or self.height_cm <= 0:
+            return None
+        height_m = self.height_cm / 100
+        return round(self.weight_kg / (height_m * height_m), 1)
     attachments = relationship("Attachment", back_populates="record", cascade="all, delete-orphan")
 
 

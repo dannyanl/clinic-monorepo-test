@@ -174,7 +174,7 @@ def _store(db: Session, *, user_id: int | None, ntype: str, recipient: str,
 
 
 async def send_email(to: str, subject: str, body: str, *, html: str | None = None,
-                     user_id: int | None = None) -> None:
+                     user_id: int | None = None) -> bool:
     db = SessionLocal()
     try:
         if not settings.SMTP_HOST or not settings.SMTP_FROM:
@@ -182,7 +182,7 @@ async def send_email(to: str, subject: str, body: str, *, html: str | None = Non
             _store(db, user_id=user_id, ntype=NotificationType.EMAIL.value,
                    recipient=to, subject=subject, body=body,
                    status="skipped", error="SMTP not configured")
-            return
+            return False
 
         msg = EmailMessage()
         msg["From"] = str(settings.SMTP_FROM)
@@ -201,15 +201,17 @@ async def send_email(to: str, subject: str, body: str, *, html: str | None = Non
             )
             _store(db, user_id=user_id, ntype=NotificationType.EMAIL.value,
                    recipient=to, subject=subject, body=body)
+            return True
         except Exception as exc:
             log.exception("email_failed", error=str(exc))
             _store(db, user_id=user_id, ntype=NotificationType.EMAIL.value,
                    recipient=to, subject=subject, body=body, status="failed", error=str(exc))
+            return False
     finally:
         db.close()
 
 
-async def send_sms(to: str, body: str, *, user_id: int | None = None) -> None:
+async def send_sms(to: str, body: str, *, user_id: int | None = None) -> bool:
     db = SessionLocal()
     try:
         if not (settings.TWILIO_ACCOUNT_SID and settings.TWILIO_AUTH_TOKEN and settings.TWILIO_FROM):
@@ -217,17 +219,19 @@ async def send_sms(to: str, body: str, *, user_id: int | None = None) -> None:
             _store(db, user_id=user_id, ntype=NotificationType.SMS.value,
                    recipient=to, subject=None, body=body,
                    status="skipped", error="Twilio not configured")
-            return
+            return False
         try:
             from twilio.rest import Client  # type: ignore
             client = Client(settings.TWILIO_ACCOUNT_SID, settings.TWILIO_AUTH_TOKEN)
             client.messages.create(to=to, from_=settings.TWILIO_FROM, body=body)
             _store(db, user_id=user_id, ntype=NotificationType.SMS.value,
                    recipient=to, subject=None, body=body)
+            return True
         except Exception as exc:
             log.exception("sms_failed", error=str(exc))
             _store(db, user_id=user_id, ntype=NotificationType.SMS.value,
                    recipient=to, subject=None, body=body, status="failed", error=str(exc))
+            return False
     finally:
         db.close()
 
@@ -270,11 +274,11 @@ async def send_appointment_reminder_with_links(
     to: str, patient_name: str, doctor_name: str, when: str,
     confirm_url: str, cancel_url: str, *,
     user_id: int | None = None, lang: str = "en",
-) -> None:
+) -> bool:
     subject, body = _tr("appointment_reminder", lang,
                         patient_name=patient_name, doctor_name=doctor_name,
                         when=when, confirm_url=confirm_url, cancel_url=cancel_url)
-    await send_email(to, subject, body, user_id=user_id)
+    return await send_email(to, subject, body, user_id=user_id)
 
 
 async def send_password_reset(

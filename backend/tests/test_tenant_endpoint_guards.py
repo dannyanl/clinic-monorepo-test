@@ -81,7 +81,7 @@ def test_appointment_patient_lookup_denies_staff_without_tenant():
         db.close()
 
 
-def test_ehr_and_appointments_allow_admin_in_same_active_network():
+def test_ehr_and_appointments_require_explicit_staff_membership_across_networks():
     db = SessionLocal()
     try:
         network = TenantNetwork(name=f"Endpoint network {_suffix()}")
@@ -90,11 +90,20 @@ def test_ehr_and_appointments_allow_admin_in_same_active_network():
         own = _tenant(db, network.id)
         peer = _tenant(db, network.id)
         patient = _patient(db, peer.id)
-        admin = _user(db, own.id, "admin")
+        doctor = _user(db, own.id, "doctor")
         db.commit()
 
-        assert _assert_patient_access(patient.id, admin, db).id == patient.id
-        assert _patient_for_user(admin, db, patient.id).id == patient.id
+        with pytest.raises(HTTPException):
+            _assert_patient_access(patient.id, doctor, db)
+        with pytest.raises(HTTPException):
+            _patient_for_user(doctor, db, patient.id)
+        from app.models import TenantMembership
+        db.add(TenantMembership(tenant_id=peer.id, user_id=doctor.id, role='nurse', status='active'))
+        db.commit()
+        doctor.tenant_id = peer.id
+        doctor.role = "nurse"
+        assert _assert_patient_access(patient.id, doctor, db).id == patient.id
+        assert _patient_for_user(doctor, db, patient.id).id == patient.id
     finally:
         db.close()
 
@@ -106,8 +115,10 @@ def test_unassigned_staff_gets_no_patient_or_doctor_directory_records():
         unassigned_staff = _user(db, None, "receptionist")
         db.commit()
 
-        assert list_patients(db, unassigned_staff, None) == []
-        assert list_doctors(db, unassigned_staff, None, None) == []
+        assert list_patients(request=None, db=db, me=unassigned_staff) == []
+        assert list_doctors(
+            db=db, me=unassigned_staff, specialty_id=None, q=None
+        ) == []
     finally:
         db.close()
 

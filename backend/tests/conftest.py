@@ -89,3 +89,71 @@ def admin_token(client):
     )
     assert r.status_code == 200, r.text
     return r.json()["access_token"]
+
+@pytest.fixture(scope="session")
+def receptionist_token(client, admin_token):
+    """Create a least-privilege receptionist in the bootstrap clinic."""
+    from uuid import uuid4
+
+    email = f"reports-receptionist-{uuid4().hex[:10]}@clinic.app"
+    created = client.post(
+        "/api/v1/staff",
+        headers={"Authorization": f"Bearer {admin_token}"},
+        json={
+            "email": email,
+            "full_name": "Reports Receptionist",
+            "password": "Receptionist!123",
+            "role": "receptionist",
+        },
+    )
+    assert created.status_code == 201, created.text
+    login = client.post(
+        "/api/v1/auth/login",
+        json={"email": email, "password": "Receptionist!123"},
+    )
+    assert login.status_code == 200, login.text
+    return login.json()["access_token"]
+
+
+@pytest.fixture
+def privacy_reviewer_token(client, admin_token):
+    """Create a second clinic administrator for privacy-review workflow tests."""
+    from uuid import uuid4
+    from app.core.security import hash_password
+    from app.models import User
+
+    email = f"privacy-reviewer-{uuid4().hex[:10]}@clinic.app"
+    db = TestingSession()
+    try:
+        owner = db.query(User).filter(User.email == os.environ["FIRST_ADMIN_EMAIL"]).one()
+        reviewer = User(
+            email=email,
+            full_name="Privacy Reviewer",
+            hashed_password=hash_password("Reviewer!12345"),
+            role="admin",
+            tenant_id=owner.tenant_id,
+            is_active=True,
+            email_verified=True,
+        )
+        db.add(reviewer)
+        db.commit()
+    finally:
+        db.close()
+    login = client.post(
+        "/api/v1/auth/login",
+        json={"email": email, "password": "Reviewer!12345"},
+    )
+    assert login.status_code == 200, login.text
+    try:
+        yield login.json()["access_token"]
+    finally:
+        # Keep the reviewer row for any audit/FK references, but never leak an
+        # extra active administrator into the shared test database.
+        cleanup_db = TestingSession()
+        try:
+            cleanup_reviewer = cleanup_db.query(User).filter(User.email == email).one_or_none()
+            if cleanup_reviewer is not None:
+                cleanup_reviewer.is_active = False
+                cleanup_db.commit()
+        finally:
+            cleanup_db.close()

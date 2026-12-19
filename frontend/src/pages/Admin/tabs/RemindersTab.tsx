@@ -8,7 +8,6 @@ const CHANNELS = [
   { value: "email", label: "Email", icon: "✉️" },
   { value: "sms", label: "SMS", icon: "💬" },
   { value: "whatsapp", label: "WhatsApp", icon: "📱" },
-  { value: "push", label: "Push", icon: "🔔" },
 ];
 
 export default function RemindersTab() {
@@ -52,7 +51,7 @@ export default function RemindersTab() {
               className="input"
               type="number"
               min={1}
-              max={168}
+              max={720}
               value={hours}
               onChange={(e) => setHours(Number(e.target.value))}
             />
@@ -86,7 +85,7 @@ export default function RemindersTab() {
                   <div className="text-xl">{CHANNELS.find(c => c.value === p.channel)?.icon ?? "🔔"}</div>
                   <div>
                     <div className="font-semibold">
-                      {p.hours_before}h antes · {CHANNELS.find(c => c.value === p.channel)?.label ?? p.channel}
+                      {p.hours_before}h antes · {(p.channels ?? [p.channel]).filter(Boolean).map(ch => CHANNELS.find(c => c.value === ch)?.label ?? ch).join(", ")}
                     </div>
                     <div className="text-xs text-ink-400">
                       {p.hours_before >= 24 ? `${p.hours_before / 24} día(s) antes del turno` : `${p.hours_before} hora(s) antes del turno`}
@@ -94,7 +93,7 @@ export default function RemindersTab() {
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  {p.is_active && <CheckCircle className="w-4 h-4 text-emerald-500" />}
+                  {p.enabled && <CheckCircle className="w-4 h-4 text-emerald-500" />}
                   <button className="btn-ghost btn-sm p-1.5 text-rose-500" onClick={() => {
                     if (confirm("¿Eliminar esta política?")) del.mutate(p.id);
                   }}>

@@ -12,6 +12,7 @@ import {
 } from "../../../services/staff";
 import { listClinicRoles } from "../../../services/clinicRoles";
 import { listSpecialties } from "../../../services/specialties";
+import { listLocations } from "../../../services/admin";
 
 const ROLES = [
   { value: "doctor",       label: "Médico / Doctor",   icon: Stethoscope, color: "badge-blue" },
@@ -49,7 +50,7 @@ export default function StaffTab() {
   const [form, setForm] = useState<StaffCreatePayload & { confirm: string; role: string }>({
     full_name: "", email: "", phone: "", password: "", confirm: "",
     role: "", clinic_role_id: undefined, specialty_id: undefined, license_number: "",
-    bio: "", consultation_fee: 0,
+    bio: "", consultation_fee: 0, location_id: undefined,
   });
 
   const { data: staff = [], isLoading } = useQuery({
@@ -58,6 +59,7 @@ export default function StaffTab() {
   });
   const { data: clinicRoles = [] } = useQuery({ queryKey: ["clinic-roles"], queryFn: listClinicRoles });
   const { data: specialties = [] } = useQuery({ queryKey: ["specialties"], queryFn: listSpecialties });
+  const { data: locations = [] } = useQuery({ queryKey: ["locations"], queryFn: listLocations });
 
   const filtered = staff.filter((u) =>
     !search || u.full_name.toLowerCase().includes(search.toLowerCase()) ||
@@ -71,6 +73,7 @@ export default function StaffTab() {
       phone: form.phone || undefined,
       specialty_id: form.role === "doctor" ? form.specialty_id : undefined,
       license_number: form.role === "doctor" ? form.license_number : undefined,
+      location_id: form.role === "doctor" ? form.location_id : undefined,
     }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["staff"] });
@@ -86,6 +89,7 @@ export default function StaffTab() {
       phone: form.phone || undefined,
       role: form.role || undefined,
       clinic_role_id: form.clinic_role_id,
+      location_id: form.role === "doctor" ? form.location_id : undefined,
     }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["staff"] });
@@ -106,13 +110,13 @@ export default function StaffTab() {
 
   function resetForm() {
     setForm({ full_name:"", email:"", phone:"", password:"", confirm:"",
-      role:"", clinic_role_id:undefined, specialty_id:undefined, license_number:"", bio:"", consultation_fee:0 });
+      role:"", clinic_role_id:undefined, specialty_id:undefined, license_number:"", bio:"", consultation_fee:0, location_id:undefined });
     setErr(null);
   }
 
   function openEdit(u: StaffMember) {
     setEditTarget(u);
-    setForm((f) => ({ ...f, full_name: u.full_name, email: u.email, phone: u.phone ?? "", role: u.role, clinic_role_id: u.clinic_role_id ?? undefined }));
+    setForm((f) => ({ ...f, full_name: u.full_name, email: u.email, phone: u.phone ?? "", role: u.role, clinic_role_id: u.clinic_role_id ?? undefined, location_id: u.location_id ?? undefined }));
     setErr(null);
   }
 
@@ -190,7 +194,7 @@ export default function StaffTab() {
                         </button>
                         <div>
                           <div className="font-semibold">{u.full_name}</div>
-                          {u.specialty && <div className="text-xs text-ink-400">{u.specialty}</div>}
+                          {u.specialty && <div className="text-xs text-ink-400">{u.specialty}</div>}{u.location_name && <div className="text-xs text-ink-400">{u.location_name}</div>}
                         </div>
                       </div>
                     </td>
@@ -244,7 +248,7 @@ export default function StaffTab() {
                           <div><span className="font-semibold">Email:</span> {u.email}</div>
                           <div><span className="font-semibold">Teléfono:</span> {u.phone ?? "—"}</div>
                           <div><span className="font-semibold">Ingresó:</span> {new Date(u.created_at).toLocaleDateString()}</div>
-                          {u.specialty && <div><span className="font-semibold">Especialidad:</span> {u.specialty}</div>}
+                          {u.specialty && <div><span className="font-semibold">Especialidad:</span> {u.specialty}</div>}{u.location_name && <div><span className="font-semibold">Sede:</span> {u.location_name}</div>}
                           {u.clinic_role_id && (
                             <div><span className="font-semibold">Rol personalizado:</span> {clinicRoles.find((r) => r.id === u.clinic_role_id)?.name ?? `#${u.clinic_role_id}`}</div>
                           )}
@@ -319,6 +323,14 @@ export default function StaffTab() {
                     placeholder="MN 12345" />
                 </div>
                 <div>
+                  <label className="label">Sede principal</label>
+                  <select className="select" value={form.location_id ?? ""}
+                    onChange={(e) => setForm({ ...form, location_id: e.target.value ? Number(e.target.value) : undefined })}>
+                    <option value="">Sin sede asignada</option>
+                    {locations.map((location) => <option key={location.id} value={location.id}>{location.name}</option>)}
+                  </select>
+                </div>
+                <div>
                   <label className="label">Honorario (USD)</label>
                   <input className="input" type="number" min={0} value={form.consultation_fee}
                     onChange={(e) => setForm({ ...form, consultation_fee: Number(e.target.value) })} />
@@ -390,6 +402,16 @@ export default function StaffTab() {
                 </optgroup>
               </select>
             </div>
+            {form.role === "doctor" && (
+              <div>
+                <label className="label">Sede principal</label>
+                <select className="select" value={form.location_id ?? ""}
+                  onChange={(e) => setForm({ ...form, location_id: e.target.value ? Number(e.target.value) : undefined })}>
+                  <option value="">Sin sede asignada</option>
+                  {locations.map((location) => <option key={location.id} value={location.id}>{location.name}</option>)}
+                </select>
+              </div>
+            )}
           </div>
           {err && <div className="text-sm text-rose-600">{err}</div>}
           <div className="flex gap-2 justify-end">

@@ -3,6 +3,14 @@ export default {
   'app.title': 'Clinix Health Suite',
   'app.tagline': 'Clinic management system',
 
+  // Accessibility
+  'a11y.skip_to_content': 'Skip to main content',
+  'a11y.primary_navigation': 'Primary navigation',
+  'a11y.app_sections': 'Application sections',
+  'a11y.close_navigation': 'Close navigation menu',
+  'a11y.open_navigation': 'Open navigation menu',
+  'a11y.close_dialog': 'Close dialog',
+
   // Auth
   'auth.login': 'Sign in',
   'auth.register': 'Sign up',
@@ -29,6 +37,9 @@ export default {
   'auth.security_note': 'AES-256 encrypted access · Optional 2FA · Full audit trail',
 
   // Nav
+  'nav.support': 'Support',
+  'nav.my_health': 'My health',
+  'nav.my_documents': 'My documents',
   'nav.dashboard': 'Dashboard',
   'nav.appointments': 'Appointments',
   'nav.calendar': 'Calendar',
@@ -43,6 +54,8 @@ export default {
   'nav.inventory': 'Inventory',
   'nav.reports': 'Reports',
   'nav.admin': 'Administration',
+  'nav.billing': 'Billing',
+  'nav.clinic_invoices': 'Clinical invoices',
   'nav.phi_audit': 'PHI Audit',
   'nav.roles': 'Roles & permissions',
   'nav.superadmin': 'Clinic network',
@@ -398,6 +411,25 @@ export default {
   'reports.revenue': 'Revenue for period',
   'reports.byDoctor': 'By doctor:',
   'reports.noRevenue': 'No revenue data by doctor.',
+  'reports.executiveTitle': 'Business intelligence',
+  'reports.executiveSubtitle': 'Operational indicators, trends and signals for this period.',
+  'reports.vsPrevious': 'vs. previous period',
+  'reports.patientsWithAppointments': 'Patients with appointments',
+  'reports.invoicesIssued': 'Invoices issued',
+  'reports.appointments': 'Appointments recorded',
+  'reports.appointmentTrend': 'Daily appointment trend',
+  'reports.dailyCounts': 'Each bar represents one day in the selected period.',
+  'reports.aiInsights': 'Analysis and recommendations',
+  'reports.noInsights': 'No signals requiring attention were detected.',
+  'reports.insightDisclaimer': 'Aggregated statistical analysis; it does not diagnose or replace professional judgement.',
+  'reports.invoiceFinancials': 'Clinical billing (by currency)',
+  'reports.billed': 'Billed amount',
+  'reports.collected': 'Collected amount',
+  'reports.analyticsError': 'Executive analytics could not be loaded.',
+  'reports.insight.high_cancellation': 'The cancellation and no-show ratio is elevated:',
+  'reports.insight.high_no_show': 'The no-show rate needs attention:',
+  'reports.insight.appointment_drop': 'Appointments decreased compared with the previous period:',
+  'reports.insight.strong_completion': 'A strong appointment completion rate:', 
 
   // Super Admin
   'superadmin.title': 'Clinic network',

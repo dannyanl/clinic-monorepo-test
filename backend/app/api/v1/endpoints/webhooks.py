@@ -10,16 +10,29 @@ from sqlalchemy.orm import Session
 
 from app.config.settings import settings
 from app.core.logging import log
+from app.core.phi_audit import log_phi
 from app.database.database import get_db
-from app.models import Payment, PaymentProvider, PaymentStatus, WebhookEvent
+from app.models import Appointment, Payment, PaymentProvider, PaymentStatus, WebhookEvent
 
 router = APIRouter()
+
+
+def _audit_webhook_payment(db: Session, payment: Payment, request: Request) -> None:
+    appointment = db.get(Appointment, payment.appointment_id)
+    if appointment is None:
+        db.commit()
+        return
+    log_phi(
+        db, user_id=None, patient_id=appointment.patient_id, action="update",
+        resource="payment_webhook", resource_id=payment.id,
+        tenant_id=appointment.tenant_id, request=request,
+    )
 
 
 def _paypal_api_base_url() -> str:
     return (
         "https://api-m.paypal.com"
-        if settings.ENVIRONMENT == "production"
+        if (settings.ENVIRONMENT or "").strip().lower() in ("production", "prod")
         else "https://api-m.sandbox.paypal.com"
     )
 
@@ -169,6 +182,7 @@ async def stripe_webhook(
         except (TypeError, ValueError):
             payment_id = None
 
+    payment = None
     if payment_id is not None:
         payment = db.query(Payment).filter(
             Payment.id == payment_id,
@@ -225,7 +239,10 @@ async def stripe_webhook(
                 _transition(payment, PaymentStatus.PAID)
             elif obj.get("status") == "lost":
                 _transition(payment, PaymentStatus.CHARGEBACK)
-    db.commit()
+    if payment is not None:
+        _audit_webhook_payment(db, payment, request)
+    else:
+        db.commit()
     return {"received": True}
 
 
@@ -286,6 +303,7 @@ async def mercadopago_webhook(request: Request, db: Session = Depends(get_db)):
     if not _claim_event(db, PaymentProvider.MERCADOPAGO, event_id, topic):
         return {"received": True, "duplicate": True}
 
+    payment = None
     if topic == "payment" and payment_id_mp:
         try:
             import mercadopago  # type: ignore
@@ -325,7 +343,10 @@ async def mercadopago_webhook(request: Request, db: Session = Depends(get_db)):
         except Exception as exc:
             log.exception("mp_webhook_failed", error=str(exc))
             raise HTTPException(502, "Could not verify MercadoPago payment") from exc
-    db.commit()
+    if payment is not None:
+        _audit_webhook_payment(db, payment, request)
+    else:
+        db.commit()
     return {"received": True}
 
 
@@ -386,5 +407,8 @@ async def paypal_webhook(request: Request, db: Session = Depends(get_db)):
                 raise HTTPException(409, "Partial PayPal refunds require manual reconciliation")
             _transition(payment, PaymentStatus.REFUNDED)
 
-    db.commit()
+    if payment is not None:
+        _audit_webhook_payment(db, payment, request)
+    else:
+        db.commit()
     return {"received": True}

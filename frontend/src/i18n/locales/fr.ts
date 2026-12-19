@@ -3,6 +3,14 @@ export default {
   'app.title': 'Clinix Health Suite',
   'app.tagline': 'Système de gestion clinique',
 
+  // Accessibility
+  'a11y.skip_to_content': 'Aller au contenu principal',
+  'a11y.primary_navigation': 'Navigation principale',
+  'a11y.app_sections': 'Sections de l’application',
+  'a11y.close_navigation': 'Fermer le menu de navigation',
+  'a11y.open_navigation': 'Ouvrir le menu de navigation',
+  'a11y.close_dialog': 'Fermer la fenêtre',
+
   // Auth
   'auth.login': 'Se connecter',
   'auth.register': "S'inscrire",
@@ -29,6 +37,9 @@ export default {
   'auth.security_note': 'Accès chiffré AES-256 · 2FA optionnel · Audit complet',
 
   // Nav
+  'nav.support': 'Aide et assistance',
+  'nav.my_health': 'Ma santé',
+  'nav.my_documents': 'Mes documents',
   'nav.dashboard': 'Tableau de bord',
   'nav.appointments': 'Rendez-vous',
   'nav.calendar': 'Calendrier',
@@ -43,6 +54,8 @@ export default {
   'nav.inventory': 'Inventaire',
   'nav.reports': 'Rapports',
   'nav.admin': 'Administration',
+  'nav.billing': 'Facturation',
+  'nav.clinic_invoices': 'Factures cliniques',
   'nav.phi_audit': 'Audit PHI',
   'nav.roles': 'Rôles et permissions',
   'nav.superadmin': 'Réseau de cliniques',
@@ -398,6 +411,25 @@ export default {
   'reports.revenue': 'Revenus de la période',
   'reports.byDoctor': 'Par médecin :',
   'reports.noRevenue': 'Aucune donnée de revenus par médecin.',
+  'reports.executiveTitle': "Intelligence d'affaires",
+  'reports.executiveSubtitle': "Indicateurs, tendances et signaux opérationnels de la période.",
+  'reports.vsPrevious': 'vs. période précédente',
+  'reports.patientsWithAppointments': 'Patients avec rendez-vous',
+  'reports.invoicesIssued': 'Factures émises',
+  'reports.appointments': 'Rendez-vous enregistrés',
+  'reports.appointmentTrend': 'Évolution quotidienne des rendez-vous',
+  'reports.dailyCounts': 'Chaque barre représente un jour de la période.',
+  'reports.aiInsights': 'Analyses et recommandations',
+  'reports.noInsights': "Aucun signal nécessitant une attention n'a été détecté.",
+  'reports.insightDisclaimer': "Analyse statistique agrégée ; elle ne pose pas de diagnostic et ne remplace pas le jugement professionnel.",
+  'reports.invoiceFinancials': 'Facturation clinique (par devise)',
+  'reports.billed': 'Montant facturé',
+  'reports.collected': 'Montant encaissé',
+  'reports.analyticsError': "Impossible de charger les indicateurs exécutifs.",
+  'reports.insight.high_cancellation': "La proportion d'annulations et d'absences est élevée :",
+  'reports.insight.high_no_show': "Le taux d'absences nécessite une attention :",
+  'reports.insight.appointment_drop': "Les rendez-vous ont diminué par rapport à la période précédente :",
+  'reports.insight.strong_completion': 'Bon taux de réalisation des rendez-vous:', 
 
   // Super Admin
   'superadmin.title': 'Réseau de cliniques',

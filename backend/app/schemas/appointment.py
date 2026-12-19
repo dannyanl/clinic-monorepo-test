@@ -1,4 +1,5 @@
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -12,6 +13,7 @@ class AppointmentCreate(BaseModel):
     patient_notes: str | None = None
     is_telemedicine: bool = False
     location_id: int | None = None
+    clinic_service_id: int | None = Field(default=None, ge=1)
 
 
 class AppointmentUpdate(BaseModel):
@@ -38,6 +40,11 @@ class AppointmentOut(BaseModel):
     duration_minutes: int = 30
     is_telemedicine: bool = False
     telemedicine_url: str | None = None
+    clinic_service_id: int | None = None
+    clinic_service_name_snapshot: str | None = None
+    clinic_service_duration_snapshot: int | None = None
+    clinic_service_price_snapshot: Decimal | None = None
+    clinic_service_currency_snapshot: str | None = None
     doctor_name: str | None = None
     patient_name: str | None = None
 

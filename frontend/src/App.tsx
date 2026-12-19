@@ -1,5 +1,6 @@
 import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
+import ClinicOnboardingGate from "./components/layout/ClinicOnboardingGate";
 
 import AppLayout from "./components/layout/AppLayout";
 import RequireAuth from "./components/layout/RequireAuth";
@@ -21,6 +22,10 @@ const ResetPassword = lazy(() => import("./pages/ResetPassword"));
 const VerifyEmail = lazy(() => import("./pages/VerifyEmail"));
 
 const Dashboard = lazy(() => import("./pages/Dashboard/Dashboard"));
+const PatientHealth = lazy(() => import("./pages/Patients/PatientHealth"));
+const PatientDocuments = lazy(() => import("./pages/Documents/PatientDocuments"));
+const ClinicOnboardingPage = lazy(() => import("./pages/Clinic/Onboarding"));
+const BillingPage = lazy(() => import("./pages/Clinic/Billing"));
 const AppointmentBooking = lazy(() => import("./pages/Appointments/AppointmentBooking"));
 const MyAppointments = lazy(() => import("./pages/Appointments/MyAppointments"));
 const DoctorsList = lazy(() => import("./pages/Doctors/DoctorsList"));
@@ -30,6 +35,7 @@ const PatientsList = lazy(() => import("./pages/Patients/PatientsList"));
 const PatientDetail = lazy(() => import("./pages/Patients/PatientDetail"));
 const MedicalRecords = lazy(() => import("./pages/MedicalRecords"));
 const Payments = lazy(() => import("./pages/Payments"));
+const ClinicInvoices = lazy(() => import("./pages/Clinic/ClinicInvoices"));
 const Reports = lazy(() => import("./pages/Reports/Reports"));
 const AdminPanel = lazy(() => import("./pages/Admin/AdminPanel"));
 const PHILogsViewer = lazy(() => import("./pages/Admin/PHILogsViewer"));
@@ -42,6 +48,7 @@ const Inventory = lazy(() => import("./pages/Inventory"));
 const Insurance = lazy(() => import("./pages/Insurance"));
 const Profile = lazy(() => import("./pages/Profile"));
 const ConsentsPage = lazy(() => import("./pages/Consents/ConsentsPage"));
+const SupportPage = lazy(() => import("./pages/Support/SupportPage"));
 
 const TwoFactorSetup = lazy(() => import("./pages/Account/TwoFactorSetup"));
 const PolicyAcceptance = lazy(() => import("./pages/Account/PolicyAcceptance"));
@@ -80,9 +87,14 @@ export default function App() {
 
         {/* Protected — any authenticated user */}
         <Route element={<RequireAuth />}>
+          <Route element={<ClinicOnboardingGate />}>
           <Route element={<AppLayout />}>
             <Route path="/app" element={<Navigate to="/dashboard" replace />} />
             <Route path="/dashboard" element={<Dashboard />} />
+            <Route path="/support" element={<SupportPage />} />
+            <Route path="/my-health" element={<PatientHealth />} />
+            <Route path="/my-documents" element={<PatientDocuments />} />
+            <Route path="/onboarding" element={<ClinicOnboardingPage />} />
 
             {/* Turnos */}
             <Route element={<RequirePermission resource="appointments" allow={["admin", "doctor", "receptionist", "patient"]} />}>
@@ -125,6 +137,7 @@ export default function App() {
             </Route>
             <Route element={<RequirePermission resource="payments" allow={["admin", "receptionist"]} />}>
               <Route path="/payments" element={<Payments />} />
+              <Route path="/clinic-invoices" element={<ClinicInvoices />} />
             </Route>
             <Route element={<RequirePermission resource="insurance" allow={["admin", "receptionist", "patient"]} />}>
               <Route path="/insurance" element={<Insurance />} />
@@ -162,6 +175,7 @@ export default function App() {
             {/* Admin de tenant — sólo admin del tenant */}
             <Route element={<RequirePermission resource="admin" allow={["admin"]} />}>
               <Route path="/admin" element={<AdminPanel />} />
+              <Route path="/billing" element={<BillingPage />} />
               <Route path="/admin/phi-logs" element={<PHILogsViewer />} />
             </Route>
 
@@ -169,6 +183,7 @@ export default function App() {
             <Route element={<RequirePermission resource="admin" allow={["superadmin"]} />}>
               <Route path="/superadmin" element={<SuperAdminPanel />} />
             </Route>
+          </Route>
           </Route>
         </Route>
 

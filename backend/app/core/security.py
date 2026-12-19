@@ -83,6 +83,11 @@ def decode_token(token: str) -> dict[str, Any]:
     return jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
 
 
+def hash_opaque_token(token: str) -> str:
+    """Store only a one-way digest of emailed verification/reset tokens."""
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
 def new_jti() -> str:
     return uuid4().hex
 

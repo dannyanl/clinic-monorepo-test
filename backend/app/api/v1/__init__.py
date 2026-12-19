@@ -1,14 +1,14 @@
 from fastapi import APIRouter
 
 from .endpoints import (
-    tenants, compliance, superadmin,
+    tenants, compliance, superadmin, superadmin_saas,
     auth, users, doctors, patients, specialties, appointments, reports, admin,
     locations, insurance, ehr, payments, files, waiting_list,
     two_factor, webhooks, search, exports, links, consents, waiting_room,
     inventory, prescriptions_pdf, surveys, calendar, templates, branding,
     trash, policies, prescription_verify,
-    clinic_roles, tenant_networks, patient_documents, staff, medical_certificates,
-    certificate_verify,
+    clinic_roles, tenant_networks, patient_documents, staff, medical_certificates, support,
+    certificate_verify, billing, clinic_billing, fhir, clinic_services,
 )
 
 api_router = APIRouter()
@@ -31,6 +31,9 @@ api_router.include_router(files.router, prefix="/files", tags=["files"])
 api_router.include_router(insurance.router, prefix="/insurance", tags=["insurance"])
 api_router.include_router(payments.router, prefix="/payments", tags=["payments"])
 api_router.include_router(webhooks.router, prefix="/webhooks", tags=["webhooks"])
+api_router.include_router(billing.router, prefix="/billing", tags=["billing"])
+api_router.include_router(clinic_billing.router, prefix="/clinic-invoices", tags=["clinic-invoices"])
+api_router.include_router(fhir.router, prefix="/integrations/fhir", tags=["fhir"])
 api_router.include_router(reports.router, prefix="/reports", tags=["reports"])
 api_router.include_router(tenants.router, prefix="/tenants", tags=["tenants"])
 api_router.include_router(compliance.router, prefix="/compliance", tags=["compliance"])
@@ -47,8 +50,11 @@ api_router.include_router(branding.router, prefix="/branding", tags=["branding"]
 api_router.include_router(trash.router, prefix="/trash", tags=["admin"])
 api_router.include_router(policies.router, prefix="/policies", tags=["admin"])
 api_router.include_router(superadmin.router, prefix="/superadmin", tags=["superadmin"])
+api_router.include_router(superadmin_saas.router, prefix="/superadmin/saas", tags=["superadmin-saas"])
 # v6 routes
 api_router.include_router(clinic_roles.router, prefix="/clinic-roles", tags=["clinic-roles"])
 api_router.include_router(tenant_networks.router, prefix="/clinics", tags=["clinics"])
 api_router.include_router(patient_documents.router, prefix="/patient-documents", tags=["patient-documents"])
 api_router.include_router(staff.router, prefix="/staff", tags=["staff"])
+api_router.include_router(clinic_services.router, prefix="/clinic-services", tags=["clinic-services"])
+api_router.include_router(support.router, prefix="/support", tags=["support"])

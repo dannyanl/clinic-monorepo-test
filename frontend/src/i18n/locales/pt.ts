@@ -3,6 +3,14 @@ export default {
   'app.title': 'Clinix Health Suite',
   'app.tagline': 'Sistema de gestão clínica',
 
+  // Accessibility
+  'a11y.skip_to_content': 'Ir para o conteúdo principal',
+  'a11y.primary_navigation': 'Navegação principal',
+  'a11y.app_sections': 'Seções do aplicativo',
+  'a11y.close_navigation': 'Fechar menu de navegação',
+  'a11y.open_navigation': 'Abrir menu de navegação',
+  'a11y.close_dialog': 'Fechar janela',
+
   // Auth
   'auth.login': 'Entrar',
   'auth.register': 'Cadastrar',
@@ -29,6 +37,9 @@ export default {
   'auth.security_note': 'Acesso criptografado AES-256 · 2FA opcional · Auditoria completa',
 
   // Nav
+  'nav.support': 'Ajuda e suporte',
+  'nav.my_health': 'Minha saúde',
+  'nav.my_documents': 'Meus documentos',
   'nav.dashboard': 'Início',
   'nav.appointments': 'Consultas',
   'nav.calendar': 'Calendário',
@@ -43,6 +54,8 @@ export default {
   'nav.inventory': 'Estoque',
   'nav.reports': 'Relatórios',
   'nav.admin': 'Administração',
+  'nav.billing': 'Faturamento',
+  'nav.clinic_invoices': 'Faturas clínicas',
   'nav.phi_audit': 'Auditoria PHI',
   'nav.roles': 'Funções e permissões',
   'nav.superadmin': 'Rede de clínicas',
@@ -398,6 +411,25 @@ export default {
   'reports.revenue': 'Receita do período',
   'reports.byDoctor': 'Por médico:',
   'reports.noRevenue': 'Nenhum dado de receita por médico.',
+  'reports.executiveTitle': 'Inteligência de negócios',
+  'reports.executiveSubtitle': 'Indicadores, tendências e sinais operacionais do período.',
+  'reports.vsPrevious': 'vs. período anterior',
+  'reports.patientsWithAppointments': 'Pacientes com consultas',
+  'reports.invoicesIssued': 'Faturas emitidas',
+  'reports.appointments': 'Consultas registradas',
+  'reports.appointmentTrend': 'Evolução diária das consultas',
+  'reports.dailyCounts': 'Cada barra representa um dia do período.',
+  'reports.aiInsights': 'Análises e recomendações',
+  'reports.noInsights': 'Nenhum sinal que exija atenção foi detectado.',
+  'reports.insightDisclaimer': 'Análise estatística agregada; não realiza diagnósticos nem substitui o julgamento profissional.',
+  'reports.invoiceFinancials': 'Faturamento clínico (por moeda)',
+  'reports.billed': 'Valor faturado',
+  'reports.collected': 'Valor recebido',
+  'reports.analyticsError': 'Não foi possível carregar os indicadores executivos.',
+  'reports.insight.high_cancellation': 'A proporção de cancelamentos e faltas está elevada:',
+  'reports.insight.high_no_show': 'A taxa de faltas exige atenção:',
+  'reports.insight.appointment_drop': 'As consultas diminuíram em relação ao período anterior:',
+  'reports.insight.strong_completion': 'Boa taxa de conclusão de consultas:', 
 
   // Super Admin
   'superadmin.title': 'Rede de clínicas',

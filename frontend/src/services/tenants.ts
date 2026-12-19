@@ -21,3 +21,26 @@ export const updateTenant = (
   data: { name?: string; plan?: string; is_active?: boolean; support_email?: string }
 ): Promise<Tenant> =>
   api.patch<Tenant>(`/tenants/${id}`, data).then((r) => r.data);
+
+
+export interface ClinicOnboarding {
+  tenant_id: number;
+  slug: string;
+  name: string;
+  timezone: string;
+  default_currency: string;
+  default_lang: string;
+  address_line?: string | null;
+  city?: string | null;
+  country?: string | null;
+  phone?: string | null;
+  onboarding_completed: boolean;
+}
+
+export const getClinicOnboarding = (): Promise<ClinicOnboarding> =>
+  api.get<ClinicOnboarding>("/tenants/onboarding").then((r) => r.data);
+
+export const completeClinicOnboarding = (
+  data: Omit<ClinicOnboarding, "tenant_id" | "slug" | "onboarding_completed">
+): Promise<ClinicOnboarding> =>
+  api.put<ClinicOnboarding>("/tenants/onboarding", data).then((r) => r.data);

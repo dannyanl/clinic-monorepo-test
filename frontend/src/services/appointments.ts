@@ -14,6 +14,7 @@ export const createAppointment = (payload: {
   reason?: string;
   appointment_type?: AppointmentType;
   is_telemedicine?: boolean;
+  clinic_service_id?: number;
 }): Promise<Appointment> =>
   api.post<Appointment>("/appointments", payload).then((r) => r.data);
 
@@ -47,7 +48,7 @@ export const cancelAppointment = (id: number): Promise<void> =>
 export const checkInAppointment = (id: number): Promise<Appointment> =>
   api.post<Appointment>(`/appointments/${id}/check-in`).then((r) => r.data);
 
-export const getSlots = (doctorId: number, day: string): Promise<AppointmentSlot[]> =>
+export const getSlots = (doctorId: number, day: string, clinicServiceId?: number): Promise<AppointmentSlot[]> =>
   api.get<AppointmentSlot[]>("/appointments/slots", {
-    params: { doctor_id: doctorId, day },
+    params: { doctor_id: doctorId, day, ...(clinicServiceId ? { clinic_service_id: clinicServiceId } : {}) },
   }).then((r) => r.data);

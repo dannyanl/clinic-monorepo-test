@@ -13,12 +13,9 @@ import {
 } from "../../services/superadmin";
 import type { Tenant } from "../../types";
 import { useI18n } from "../../i18n";
-
-const PLAN_OPTIONS = [
-  { value: "starter", label: "Starter" },
-  { value: "pro", label: "Pro" },
-  { value: "enterprise", label: "Enterprise" },
-];
+import SuperAdminSaaSPanel from "./SuperAdminSaaSPanel";
+import SuperAdminConsole from "./SuperAdminConsole";
+import { listAdminPlans } from "../../services/superadminConsole";
 
 function StatCard({ label, value, icon: Icon, tone }: { label: string; value: string | number; icon: React.FC<any>; tone: string }) {
   return (
@@ -48,11 +45,12 @@ export default function SuperAdminPanel() {
   const [editForm, setEditForm] = useState({ name: "", plan: "pro", support_email: "", is_active: true });
 
   const stats = useQuery({ queryKey: ["superadmin-stats"], queryFn: getSuperAdminStats });
+  const planCatalog = useQuery({ queryKey: ["sa-console-plans"], queryFn: listAdminPlans });
   const tenants = useQuery({ queryKey: ["all-tenants"], queryFn: listAllTenants });
 
   const create = useMutation({
     mutationFn: () => createTenant(form),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["all-tenants", "superadmin-stats"] }); setCreateModal(false); setErr(null); },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["all-tenants"] }); qc.invalidateQueries({ queryKey: ["superadmin-stats"] }); setCreateModal(false); setErr(null); },
     onError: (e: any) => setErr(e?.response?.data?.detail ?? t("common.error")),
   });
 
@@ -64,7 +62,7 @@ export default function SuperAdminPanel() {
 
   const suspend = useMutation({
     mutationFn: suspendTenant,
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["all-tenants", "superadmin-stats"] }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["all-tenants"] }); qc.invalidateQueries({ queryKey: ["superadmin-stats"] }); },
     onError: (e: any) => alert(e?.response?.data?.detail || t("common.error")),
   });
 
@@ -111,10 +109,13 @@ export default function SuperAdminPanel() {
           </div>
           <p className="text-sm text-ink-500 ml-13">{t("superadmin.subtitle")}</p>
         </div>
-        <button className="btn-gradient flex items-center gap-2 flex-shrink-0" onClick={() => { setErr(null); setCreateModal(true); }}>
+        <button className="btn-gradient flex items-center gap-2 flex-shrink-0" onClick={() => { setErr(null); setForm({ ...form, plan: planCatalog.data?.find((plan) => plan.is_active)?.code ?? "starter" }); setCreateModal(true); }}>
           <Plus className="w-4 h-4" /> {t("superadmin.addTenant")}
         </button>
       </header>
+
+      <SuperAdminSaaSPanel />
+      <SuperAdminConsole />
 
       <div className="grid grid-cols-3 gap-4">
         <StatCard label={t("superadmin.total")} value={total} icon={Globe} tone="from-accent-500 to-accent-700" />
@@ -123,10 +124,13 @@ export default function SuperAdminPanel() {
       </div>
 
       {s && (
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
-          <StatCard label={t("superadmin.patients")} value={s.total_users} icon={Users} tone="from-emerald-500 to-emerald-700" />
-          <StatCard label="Appts / hoy" value={s.total_appointments_today} icon={BarChart3} tone="from-amber-500 to-amber-700" />
-          <StatCard label="Rev / mes" value={`$${Number(s.total_revenue_month || 0).toFixed(0)}`} icon={DollarSign} tone="from-rose-500 to-rose-700" />
+        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4">
+          <StatCard label="Usuarios registrados" value={s.total_users} icon={Users} tone="from-emerald-500 to-emerald-700" />
+          <StatCard label="Pacientes" value={s.total_patients} icon={Users} tone="from-emerald-500 to-emerald-700" />
+          <StatCard label="Médicos" value={s.total_doctors} icon={Users} tone="from-brand-500 to-brand-700" />
+          <StatCard label="Citas hoy" value={s.total_appointments_today} icon={BarChart3} tone="from-amber-500 to-amber-700" />
+          <StatCard label="Citas del mes" value={s.total_appointments_month} icon={BarChart3} tone="from-accent-500 to-accent-700" />
+          {Object.entries(s.revenue_month_by_currency || {}).length ? Object.entries(s.revenue_month_by_currency).map(([currency, amount]) => <StatCard key={currency} label={`Cobros clínicos · ${currency}`} value={new Intl.NumberFormat(undefined, { style: "currency", currency, maximumFractionDigits: 2 }).format(amount)} icon={DollarSign} tone="from-rose-500 to-rose-700" />) : <StatCard label="Cobros clínicos del mes" value="Sin datos" icon={DollarSign} tone="from-rose-500 to-rose-700" />}
         </div>
       )}
 
@@ -229,7 +233,7 @@ export default function SuperAdminPanel() {
             <div>
               <label className="label">{t("superadmin.planLabel")}</label>
               <select className="select" value={form.plan} onChange={(e) => setForm({ ...form, plan: e.target.value })}>
-                {PLAN_OPTIONS.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
+                {(planCatalog.data ?? []).filter((p) => p.is_active).map((p) => <option key={p.code} value={p.code}>{p.name}</option>)}
               </select>
             </div>
             <div className="sm:col-span-2">
@@ -264,7 +268,7 @@ export default function SuperAdminPanel() {
           <div>
             <label className="label">{t("superadmin.plan")}</label>
             <select className="select" value={editForm.plan} onChange={(e) => setEditForm({ ...editForm, plan: e.target.value })}>
-              {PLAN_OPTIONS.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
+              {(planCatalog.data ?? []).filter((p) => p.is_active).map((p) => <option key={p.code} value={p.code}>{p.name}</option>)}
             </select>
           </div>
           <label className="flex items-center gap-3 cursor-pointer select-none text-sm font-semibold">

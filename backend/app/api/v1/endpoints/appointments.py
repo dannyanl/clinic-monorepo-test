@@ -8,16 +8,19 @@ from sqlalchemy.orm import Session, joinedload
 from app.api.v1.dependencies.auth import get_current_active_user, require_permission
 from app.config.settings import settings
 from app.core.audit import log_activity
+from app.core.phi_audit import log_phi, log_phi_batch
 from app.core.permissions import Role
-from app.core.tenant_guard import assert_own_tenant, block_superadmin_phi, tenant_scope_ids
+from app.core.tenant_guard import assert_own_tenant, assert_location_tenant, block_superadmin_phi, tenant_scope_ids
 from app.database.database import get_db
 from app.models import (
     Absence,
     Appointment,
+    ClinicService,
     AppointmentSeries,
     AppointmentStatus,
     AppointmentType,
     Doctor,
+    MedicalRecord,
     Patient,
     User,
 )
@@ -28,6 +31,7 @@ from app.schemas import (
     AppointmentSlot,
     AppointmentUpdate,
 )
+from app.services.saas_billing_service import assert_plan_feature, assert_plan_limit, record_usage
 from app.services.notification_service import (
     send_appointment_cancellation,
     send_appointment_confirmation,
@@ -57,6 +61,11 @@ def _serialize(a: Appointment) -> AppointmentOut:
         appointment_type=getattr(a, "appointment_type", AppointmentType.CONSULTATION),
         duration_minutes=getattr(a, "duration_minutes", 30),
         is_telemedicine=a.is_telemedicine, telemedicine_url=a.telemedicine_url,
+        clinic_service_id=a.clinic_service_id,
+        clinic_service_name_snapshot=a.clinic_service_name_snapshot,
+        clinic_service_duration_snapshot=a.clinic_service_duration_snapshot,
+        clinic_service_price_snapshot=a.clinic_service_price_snapshot,
+        clinic_service_currency_snapshot=a.clinic_service_currency_snapshot,
         doctor_name=a.doctor.user.full_name if a.doctor and a.doctor.user else None,
         patient_name=a.patient.user.full_name if a.patient and a.patient.user else None,
     )
@@ -64,13 +73,19 @@ def _serialize(a: Appointment) -> AppointmentOut:
 
 def _patient_for_user(user: User, db: Session, override_id: int | None) -> Patient:
     if user.role == "patient":
-        p = db.query(Patient).filter(Patient.user_id == user.id).first()
+        p = db.query(Patient).filter(
+            Patient.user_id == user.id,
+            Patient.tenant_id == user.tenant_id,
+            Patient.deleted_at.is_(None),
+        ).first()
         if not p:
             raise HTTPException(404, "Patient profile missing")
         return p
     if not override_id:
         raise HTTPException(400, "patient_id required")
-    p = db.get(Patient, override_id)
+    p = db.query(Patient).filter(
+        Patient.id == override_id, Patient.deleted_at.is_(None)
+    ).first()
     if not p:
         raise HTTPException(404, "Patient not found")
     # Staff may access only their clinic or an active clinic in their network.
@@ -178,6 +193,7 @@ def _make_telemedicine_url(tenant_slug: str | None = None) -> str:
 def slots(
     doctor_id: int, day: str,
     appointment_type: str = Query(AppointmentType.CONSULTATION),
+    clinic_service_id: int | None = Query(None, ge=1),
     db: Session = Depends(get_db),
     me: User = Depends(get_current_active_user),
 ):
@@ -200,8 +216,18 @@ def slots(
     if not schedule:
         return []
 
-    # Use type-specific duration if available
-    duration_min = _resolve_duration(doctor, weekday, appointment_type)
+    # A selected catalog service determines slot duration. Validate tenant ownership
+    # before exposing availability for that service.
+    selected_service = None
+    if clinic_service_id is not None:
+        selected_service = db.query(ClinicService).filter(
+            ClinicService.id == clinic_service_id,
+            ClinicService.tenant_id == doctor.tenant_id,
+            ClinicService.is_active.is_(True),
+        ).first()
+        if not selected_service:
+            raise HTTPException(404, "Active clinic service not found")
+    duration_min = selected_service.duration_minutes if selected_service else _resolve_duration(doctor, weekday, appointment_type)
 
     out: list[AppointmentSlot] = []
     cur = datetime.combine(target_date, schedule.start_time, tzinfo=timezone.utc)
@@ -253,8 +279,12 @@ def create_appointment(payload: AppointmentCreate, request: Request,
     if not doctor:
         raise HTTPException(404, "Doctor not found")
     assert_own_tenant(user, doctor.tenant_id, db)
+    assert_plan_limit(db, doctor.tenant_id, "appointments_month")
 
     patient = _patient_for_user(user, db, payload.patient_id)
+    if patient.tenant_id != doctor.tenant_id:
+        raise HTTPException(403, "Patient and doctor must belong to the same clinic")
+    assert_location_tenant(db, payload.location_id, doctor.tenant_id)
     starts = (
         payload.starts_at.astimezone(timezone.utc)
         if payload.starts_at.tzinfo
@@ -265,6 +295,8 @@ def create_appointment(payload: AppointmentCreate, request: Request,
 
     appt_type = getattr(payload, "appointment_type", AppointmentType.CONSULTATION)
     is_tele = payload.is_telemedicine or appt_type == AppointmentType.TELEMEDICINE
+    if is_tele:
+        assert_plan_feature(db, doctor.tenant_id, "telemedicine")
 
     try:
         appt_type = AppointmentType(appt_type)
@@ -273,7 +305,16 @@ def create_appointment(payload: AppointmentCreate, request: Request,
     is_tele = payload.is_telemedicine or appt_type == AppointmentType.TELEMEDICINE
     if is_tele and not doctor.accepts_telemedicine:
         raise HTTPException(409, "Doctor does not accept telemedicine appointments")
-    duration_min = _resolve_duration(doctor, starts.weekday(), appt_type)
+    selected_service = None
+    if payload.clinic_service_id is not None:
+        selected_service = db.query(ClinicService).filter(
+            ClinicService.id == payload.clinic_service_id,
+            ClinicService.tenant_id == doctor.tenant_id,
+            ClinicService.is_active.is_(True),
+        ).first()
+        if not selected_service:
+            raise HTTPException(404, "Active clinic service not found")
+    duration_min = selected_service.duration_minutes if selected_service else _resolve_duration(doctor, starts.weekday(), appt_type)
     ends = starts + timedelta(minutes=duration_min)
     _validate_booking_window(db, doctor, starts, ends, payload.location_id)
 
@@ -290,6 +331,11 @@ def create_appointment(payload: AppointmentCreate, request: Request,
     appt = Appointment(
         doctor_id=doctor.id, patient_id=patient.id,
         location_id=payload.location_id,
+        clinic_service_id=selected_service.id if selected_service else None,
+        clinic_service_name_snapshot=selected_service.name if selected_service else None,
+        clinic_service_duration_snapshot=selected_service.duration_minutes if selected_service else None,
+        clinic_service_price_snapshot=selected_service.price if selected_service else None,
+        clinic_service_currency_snapshot=selected_service.currency if selected_service else None,
         starts_at=starts, ends_at=ends,
         status=AppointmentStatus.PENDING.value,
         appointment_type=appt_type,
@@ -299,19 +345,20 @@ def create_appointment(payload: AppointmentCreate, request: Request,
         telemedicine_url=tele_url,
         tenant_id=doctor.tenant_id,
     )
-    db.add(appt); db.commit()
+    db.add(appt)
+    db.flush()
+    record_usage(db, doctor.tenant_id, "appointments_month", 1)
+    log_phi(
+        db, user_id=user.id, patient_id=patient.id,
+        action="create", resource="appointment", resource_id=appt.id,
+        tenant_id=appt.tenant_id, request=request,
+    )
     db.refresh(appt)
     a = db.get(Appointment, appt.id, options=[
         joinedload(Appointment.doctor).joinedload(Doctor.user),
         joinedload(Appointment.patient).joinedload(Patient.user),
     ])
 
-    background.add_task(
-        send_appointment_confirmation,
-        a.patient.user.email, a.patient.user.full_name,
-        a.doctor.user.full_name, starts.strftime("%d/%m/%Y %H:%M"),
-        tele_url, a.patient.user_id,
-    )
     log_activity(db, user_id=user.id, action="appointment.create",
                  entity="appointment", entity_id=a.id, request=request)
     return _serialize(a)
@@ -328,7 +375,10 @@ def create_series(payload: AppointmentSeriesCreate, request: Request,
     if not doctor:
         raise HTTPException(404, "Doctor not found")
     assert_own_tenant(user, doctor.tenant_id, db)
+    assert_plan_limit(db, doctor.tenant_id, "appointments_month", payload.occurrences)
     patient = _patient_for_user(user, db, payload.patient_id)
+    if patient.tenant_id != doctor.tenant_id:
+        raise HTTPException(403, "Patient and doctor must belong to the same clinic")
 
     starts = (
         payload.starts_at.astimezone(timezone.utc)
@@ -340,6 +390,8 @@ def create_series(payload: AppointmentSeriesCreate, request: Request,
     except ValueError as exc:
         raise HTTPException(400, "Invalid appointment type") from exc
     is_telemedicine = payload.is_telemedicine or appt_type == AppointmentType.TELEMEDICINE
+    if is_telemedicine:
+        assert_plan_feature(db, doctor.tenant_id, "telemedicine")
     if is_telemedicine and not doctor.accepts_telemedicine:
         raise HTTPException(409, "Doctor does not accept telemedicine appointments")
 
@@ -393,7 +445,19 @@ def create_series(payload: AppointmentSeriesCreate, request: Request,
         db.add(appointment)
         created.append(appointment)
 
-    db.commit()
+    db.flush()
+    record_usage(db, doctor.tenant_id, "appointments_month", len(created))
+    log_phi_batch(
+        db,
+        user_id=user.id,
+        action="create",
+        resource="appointment",
+        request=request,
+        accesses=[
+            {"patient_id": patient.id, "tenant_id": doctor.tenant_id, "resource_id": item.id}
+            for item in created
+        ],
+    )
     log_activity(
         db, user_id=user.id, action="appointment.series_create",
         entity="series", entity_id=series.id, request=request,
@@ -410,6 +474,7 @@ def create_series(payload: AppointmentSeriesCreate, request: Request,
            dependencies=[Depends(require_permission("appointments", "read",
                            Role.ADMIN, Role.DOCTOR, Role.RECEPTIONIST, Role.PATIENT))])
 def list_appointments(
+    request: Request,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_active_user),
     status: str | None = None,
@@ -422,17 +487,24 @@ def list_appointments(
     q = db.query(Appointment).filter(
         Appointment.deleted_at.is_(None),
         Appointment.tenant_id.in_(tenant_scope_ids(user, db)),
+        Appointment.patient.has(Patient.deleted_at.is_(None)),
+        Appointment.doctor.has(Doctor.tenant_id == Appointment.tenant_id),
     ).options(
         joinedload(Appointment.doctor).joinedload(Doctor.user),
         joinedload(Appointment.patient).joinedload(Patient.user),
     )
     if user.role == "patient":
-        p = db.query(Patient).filter(Patient.user_id == user.id).first()
+        p = db.query(Patient).filter(
+            Patient.user_id == user.id, Patient.tenant_id == user.tenant_id,
+            Patient.deleted_at.is_(None),
+        ).first()
         if not p:
             return []
         q = q.filter(Appointment.patient_id == p.id)
     elif user.role == "doctor":
-        d = db.query(Doctor).filter(Doctor.user_id == user.id).first()
+        d = db.query(Doctor).filter(
+            Doctor.user_id == user.id, Doctor.tenant_id == user.tenant_id
+        ).first()
         if not d:
             return []
         q = q.filter(Appointment.doctor_id == d.id)
@@ -445,6 +517,17 @@ def list_appointments(
 
     rows = q.order_by(Appointment.starts_at.desc())\
         .offset((page - 1) * page_size).limit(page_size).all()
+    log_phi_batch(
+        db,
+        user_id=user.id,
+        action="read",
+        resource="appointment",
+        accesses=[
+            {"patient_id": item.patient_id, "tenant_id": item.tenant_id, "resource_id": item.id}
+            for item in rows
+        ],
+        request=request,
+    )
     return [_serialize(a) for a in rows]
 
 
@@ -453,6 +536,7 @@ def list_appointments(
                            Role.ADMIN, Role.DOCTOR, Role.RECEPTIONIST, Role.PATIENT))])
 def get_appointment(
     appt_id: int,
+    request: Request,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_active_user),
 ):
@@ -461,17 +545,24 @@ def get_appointment(
         Appointment.id == appt_id,
         Appointment.deleted_at.is_(None),
         Appointment.tenant_id.in_(tenant_scope_ids(user, db)),
+        Appointment.patient.has(Patient.deleted_at.is_(None)),
+        Appointment.doctor.has(Doctor.tenant_id == Appointment.tenant_id),
     ).options(
         joinedload(Appointment.doctor).joinedload(Doctor.user),
         joinedload(Appointment.patient).joinedload(Patient.user),
     )
     if user.role == "patient":
-        patient = db.query(Patient).filter(Patient.user_id == user.id).first()
+        patient = db.query(Patient).filter(
+            Patient.user_id == user.id, Patient.tenant_id == user.tenant_id,
+            Patient.deleted_at.is_(None),
+        ).first()
         if not patient:
             raise HTTPException(404, "Appointment not found")
         query = query.filter(Appointment.patient_id == patient.id)
     elif user.role == "doctor":
-        doctor = db.query(Doctor).filter(Doctor.user_id == user.id).first()
+        doctor = db.query(Doctor).filter(
+            Doctor.user_id == user.id, Doctor.tenant_id == user.tenant_id
+        ).first()
         if not doctor:
             raise HTTPException(404, "Appointment not found")
         query = query.filter(Appointment.doctor_id == doctor.id)
@@ -479,6 +570,11 @@ def get_appointment(
     appointment = query.first()
     if not appointment:
         raise HTTPException(404, "Appointment not found")
+    log_phi(
+        db, user_id=user.id, patient_id=appointment.patient_id,
+        action="read", resource="appointment", resource_id=appointment.id,
+        tenant_id=appointment.tenant_id, request=request,
+    )
     return _serialize(appointment)
 
 
@@ -494,16 +590,23 @@ def update_appointment(appt_id: int, payload: AppointmentUpdate,
         joinedload(Appointment.doctor).joinedload(Doctor.user),
         joinedload(Appointment.patient).joinedload(Patient.user),
     ])
-    if not a:
+    if not a or a.deleted_at is not None:
         raise HTTPException(404, "Not found")
     assert_own_tenant(user, a.tenant_id, db)
+    if (not a.patient or a.patient.deleted_at is not None
+            or a.patient.tenant_id != a.tenant_id
+            or not a.doctor or a.doctor.tenant_id != a.tenant_id):
+        raise HTTPException(404, "Appointment not found")
 
     data = payload.model_dump(exclude_unset=True)
     if not data:
         raise HTTPException(400, "No appointment changes supplied")
 
     if user.role == "patient":
-        patient = db.query(Patient).filter(Patient.user_id == user.id).first()
+        patient = db.query(Patient).filter(
+            Patient.user_id == user.id, Patient.tenant_id == user.tenant_id,
+            Patient.deleted_at.is_(None),
+        ).first()
         if not patient or patient.id != a.patient_id:
             raise HTTPException(403, "Forbidden")
         if set(data) != {"status"} or data.get("status") != AppointmentStatus.CANCELLED.value:
@@ -527,8 +630,8 @@ def update_appointment(appt_id: int, payload: AppointmentUpdate,
                 AppointmentStatus.CONFIRMED, AppointmentStatus.CANCELLED,
             },
             AppointmentStatus.CONFIRMED: {
-                AppointmentStatus.CHECKED_IN, AppointmentStatus.COMPLETED,
-                AppointmentStatus.NO_SHOW, AppointmentStatus.CANCELLED,
+                AppointmentStatus.CHECKED_IN, AppointmentStatus.NO_SHOW,
+                AppointmentStatus.CANCELLED,
             },
             AppointmentStatus.CHECKED_IN: {
                 AppointmentStatus.COMPLETED, AppointmentStatus.NO_SHOW,
@@ -544,6 +647,16 @@ def update_appointment(appt_id: int, payload: AppointmentUpdate,
             AppointmentStatus.CONFIRMED, AppointmentStatus.CANCELLED,
         }:
             raise HTTPException(403, "Receptionists cannot complete or close appointments")
+        if new_status == AppointmentStatus.COMPLETED:
+            if current_status != AppointmentStatus.CHECKED_IN:
+                raise HTTPException(409, "Check in the appointment before completing the clinical encounter")
+            record_exists = db.query(MedicalRecord.id).filter(
+                MedicalRecord.appointment_id == a.id,
+                MedicalRecord.patient_id == a.patient_id,
+                MedicalRecord.doctor_id == a.doctor_id,
+            ).first()
+            if not record_exists:
+                raise HTTPException(409, "Save the clinical record before completing the appointment")
         data["status"] = new_status.value
 
     if any(key in data and data[key] is None for key in ("starts_at", "appointment_type", "is_telemedicine")):
@@ -596,9 +709,23 @@ def update_appointment(appt_id: int, payload: AppointmentUpdate,
     if "status" in data and data["status"] is not None:
         a.status = data["status"]
 
-    db.commit()
+    log_phi(
+        db, user_id=user.id, patient_id=a.patient_id,
+        action="update", resource="appointment", resource_id=a.id,
+        tenant_id=a.tenant_id, request=request,
+    )
     db.refresh(a)
 
+    if (
+        data.get("status") == AppointmentStatus.CONFIRMED.value
+        and previous_status != AppointmentStatus.CONFIRMED.value
+    ):
+        background.add_task(
+            send_appointment_confirmation,
+            a.patient.user.email, a.patient.user.full_name,
+            a.doctor.user.full_name, a.starts_at.strftime("%d/%m/%Y %H:%M"),
+            a.telemedicine_url, a.patient.user_id,
+        )
     if (
         data.get("status") == AppointmentStatus.CANCELLED.value
         and previous_status != AppointmentStatus.CANCELLED.value
@@ -609,7 +736,8 @@ def update_appointment(appt_id: int, payload: AppointmentUpdate,
             a.starts_at.strftime("%d/%m/%Y %H:%M"), a.patient.user_id,
         )
     log_activity(db, user_id=user.id, action="appointment.update",
-                 entity="appointment", entity_id=a.id, request=request, metadata=data)
+                 entity="appointment", entity_id=a.id, request=request,
+                 metadata={"changed_fields": sorted(data.keys())})
     return _serialize(a)
 
 
@@ -627,6 +755,10 @@ def check_in(appt_id: int, request: Request,
     if not a or a.deleted_at is not None:
         raise HTTPException(404, "Not found")
     assert_own_tenant(user, a.tenant_id, db)
+    if (not a.patient or a.patient.deleted_at is not None
+            or a.patient.tenant_id != a.tenant_id
+            or not a.doctor or a.doctor.tenant_id != a.tenant_id):
+        raise HTTPException(404, "Appointment not found")
     if user.role == "doctor" and (not a.doctor or a.doctor.user_id != user.id):
         raise HTTPException(403, "Doctors may only check in their own appointments")
     if a.status == AppointmentStatus.CHECKED_IN.value:
@@ -634,7 +766,11 @@ def check_in(appt_id: int, request: Request,
     if a.status != AppointmentStatus.CONFIRMED.value:
         raise HTTPException(409, "Only confirmed appointments can be checked in")
     a.status = AppointmentStatus.CHECKED_IN.value
-    db.commit()
+    log_phi(
+        db, user_id=user.id, patient_id=a.patient_id,
+        action="update", resource="appointment", resource_id=a.id,
+        tenant_id=a.tenant_id, request=request,
+    )
     db.refresh(a)
     log_activity(db, user_id=user.id, action="appointment.check_in",
                  entity="appointment", entity_id=a.id, request=request)
@@ -655,9 +791,16 @@ def delete_appointment(appt_id: int, request: Request, background: BackgroundTas
     if not a or a.deleted_at is not None:
         raise HTTPException(404, "Not found")
     assert_own_tenant(user, a.tenant_id, db)
+    if (not a.patient or a.patient.deleted_at is not None
+            or a.patient.tenant_id != a.tenant_id
+            or not a.doctor or a.doctor.tenant_id != a.tenant_id):
+        raise HTTPException(404, "Appointment not found")
 
     if user.role == "patient":
-        patient = db.query(Patient).filter(Patient.user_id == user.id).first()
+        patient = db.query(Patient).filter(
+            Patient.user_id == user.id, Patient.tenant_id == user.tenant_id,
+            Patient.deleted_at.is_(None),
+        ).first()
         if not patient or patient.id != a.patient_id:
             raise HTTPException(403, "Forbidden")
     if user.role == "doctor" and (not a.doctor or a.doctor.user_id != user.id):
@@ -675,7 +818,11 @@ def delete_appointment(appt_id: int, request: Request, background: BackgroundTas
     # Staff deletion is a soft hide, but never physically removes the record.
     if user.role != "patient":
         a.deleted_at = datetime.now(timezone.utc)
-    db.commit()
+    log_phi(
+        db, user_id=user.id, patient_id=a.patient_id,
+        action="delete", resource="appointment", resource_id=a.id,
+        tenant_id=a.tenant_id, request=request,
+    )
     background.add_task(
         send_appointment_cancellation,
         a.patient.user.email, a.patient.user.full_name,
