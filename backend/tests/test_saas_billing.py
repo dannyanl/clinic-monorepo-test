@@ -556,3 +556,150 @@ def test_plan_change_rejects_target_limits_below_current_usage(client, monkeypat
     assert response.status_code == 409, response.text
     assert response.json()["detail"]["code"] == "plan_limit_conflict"
     assert any(item["metric"] == "staff" for item in response.json()["detail"]["conflicts"])
+
+
+def test_stripe_webhook_payment_retry_duplicate_and_out_of_order_events(client, monkeypatch):
+    import stripe
+    from app.config.settings import settings
+    from app.models import SaaSInvoice
+
+    db = SessionLocal()
+    try:
+        tenant = _tenant(db)
+        plan = SaaSPlan(
+            code=f"webhook-lifecycle-{uuid4().hex[:8]}", name="Lifecycle Plan",
+            currency="USD", monthly_price_cents=3900, yearly_price_cents=39000,
+            max_staff=10, max_doctors=5, max_patients=1000,
+            max_appointments_month=2000, features=[], is_active=True,
+        )
+        db.add(plan)
+        db.flush()
+        subscription = SaaSSubscription(
+            tenant_id=tenant.id, plan_id=plan.id, provider="stripe",
+            provider_subscription_id=f"sub_{uuid4().hex}",
+            status="active", billing_interval="month",
+            plan_code_snapshot=plan.code, plan_name_snapshot=plan.name,
+            currency="USD", unit_amount_cents=3900, last_event_created=100,
+        )
+        db.add(subscription)
+        db.commit()
+        subscription_id = subscription.id
+        stripe_subscription_id = subscription.provider_subscription_id
+        tenant_id = tenant.id
+        plan_code = plan.code
+    finally:
+        db.close()
+
+    monkeypatch.setattr(settings, "STRIPE_SAAS_WEBHOOK_SECRET", "whsec_lifecycle_test")
+    current_event = {}
+
+    def construct_event(**kwargs):
+        return current_event
+
+    monkeypatch.setattr(stripe.Webhook, "construct_event", construct_event)
+
+    def send(event_id, event_type, created, obj):
+        current_event.clear()
+        current_event.update({
+            "id": event_id,
+            "type": event_type,
+            "created": created,
+            "data": {"object": obj},
+        })
+        return client.post(
+            "/api/v1/billing/webhook/stripe",
+            content=b"{}",
+            headers={"Stripe-Signature": "test-signature"},
+        )
+
+    failed_invoice = {
+        "id": f"in_{uuid4().hex}", "subscription": stripe_subscription_id,
+        "number": "INV-RETRY-1", "amount_due": 3900, "amount_paid": 0,
+        "currency": "usd",
+    }
+    failed = send(f"evt_failed_{uuid4().hex}", "invoice.payment_failed", 200, failed_invoice)
+    assert failed.status_code == 200, failed.text
+
+    check = SessionLocal()
+    try:
+        saved = check.get(SaaSSubscription, subscription_id)
+        invoice = check.query(SaaSInvoice).filter(
+            SaaSInvoice.provider_invoice_id == failed_invoice["id"]
+        ).one()
+        assert saved.status == "past_due"
+        assert invoice.status == "open"
+    finally:
+        check.close()
+
+    paid = send(f"evt_paid_{uuid4().hex}", "invoice.paid", 300, {
+        **failed_invoice, "amount_paid": 3900,
+    })
+    assert paid.status_code == 200, paid.text
+
+    check = SessionLocal()
+    try:
+        saved = check.get(SaaSSubscription, subscription_id)
+        invoice = check.query(SaaSInvoice).filter(
+            SaaSInvoice.provider_invoice_id == failed_invoice["id"]
+        ).one()
+        assert saved.status == "active"
+        assert saved.last_event_created == 300
+        assert invoice.status == "paid"
+        assert invoice.amount_paid_cents == 3900
+    finally:
+        check.close()
+
+    duplicate_id = f"evt_duplicate_{uuid4().hex}"
+    first = send(duplicate_id, "invoice.paid", 310, {
+        **failed_invoice, "amount_paid": 3900,
+    })
+    duplicate = send(duplicate_id, "invoice.payment_failed", 320, failed_invoice)
+    assert first.status_code == 200
+    assert duplicate.status_code == 200
+    assert duplicate.json()["duplicate"] is True
+
+    stale = send(f"evt_stale_{uuid4().hex}", "invoice.payment_failed", 250, failed_invoice)
+    assert stale.status_code == 200, stale.text
+
+    check = SessionLocal()
+    try:
+        saved = check.get(SaaSSubscription, subscription_id)
+        invoice = check.query(SaaSInvoice).filter(
+            SaaSInvoice.provider_invoice_id == failed_invoice["id"]
+        ).one()
+        assert saved.status == "active"
+        assert saved.last_event_created == 310
+        assert invoice.status == "paid"
+        assert invoice.last_event_created == 310
+    finally:
+        check.close()
+
+    canceled = send(f"evt_canceled_{uuid4().hex}", "customer.subscription.deleted", 500, {
+        "id": stripe_subscription_id, "customer": "cus_lifecycle",
+        "status": "canceled", "cancel_at_period_end": False,
+        "metadata": {"saas_subscription_id": str(subscription_id)},
+        "items": {"data": [{
+            "price": {
+                "metadata": {"plan_code": plan_code},
+                "unit_amount": 3900, "currency": "usd",
+                "recurring": {"interval": "month"},
+            }
+        }]},
+    })
+    assert canceled.status_code == 200, canceled.text
+
+    stale_update = send(f"evt_old_update_{uuid4().hex}", "customer.subscription.updated", 450, {
+        "id": stripe_subscription_id, "status": "active",
+        "metadata": {"saas_subscription_id": str(subscription_id)},
+    })
+    assert stale_update.status_code == 200, stale_update.text
+
+    check = SessionLocal()
+    try:
+        saved = check.get(SaaSSubscription, subscription_id)
+        tenant = check.get(Tenant, tenant_id)
+        assert saved.status == "canceled"
+        assert saved.last_event_created == 500
+        assert tenant.plan == "starter"
+    finally:
+        check.close()
