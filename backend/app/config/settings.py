@@ -46,6 +46,9 @@ class Settings(BaseSettings):
     PAYPAL_CLIENT_SECRET: str | None = None
     PAYPAL_WEBHOOK_ID: str | None = None
     UPLOAD_DIR: str = "./uploads"
+    # Must only be enabled when UPLOAD_DIR is backed by verified durable,
+    # private storage with a separate backup/restore procedure.
+    UPLOAD_STORAGE_DURABLE: bool = False
     MAX_UPLOAD_MB: int = 15
     TELEMEDICINE_BASE_URL: str = "https://meet.jit.si"
     SENTRY_DSN: str | None = None
