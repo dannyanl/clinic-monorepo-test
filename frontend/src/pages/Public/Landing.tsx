@@ -252,7 +252,7 @@ export default function Landing() {
               <p className="text-center text-sm text-ink-500" role="status">Loading current plan information…</p>
             ) : plansUnavailable ? (
               <p className="text-center text-sm text-ink-500" role="status">
-                Plan information is temporarily unavailable. Starter registration remains available; confirm current limits after sign-in.
+                Plan information is temporarily unavailable. Registration is paused until the active catalog can be verified.
               </p>
             ) : plans.length === 0 ? (
               <p className="text-center text-sm text-ink-500" role="status">No plans are currently published.</p>
@@ -340,7 +340,11 @@ export default function Landing() {
                   Review the platform capabilities and create a Starter account. Paid-plan sales and product demonstrations will be enabled after official contact details are confirmed.
                 </p>
                 <div className="mt-8 flex justify-center">
-                  <Link to="/register" className="btn-lg bg-white text-brand-700 hover:bg-ink-50">Create a Starter account <ArrowRight className="w-4 h-4" /></Link>
+                  {starterIsFree ? (
+                    <Link to="/register" className="btn-lg bg-white text-brand-700 hover:bg-ink-50">Create a Starter account <ArrowRight className="w-4 h-4" /></Link>
+                  ) : (
+                    <span className="text-sm text-white/90" role="status">Starter registration is currently unavailable.</span>
+                  )}
                 </div>
               </div>
             </div>
