@@ -573,6 +573,21 @@ async def stripe_saas_webhook(
         if subscription and _is_newer_stripe_event(event_created, subscription.last_event_created):
             subscription.provider_customer_id = str(obj.get("customer") or subscription.provider_customer_id or "") or None
             subscription.provider_subscription_id = str(obj.get("id") or subscription.provider_subscription_id or "") or None
+            remote_items = ((obj.get("items") or {}).get("data") or [])
+            if remote_items:
+                remote_price = remote_items[0].get("price") or {}
+                price_metadata = remote_price.get("metadata") or {}
+                remote_plan_code = price_metadata.get("plan_code")
+                remote_plan = db.query(SaaSPlan).filter(SaaSPlan.code == remote_plan_code).first() if remote_plan_code else None
+                if remote_plan:
+                    subscription.plan_id = remote_plan.id
+                    subscription.plan_code_snapshot = remote_plan.code
+                    subscription.plan_name_snapshot = remote_plan.name
+                    subscription.currency = str(remote_price.get("currency") or remote_plan.currency).upper()
+                    subscription.unit_amount_cents = int(remote_price.get("unit_amount") or subscription.unit_amount_cents or 0)
+                    recurring = remote_price.get("recurring") or {}
+                    if recurring.get("interval") in {"month", "year"}:
+                        subscription.billing_interval = recurring["interval"]
             subscription.status = str(obj.get("status") or ("canceled" if event_type.endswith("deleted") else subscription.status))
             subscription.cancel_at_period_end = bool(obj.get("cancel_at_period_end", False))
             subscription.current_period_start = datetime.fromtimestamp(obj["current_period_start"], timezone.utc) if obj.get("current_period_start") else subscription.current_period_start
