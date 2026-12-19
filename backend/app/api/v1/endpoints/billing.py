@@ -200,10 +200,18 @@ def create_checkout(
     if amount is None:
         raise HTTPException(409, "This plan is not configured for online purchase yet")
 
+    if existing and existing.status == "incomplete" and not existing.provider_subscription_id and (
+        existing.plan_code_snapshot != plan.code or existing.billing_interval != payload.interval
+    ):
+        raise HTTPException(409, "Retry the pending checkout with the same plan and billing interval")
+
     if existing and (
         existing.provider_subscription_id
-        or existing.status not in {"active", "trialing"}
-        or existing.plan.monthly_price_cents != 0
+        or existing.status not in {"incomplete", "active", "trialing"}
+        or (
+            existing.status in {"active", "trialing"}
+            and existing.plan.monthly_price_cents != 0
+        )
     ):
         raise HTTPException(409, "A paid subscription already exists; manage it through the billing portal")
 
