@@ -125,7 +125,8 @@ Suggested internal severity model (targets remain unset until staffing approval)
 
 Implemented in this phase:
 - The public plan cards load active catalog values from `GET /billing/plans`; stale hardcoded prices and capacities are no longer presented as live plan terms.
-- If the catalog cannot be reached, the page says plan information is unavailable instead of silently displaying stale limits.
+- If the catalog cannot be reached, the page says plan information is unavailable and pauses Starter registration instead of silently displaying stale limits.
+- Every Starter registration CTA is gated by the live Starter plan being active and zero-priced; unknown catalog feature codes are not advertised as capabilities.
 - Paid-plan enrollment remains unavailable because no verified sales channel is published.
 - The static privacy and terms routes no longer publish invented company names, email addresses, jurisdiction-specific retention periods, legal conclusions or unsupported HIPAA/GDPR claims.
 - Those routes explicitly state that the documents are pending approval and are not contracts or privacy notices.
