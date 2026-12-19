@@ -34,13 +34,13 @@ page.on("response", (response) => {
 try {
   // Protected routes must redirect unauthenticated visitors to sign-in.
   await page.goto("http://127.0.0.1:5173/dashboard", { waitUntil: "domcontentloaded" });
-  await page.waitForURL(/\\/login(?:\\?.*)?$/, { timeout: 10000 });
+  await page.waitForURL(/\/login(?:\?.*)?$/, { timeout: 10000 });
 
   await page.goto("http://127.0.0.1:5173/login", { waitUntil: "domcontentloaded" });
   await page.locator('input[type="email"]').fill("admin@clinic.app");
   await page.locator('input[type="password"]').fill("DemoAdmin!123");
   await page.locator('form button[type="submit"]').click();
-  await page.waitForURL(/\\/(dashboard|onboarding)(?:\\?.*)?$/, { timeout: 30000 });
+  await page.waitForURL(/\/(dashboard|onboarding)(?:\?.*)?$/, { timeout: 30000 });
   if (!["/dashboard", "/onboarding"].includes(new URL(page.url()).pathname)) {
     const body = (await page.locator("body").innerText()).slice(0, 2000);
     throw new Error(JSON.stringify({
