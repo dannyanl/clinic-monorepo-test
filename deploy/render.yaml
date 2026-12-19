@@ -23,8 +23,10 @@ services:
         generateValue: true
       - key: SIGNED_LINK_SECRET
         generateValue: true
+      # Must be generated as a valid Fernet key, not an arbitrary secret.
+      # Generate with: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
       - key: TOTP_ENCRYPTION_KEY
-        generateValue: true
+        sync: false
       - key: DATABASE_URL
         sync: false
       - key: REDIS_URL
