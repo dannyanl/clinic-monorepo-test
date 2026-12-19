@@ -32,11 +32,15 @@ page.on("response", (response) => {
 });
 
 try {
+  // Protected routes must redirect unauthenticated visitors to sign-in.
+  await page.goto("http://127.0.0.1:5173/dashboard", { waitUntil: "domcontentloaded" });
+  await page.waitForURL(/\\/login(?:\\?.*)?$/, { timeout: 10000 });
+
   await page.goto("http://127.0.0.1:5173/login", { waitUntil: "domcontentloaded" });
   await page.locator('input[type="email"]').fill("admin@clinic.app");
   await page.locator('input[type="password"]').fill("DemoAdmin!123");
   await page.locator('form button[type="submit"]').click();
-  await page.waitForTimeout(3000);
+  await page.waitForURL(/\\/(dashboard|onboarding)(?:\\?.*)?$/, { timeout: 30000 });
   if (!["/dashboard", "/onboarding"].includes(new URL(page.url()).pathname)) {
     const body = (await page.locator("body").innerText()).slice(0, 2000);
     throw new Error(JSON.stringify({
@@ -81,6 +85,7 @@ try {
     throw new Error("Mobile navigation did not restore background scrolling");
   }
 
+  await page.goto("http://127.0.0.1:5173/dashboard", { waitUntil: "domcontentloaded" });
   for (const width of [320, 360, 390, 430, 768, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     await assertNoHorizontalOverflow(`dashboard at ${width}px`);
@@ -88,8 +93,12 @@ try {
 
   await checkResponsiveRoute("/login", "login page");
   await checkResponsiveRoute("/", "public landing page");
+  const serverErrors = apiResponses.filter((response) => response.status >= 500);
+  if (serverErrors.length) {
+    throw new Error("API server errors during browser acceptance: " + JSON.stringify(serverErrors));
+  }
   if (pageErrors.length) throw new Error("Browser runtime errors: " + pageErrors.join(" | "));
-  console.log("Browser acceptance smoke passed: login, onboarding, billing, responsive overflow and mobile navigation.");
+  console.log("Browser acceptance smoke passed: protected-route redirect, login, onboarding, billing, responsive overflow, mobile navigation and API error checks.");
 } finally {
   await browser.close();
 }
