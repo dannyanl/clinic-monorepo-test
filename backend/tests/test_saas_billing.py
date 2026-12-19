@@ -313,7 +313,10 @@ def test_checkout_provider_failure_keeps_subscription_retryable(client, monkeypa
     assert login.status_code == 200, login.text
     headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
 
+    attempts = []
+
     def fail_checkout(**kwargs):
+        attempts.append(kwargs)
         raise RuntimeError("simulated Stripe network failure")
 
     monkeypatch.setattr(settings, "STRIPE_SECRET_KEY", "sk_test_checkout_failure")
@@ -339,6 +342,23 @@ def test_checkout_provider_failure_keeps_subscription_retryable(client, monkeypa
         assert subscription.checkout_session_id is None
     finally:
         check.close()
+
+    def retry_checkout(**kwargs):
+        attempts.append(kwargs)
+        return type("StripeCheckoutSession", (), {
+            "id": "cs_retry_success", "url": "https://checkout.stripe.test/session"
+        })()
+
+    monkeypatch.setattr(stripe.checkout.Session, "create", retry_checkout)
+    retry = client.post(
+        "/api/v1/billing/checkout",
+        headers=headers,
+        json={"plan_code": plan_code, "interval": "month"},
+    )
+    assert retry.status_code == 200, retry.text
+    assert retry.json()["checkout_url"] == "https://checkout.stripe.test/session"
+    assert len(attempts) == 2
+    assert attempts[0]["idempotency_key"] == attempts[1]["idempotency_key"]
 
 
 def test_expired_checkout_webhook_respects_event_order(client, monkeypatch):
