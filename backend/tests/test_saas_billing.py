@@ -278,7 +278,8 @@ def test_stripe_webhook_ordering_rejects_older_events_and_accepts_newer_events()
     assert _is_newer_stripe_event(200, 100) is True
     assert _is_newer_stripe_event(99, 100) is False
     assert _is_newer_stripe_event(100, None) is True
-    assert _is_newer_stripe_event(100, 100) is True
+    assert _is_newer_stripe_event(101, 100) is True
+    assert _is_newer_stripe_event(100, 100) is False
 
 
 def test_checkout_provider_failure_keeps_subscription_retryable(client, monkeypatch):
