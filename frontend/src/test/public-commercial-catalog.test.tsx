@@ -46,8 +46,7 @@ describe("public commercial catalog", () => {
     } as never);
     render(<MemoryRouter><Landing /></MemoryRouter>);
 
-    const unavailableMessages = await screen.findAllByText(/Starter registration is currently unavailable/);
-    expect(unavailableMessages).toHaveLength(2);
+    expect(await screen.findByText(/Starter registration is currently unavailable/)).toBeInTheDocument();
     expect(screen.queryByText(/Try free for 14 days|free trial/i)).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Create a Starter account/ })).not.toBeInTheDocument();
     expect(screen.getByText("Price not configured")).toBeInTheDocument();
