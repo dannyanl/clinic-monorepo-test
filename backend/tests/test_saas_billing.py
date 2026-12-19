@@ -409,3 +409,150 @@ def test_expired_checkout_webhook_respects_event_order(client, monkeypatch):
         assert subscription.last_event_created == 300
     finally:
         check.close()
+
+
+def test_paid_clinic_admin_can_change_plan_with_proration(client, monkeypatch):
+    import stripe
+    from app.config.settings import settings
+
+    email = f"billing-plan-change-{uuid4().hex}@clinic.app"
+    db = SessionLocal()
+    try:
+        tenant = _tenant(db)
+        current = SaaSPlan(
+            code=f"current-{uuid4().hex[:8]}", name="Current",
+            currency="USD", monthly_price_cents=2900, yearly_price_cents=29000,
+            max_staff=5, max_doctors=3, max_patients=500,
+            max_appointments_month=1000, features=[], is_active=True,
+        )
+        target = SaaSPlan(
+            code=f"target-{uuid4().hex[:8]}", name="Target",
+            currency="USD", monthly_price_cents=4900, yearly_price_cents=49000,
+            max_staff=20, max_doctors=10, max_patients=2000,
+            max_appointments_month=5000, features=[], is_active=True,
+        )
+        user = User(
+            email=email, full_name="Plan Change Admin",
+            hashed_password=hash_password("PlanChangePassword123!"),
+            role="admin", tenant_id=tenant.id, is_active=True, email_verified=True,
+        )
+        db.add_all([current, target, user])
+        db.flush()
+        subscription = SaaSSubscription(
+            tenant_id=tenant.id, plan_id=current.id, provider="stripe",
+            provider_subscription_id=f"sub_{uuid4().hex}",
+            status="active", billing_interval="month",
+            plan_code_snapshot=current.code, plan_name_snapshot=current.name,
+            currency="USD", unit_amount_cents=2900,
+        )
+        db.add(subscription)
+        db.commit()
+        target_code = target.code
+    finally:
+        db.close()
+
+    login = client.post("/api/v1/auth/login", json={
+        "email": email, "password": "PlanChangePassword123!",
+    })
+    assert login.status_code == 200, login.text
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+    monkeypatch.setattr(settings, "STRIPE_SECRET_KEY", "sk_test_plan_change")
+    monkeypatch.setattr(
+        stripe.Subscription, "retrieve",
+        lambda *args, **kwargs: {"items": {"data": [
+            {"id": "si_existing", "price": {"product": "prod_clinix"}}
+        ]}},
+    )
+    monkeypatch.setattr(stripe.Price, "create", lambda **kwargs: {"id": "price_new"})
+    calls = {}
+
+    def modify(subscription_id, **kwargs):
+        calls["subscription_id"] = subscription_id
+        calls.update(kwargs)
+        return {"status": "active", "cancel_at_period_end": False}
+
+    monkeypatch.setattr(stripe.Subscription, "modify", modify)
+
+    response = client.post(
+        "/api/v1/billing/change-plan",
+        headers=headers,
+        json={"plan_code": target_code, "interval": "year"},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["plan_code"] == target_code
+    assert body["billing_interval"] == "year"
+    assert body["unit_amount_cents"] == 49000
+    assert body["proration_behavior"] == "create_prorations"
+    assert calls["items"] == [{"id": "si_existing", "price": "price_new"}]
+    assert calls["proration_behavior"] == "create_prorations"
+
+    check = SessionLocal()
+    try:
+        saved = check.query(SaaSSubscription).filter(
+            SaaSSubscription.provider_subscription_id == calls["subscription_id"]
+        ).one()
+        assert saved.plan_code_snapshot == target_code
+        assert saved.plan_name_snapshot == "Target"
+        assert saved.billing_interval == "year"
+        assert saved.unit_amount_cents == 49000
+    finally:
+        check.close()
+
+
+def test_plan_change_rejects_target_limits_below_current_usage(client, monkeypatch):
+    email = f"billing-plan-limit-{uuid4().hex}@clinic.app"
+    db = SessionLocal()
+    try:
+        tenant = _tenant(db)
+        current = SaaSPlan(
+            code=f"current-{uuid4().hex[:8]}", name="Current",
+            currency="USD", monthly_price_cents=2900, yearly_price_cents=29000,
+            max_staff=10, max_doctors=5, max_patients=500,
+            max_appointments_month=1000, features=[], is_active=True,
+        )
+        target = SaaSPlan(
+            code=f"tiny-{uuid4().hex[:8]}", name="Tiny",
+            currency="USD", monthly_price_cents=1900, yearly_price_cents=19000,
+            max_staff=1, max_doctors=1, max_patients=1,
+            max_appointments_month=1, features=[], is_active=True,
+        )
+        user = User(
+            email=email, full_name="Limit Admin",
+            hashed_password=hash_password("LimitAdminPassword123!"),
+            role="admin", tenant_id=tenant.id, is_active=True, email_verified=True,
+        )
+        extra = User(
+            email=f"extra-{uuid4().hex}@clinic.app", full_name="Extra Staff",
+            hashed_password="unused", role="receptionist", tenant_id=tenant.id,
+            is_active=True,
+        )
+        db.add_all([current, target, user, extra])
+        db.flush()
+        db.add(SaaSSubscription(
+            tenant_id=tenant.id, plan_id=current.id, provider="stripe",
+            provider_subscription_id=f"sub_{uuid4().hex}",
+            status="active", billing_interval="month",
+            plan_code_snapshot=current.code, plan_name_snapshot=current.name,
+            currency="USD", unit_amount_cents=2900,
+        ))
+        db.commit()
+        target_code = target.code
+    finally:
+        db.close()
+
+    login = client.post("/api/v1/auth/login", json={
+        "email": email, "password": "LimitAdminPassword123!",
+    })
+    assert login.status_code == 200, login.text
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+    response = client.post(
+        "/api/v1/billing/change-plan",
+        headers=headers,
+        json={"plan_code": target_code, "interval": "month"},
+    )
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"]["code"] == "plan_limit_conflict"
+    assert any(item["metric"] == "staff" for item in response.json()["detail"]["conflicts"])
