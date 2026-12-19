@@ -521,8 +521,8 @@ def update_plan(
 
 
 def _is_newer_stripe_event(incoming_created: int, stored_created: int | None) -> bool:
-    """Only let an event at least as recent as the stored event mutate billing state."""
-    return incoming_created >= (stored_created or 0)
+    """Reject older and same-second events because Stripe's created field has second precision."""
+    return stored_created is None or incoming_created > stored_created
 
 
 def _claim_billing_event(db: Session, event_id: str, event_type: str) -> bool:
