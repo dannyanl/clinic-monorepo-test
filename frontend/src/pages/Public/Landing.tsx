@@ -66,8 +66,6 @@ const FEATURE_LABELS: Record<string, string> = {
   telemedicine: "Telemedicine workflows",
   inventory: "Inventory workflows",
   insurance: "Insurance claim workflows",
-  custom_domains: "Custom domains",
-  priority_support: "Priority support",
 };
 
 const capacityLabel = (value: number | null, unit: string, planCode: string) =>
