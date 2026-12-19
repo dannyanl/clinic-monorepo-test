@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   ArrowRight, BarChart3, Building2, CalendarDays, Check, ClipboardList,
@@ -7,6 +8,7 @@ import {
 import MarketingNav from "../../components/marketing/MarketingNav";
 import MarketingFooter from "../../components/marketing/MarketingFooter";
 import { useI18n } from "../../i18n";
+import api from "../../services/api";
 
 const FEATURES = [
   {
@@ -41,46 +43,47 @@ const FEATURES = [
   },
 ];
 
-const PLANS = [
-  {
-    name: "Starter",
-    audience: "For independent practices and small teams getting started.",
-    price: "Free",
-    interval: "No subscription charge",
-    limits: ["5 team members", "2 doctors", "250 patients", "500 appointments per month"],
-    features: ["Patient management", "Appointment scheduling", "Medical records"],
-    action: "Create a Starter account",
-    href: "/register",
-    primary: true,
-  },
-  {
-    name: "Professional",
-    audience: "For growing clinics that need more capacity and clinical workflows.",
-    price: "Contact sales",
-    interval: "Monthly and annual billing",
-    limits: ["20 team members", "10 doctors", "2,500 patients", "5,000 appointments per month"],
-    features: ["Everything in Starter", "Operational reports", "Telemedicine"],
-    action: "Sales contact not published",
-  },
-  {
-    name: "Business",
-    audience: "For larger organizations coordinating several teams or locations.",
-    price: "Contact sales",
-    interval: "Monthly and annual billing",
-    limits: ["100 team members", "50 doctors", "25,000 patients", "50,000 appointments per month"],
-    features: ["Everything in Professional", "Inventory workflows", "Insurance claims workflows"],
-    action: "Sales contact not published",
-  },
-  {
-    name: "Enterprise",
-    audience: "For healthcare groups with tailored operational requirements.",
-    price: "Custom",
-    interval: "Commercial agreement",
-    limits: ["Negotiated capacity", "Multi-organization workflows", "Dedicated onboarding discussion"],
-    features: ["Everything in Business", "Capacity and scope agreed by proposal"],
-    action: "Sales contact not published",
-  },
-];
+type PublicPlan = {
+  id: number;
+  code: string;
+  name: string;
+  description?: string | null;
+  currency: string;
+  monthly_price_cents: number | null;
+  yearly_price_cents: number | null;
+  max_staff: number | null;
+  max_doctors: number | null;
+  max_patients: number | null;
+  max_appointments_month: number | null;
+  features: string[];
+};
+
+const FEATURE_LABELS: Record<string, string> = {
+  patient_management: "Patient management",
+  appointments: "Appointment scheduling",
+  medical_records: "Medical records",
+  reports: "Operational reports",
+  telemedicine: "Telemedicine workflows",
+  inventory: "Inventory workflows",
+  insurance: "Insurance claim workflows",
+  custom_domains: "Custom domains",
+  priority_support: "Priority support",
+};
+
+const capacityLabel = (value: number | null, unit: string) =>
+  value === null ? `No configured limit for ${unit}` : `${value.toLocaleString()} ${unit}`;
+
+const priceLabel = (cents: number | null, currency: string, interval: "month" | "year") => {
+  if (cents === null) return "Price not configured";
+  if (cents === 0) return "Free";
+  const amount = new Intl.NumberFormat(undefined, {
+    style: "currency",
+    currency,
+    maximumFractionDigits: 2,
+  }).format(cents / 100);
+  return `${amount} / ${interval === "month" ? "month" : "year"}`;
+};
+
 
 const SECURITY_CONTROLS = [
   "Tenant-scoped access controls",
@@ -93,6 +96,24 @@ const SECURITY_CONTROLS = [
 
 export default function Landing() {
   const { t } = useI18n();
+  const [plans, setPlans] = useState<PublicPlan[]>([]);
+  const [plansLoading, setPlansLoading] = useState(true);
+  const [plansUnavailable, setPlansUnavailable] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+    api.get<PublicPlan[]>("/billing/plans")
+      .then((response) => {
+        if (mounted) setPlans(response.data);
+      })
+      .catch(() => {
+        if (mounted) setPlansUnavailable(true);
+      })
+      .finally(() => {
+        if (mounted) setPlansLoading(false);
+      });
+    return () => { mounted = false; };
+  }, []);
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -210,43 +231,70 @@ export default function Landing() {
                 Start with Starter or contact the team to configure a paid subscription for your clinic.
               </p>
             </div>
-            <div className="grid md:grid-cols-2 xl:grid-cols-4 gap-5 items-stretch">
-              {PLANS.map((plan) => (
-                <article key={plan.name} className={`card flex flex-col ${plan.primary ? "ring-2 ring-brand-500 shadow-card" : ""}`}>
-                  <h3 className="font-display text-xl font-bold">{plan.name}</h3>
-                  <p className="text-sm text-ink-500 mt-2 min-h-[3rem]">{plan.audience}</p>
-                  <div className="mt-5">
-                    <p className="text-3xl font-extrabold">{plan.price}</p>
-                    <p className="text-xs text-ink-500 mt-1">{plan.interval}</p>
-                  </div>
-                  <div className="mt-5">
-                    <p className="text-xs font-bold uppercase tracking-wider text-ink-500">Default capacity</p>
-                    <ul className="mt-2 space-y-2">
-                      {plan.limits.map((limit) => (
-                        <li key={limit} className="flex items-start gap-2 text-sm text-ink-700">
-                          <Check className="w-4 h-4 text-emerald-600 mt-0.5 flex-shrink-0" /> {limit}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                  <div className="mt-5 flex-1">
-                    <p className="text-xs font-bold uppercase tracking-wider text-ink-500">Included capabilities</p>
-                    <ul className="mt-2 space-y-2">
-                      {plan.features.map((feature) => (
-                        <li key={feature} className="text-sm text-ink-600">{feature}</li>
-                      ))}
-                    </ul>
-                  </div>
-                  {plan.primary ? (
-                    <Link to="/register" className="mt-6 btn-gradient w-full justify-center">{plan.action}</Link>
-                  ) : (
-                    <p className="mt-6 text-xs text-ink-500 text-center">{plan.action}. Paid-plan sales inquiries are not yet enabled.</p>
-                  )}
-                </article>
-              ))}
-            </div>
+            {plansLoading ? (
+              <p className="text-center text-sm text-ink-500" role="status">Loading current plan information…</p>
+            ) : plansUnavailable ? (
+              <p className="text-center text-sm text-ink-500" role="status">
+                Plan information is temporarily unavailable. Starter registration remains available; confirm current limits after sign-in.
+              </p>
+            ) : plans.length === 0 ? (
+              <p className="text-center text-sm text-ink-500" role="status">No plans are currently published.</p>
+            ) : (
+              <div className="grid md:grid-cols-2 xl:grid-cols-4 gap-5 items-stretch">
+                {plans.map((plan) => {
+                  const isStarter = plan.code === "starter"
+                    && plan.monthly_price_cents === 0
+                    && plan.yearly_price_cents === 0;
+                  const featureNames = plan.features.map((feature) =>
+                    FEATURE_LABELS[feature] ?? feature.replace(/[_-]+/g, " "),
+                  );
+                  return (
+                    <article key={plan.id} className={`card flex flex-col ${isStarter ? "ring-2 ring-brand-500 shadow-card" : ""}`}>
+                      <h3 className="font-display text-xl font-bold">{plan.name}</h3>
+                      <p className="text-sm text-ink-500 mt-2 min-h-[3rem]">{plan.description}</p>
+                      <div className="mt-5 space-y-1">
+                        <p className="text-lg font-bold">{priceLabel(plan.monthly_price_cents, plan.currency, "month")}</p>
+                        {plan.yearly_price_cents !== null && plan.yearly_price_cents !== 0 && (
+                          <p className="text-sm text-ink-500">{priceLabel(plan.yearly_price_cents, plan.currency, "year")}</p>
+                        )}
+                      </div>
+                      <div className="mt-5">
+                        <p className="text-xs font-bold uppercase tracking-wider text-ink-500">Plan capacity</p>
+                        <ul className="mt-2 space-y-2">
+                          {[
+                            capacityLabel(plan.max_staff, "staff members"),
+                            capacityLabel(plan.max_doctors, "doctors"),
+                            capacityLabel(plan.max_patients, "patients"),
+                            capacityLabel(plan.max_appointments_month, "appointments per month"),
+                          ].map((limit) => (
+                            <li key={limit} className="flex items-start gap-2 text-sm text-ink-700">
+                              <Check className="w-4 h-4 text-emerald-600 mt-0.5 flex-shrink-0" /> {limit}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                      <div className="mt-5 flex-1">
+                        <p className="text-xs font-bold uppercase tracking-wider text-ink-500">Included capabilities</p>
+                        <ul className="mt-2 space-y-2">
+                          {featureNames.map((feature) => (
+                            <li key={feature} className="text-sm text-ink-600">{feature}</li>
+                          ))}
+                        </ul>
+                      </div>
+                      {isStarter ? (
+                        <Link to="/register" className="mt-6 btn-gradient w-full justify-center">Create a Starter account</Link>
+                      ) : (
+                        <p className="mt-6 text-xs text-ink-500 text-center">
+                          Online enrollment is not enabled. Official sales contact has not been published.
+                        </p>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+            )}
             <p className="text-xs text-ink-500 text-center mt-6">
-              Capacity values are the initial catalog defaults. The platform administrator can configure plan limits, features and prices. Paid checkout remains unavailable until a price is configured.
+              Plan prices, limits and capabilities are loaded from the active catalog. Paid-plan enrollment remains unavailable until the official sales and billing processes are approved.
             </p>
           </div>
         </section>
