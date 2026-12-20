@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session, defer
 
@@ -14,7 +14,10 @@ from app.core.phi_audit import log_phi
 from app.core.tenant_guard import block_superadmin_phi, tenant_scope_ids
 from app.database.database import get_db
 from app.models import Appointment, Doctor, MedicalRecord, Patient, PatientDocument, User
-from app.services.storage_service import _reject_symlink_components, open_for_download
+from app.services.storage_service import (
+    _reject_symlink_components, delete_stored_file, open_for_download,
+    read_stored_file, save_bytes,
+)
 from app.services.medical_file_validation import validate_medical_upload
 
 router = APIRouter()
@@ -196,6 +199,12 @@ async def upload_document(
         if not validate_medical_upload(file.filename, mime_type, payload):
             raise HTTPException(415, "File extension, media type, or file structure is invalid")
 
+        stored_path, stored_size = save_bytes(
+            payload,
+            subdir=f"tenant_{patient.tenant_id}/patient_{patient.id}/documents",
+            filename=file.filename,
+            content_type=mime_type,
+        )
         doc = PatientDocument(
             patient_id=patient.id,
             appointment_id=appointment.id if appointment else None,
@@ -203,17 +212,17 @@ async def upload_document(
             uploaded_by_user_id=user.id,
             title=title,
             description=description.strip() if description else None,
-            file_path="database://patient-documents",
-            file_data=payload,
-            storage_backend="database",
+            file_path=stored_path,
+            file_data=None,
+            storage_backend="s3" if stored_path.startswith("s3://") else "filesystem",
             file_name=_safe_upload_name(file.filename),
-            file_size=total,
+            file_size=stored_size,
             mime_type=mime_type,
             document_date=doc_dt,
         )
         db.add(doc)
         db.flush()
-        # Persist the document and its PHI audit event in the same transaction.
+        # Persist the document metadata and PHI audit event in one DB transaction.
         log_phi(
             db, user_id=user.id, patient_id=patient.id, action="edit",
             resource="patient_document_upload", resource_id=doc.id,
@@ -224,7 +233,7 @@ async def upload_document(
     except HTTPException:
         db.rollback()
         raise
-    except OSError as exc:
+    except (OSError, RuntimeError) as exc:
         db.rollback()
         raise HTTPException(503, "Document storage is temporarily unavailable") from exc
     except Exception:
@@ -314,17 +323,20 @@ def download_document(
             media_type=doc.mime_type or "application/octet-stream",
             headers=headers,
         )
-    # Backward compatibility for legacy rows created before migration 0036.
+    # Supports both new private-object files and legacy local filesystem rows.
     try:
-        stored_path = open_for_download(doc.file_path)
+        payload = read_stored_file(doc.file_path)
     except (FileNotFoundError, PermissionError, ValueError):
         raise HTTPException(404, "Document file not found")
-    return FileResponse(
-        stored_path,
-        filename=_safe_upload_name(doc.file_name),
+    except (OSError, RuntimeError):
+        raise HTTPException(503, "Document storage is temporarily unavailable")
+    return Response(
+        content=payload,
         media_type=doc.mime_type or "application/octet-stream",
-        content_disposition_type="attachment",
-        headers={"Cache-Control": "no-store", "Pragma": "no-cache", "X-Content-Type-Options": "nosniff"},
+        headers={
+            **headers,
+            "Content-Disposition": f'attachment; filename="{_safe_upload_name(doc.file_name)}"',
+        },
     )
 
 
@@ -371,7 +383,7 @@ def delete_document(
 
     if legacy_filesystem_storage:
         try:
-            _remove_stored_file(stored_path)
+            delete_stored_file(stored_path)
         except (OSError, ValueError):
             # The database record is already gone; cleanup failure is an orphan
             # legacy file to reconcile, not a reason to restore a deleted PHI record.
