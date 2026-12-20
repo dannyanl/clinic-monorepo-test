@@ -293,3 +293,49 @@ def test_strict_validator_rejects_legacy_doc_until_supported_parser_exists():
     assert not validate_medical_upload(
         "legacy.doc", "application/msword", b"\\xd0\\xcf\\x11\\xe0\\xa1\\xb1\\x1a\\xe1" + b"x" * 64
     )
+
+
+def test_s3_storage_roundtrip_and_delete(monkeypatch):
+    from types import SimpleNamespace
+
+    objects = {}
+
+    class FakeS3:
+        def put_object(self, Bucket, Key, Body, **kwargs):
+            objects[(Bucket, Key)] = bytes(Body)
+
+        def get_object(self, Bucket, Key):
+            return {"Body": io.BytesIO(objects[(Bucket, Key)])}
+
+        def delete_object(self, Bucket, Key):
+            objects.pop((Bucket, Key), None)
+
+        def head_bucket(self, Bucket):
+            assert Bucket == "clinix-private-storage"
+
+    monkeypatch.setattr(settings, "S3_ENDPOINT", "https://s3.us-east-005.backblazeb2.com")
+    monkeypatch.setattr(settings, "S3_BUCKET_NAME", "clinix-private-storage")
+    monkeypatch.setattr(settings, "S3_REGION", "us-east-005")
+    monkeypatch.setattr(settings, "S3_ACCESS_KEY_ID", "test-key-id")
+    monkeypatch.setattr(settings, "S3_SECRET_ACCESS_KEY", "test-secret")
+    monkeypatch.setattr(storage_service, "_s3_client", lambda: FakeS3())
+
+    storage_path, size = storage_service.save_bytes(
+        b"synthetic medical document",
+        subdir="tenant_2/patient_10",
+        filename="scan.pdf",
+        content_type="application/pdf",
+    )
+    assert storage_path.startswith("s3://clinix-private-storage/")
+    assert size == len(b"synthetic medical document")
+    assert storage_service.read_stored_file(storage_path) == b"synthetic medical document"
+
+    storage_service.delete_stored_file(storage_path)
+    with pytest.raises(KeyError):
+        storage_service.read_stored_file(storage_path)
+
+
+def test_s3_storage_rejects_bucket_mismatch(monkeypatch):
+    monkeypatch.setattr(settings, "S3_BUCKET_NAME", "clinix-private-storage")
+    with pytest.raises(PermissionError):
+        storage_service.read_stored_file("s3://another-bucket/private/file.pdf")
