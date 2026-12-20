@@ -151,7 +151,8 @@ export default function MyAppointments() {
       {isLoading && <Spinner />}
 
       <div className="card p-0 overflow-hidden">
-        <table className="w-full text-sm">
+        <div className="overflow-x-auto" role="region" aria-label="Tabla de turnos" tabIndex={0}>
+        <table className="w-full min-w-[760px] text-sm">
           <thead className="bg-ink-50 text-ink-600 text-xs uppercase">
             <tr>
               <th className="text-left px-4 py-3">Tipo / Fecha</th>
@@ -255,6 +256,7 @@ export default function MyAppointments() {
             )}
           </tbody>
         </table>
+        </div>
       </div>
 
       {/* Notes modal */}
