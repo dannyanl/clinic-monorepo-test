@@ -49,6 +49,11 @@ class Settings(BaseSettings):
     # Must only be enabled when UPLOAD_DIR is backed by verified durable,
     # private storage with a separate backup/restore procedure.
     UPLOAD_STORAGE_DURABLE: bool = False
+    S3_ENDPOINT: str | None = None
+    S3_BUCKET_NAME: str | None = None
+    S3_REGION: str | None = None
+    S3_ACCESS_KEY_ID: str | None = None
+    S3_SECRET_ACCESS_KEY: str | None = None
     MAX_UPLOAD_MB: int = 15
     TELEMEDICINE_BASE_URL: str = "https://meet.jit.si"
     SENTRY_DSN: str | None = None
