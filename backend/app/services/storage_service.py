@@ -1,5 +1,6 @@
 """Private S3-compatible storage for medical files, with legacy local-file support."""
 import os
+import shutil
 from pathlib import Path
 from urllib.parse import urlparse
 from uuid import uuid4
@@ -86,13 +87,39 @@ def save_bytes(content: bytes, *, subdir: str, filename: str | None = None,
 
 
 def save_upload(file: UploadFile, *, subdir: str = "general") -> tuple[str, int]:
-    content = file.file.read()
-    return save_bytes(
-        content,
-        subdir=subdir,
-        filename=file.filename,
-        content_type=file.content_type,
-    )
+    if s3_is_configured():
+        content = file.file.read()
+        return save_bytes(
+            content,
+            subdir=subdir,
+            filename=file.filename,
+            content_type=file.content_type,
+        )
+
+    # Preserve the hardened streaming filesystem path for local development.
+    safe_subdir = Path(subdir)
+    if safe_subdir.is_absolute() or ".." in safe_subdir.parts:
+        raise ValueError("Invalid storage subdirectory")
+    root = Path(settings.UPLOAD_DIR).resolve()
+    base = root.joinpath(*safe_subdir.parts)
+    base.mkdir(parents=True, exist_ok=True)
+    _reject_symlink_components(base, root)
+    base = base.resolve()
+    base.relative_to(root)
+    ext = os.path.splitext(file.filename or "")[1].lower()
+    if len(ext) > 10 or not ext[1:].isalnum():
+        ext = ""
+    target = base / f"{uuid4().hex}{ext}"
+    try:
+        with target.open("xb") as out:
+            shutil.copyfileobj(file.file, out)
+        return str(target), target.stat().st_size
+    except BaseException:
+        try:
+            target.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
 
 
 def _reject_symlink_components(path: Path, root: Path) -> None:
