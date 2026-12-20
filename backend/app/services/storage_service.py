@@ -84,9 +84,16 @@ def save_bytes(content: bytes, *, subdir: str, filename: str | None = None,
     target_dir = target_dir.resolve()
     target_dir.relative_to(root)
     target = target_dir / Path(key).name
-    with target.open("xb") as out:
-        out.write(content)
-    return str(target), len(content)
+    try:
+        with target.open("xb") as out:
+            out.write(content)
+        return str(target), len(content)
+    except BaseException:
+        try:
+            target.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
 
 
 def save_upload(file: UploadFile, *, subdir: str = "general") -> tuple[str, int]:
