@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from app.api.v1.dependencies.auth import get_current_active_user, require_permission
@@ -11,7 +11,7 @@ from app.core.tenant_guard import block_superadmin_phi, tenant_scope_ids
 from app.database.database import get_db
 from app.models import Attachment, Doctor, MedicalRecord, Patient, User
 from app.schemas import AttachmentOut
-from app.services.storage_service import open_for_download, save_upload
+from app.services.storage_service import read_stored_file, save_upload, delete_stored_file
 from app.services.medical_file_validation import validate_medical_upload
 
 router = APIRouter()
@@ -147,10 +147,10 @@ async def upload(
         if not validate_medical_upload(file.filename, mime_type, content):
             raise HTTPException(415, "File extension, media type, or file structure is invalid")
         await file.seek(0)
-        storage_path, size = save_upload(file, subdir=f"patient_{patient_id}")
+        storage_path, size = save_upload(file, subdir=f"tenant_{patient.tenant_id}/patient_{patient_id}")
     except HTTPException:
         raise
-    except OSError as exc:
+    except (OSError, RuntimeError) as exc:
         raise HTTPException(503, "File storage is temporarily unavailable") from exc
     finally:
         await file.close()
@@ -196,19 +196,24 @@ def download(att_id: int, request: Request, db: Session = Depends(get_db),
         record_id=att.record_id if user.role == "doctor" else None,
     )
     try:
-        path = open_for_download(att.storage_path)
+        payload = read_stored_file(att.storage_path)
     except (FileNotFoundError, PermissionError, ValueError):
         raise HTTPException(404, "Attachment file not found")
+    except (OSError, RuntimeError):
+        raise HTTPException(503, "File storage is temporarily unavailable")
     log_phi(
         db, user_id=user.id, patient_id=att.patient_id, action="download",
         resource="attachment", resource_id=att.id,
         tenant_id=patient.tenant_id, request=request,
     )
-    return FileResponse(
-        path, filename=_safe_attachment_name(att.filename),
+    return Response(
+        content=payload,
         media_type=att.content_type or "application/octet-stream",
-        content_disposition_type="attachment",
-        headers={"Cache-Control": "no-store", "Pragma": "no-cache", "X-Content-Type-Options": "nosniff"},
+        headers={
+            "Content-Disposition": f'attachment; filename="{_safe_attachment_name(att.filename)}"',
+            "Cache-Control": "no-store", "Pragma": "no-cache",
+            "X-Content-Type-Options": "nosniff",
+        },
     )
 
 
