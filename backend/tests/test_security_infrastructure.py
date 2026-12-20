@@ -19,6 +19,12 @@ def _production_settings(monkeypatch):
         "PUBLIC_FRONTEND_URL": "https://app.example.com",
         "UPLOAD_DIR": "/var/lib/clinix/uploads",
         "UPLOAD_STORAGE_DURABLE": True,
+        "SALES_DEMO_MODE": False,
+        "S3_ENDPOINT": "https://s3.us-east-005.backblazeb2.com",
+        "S3_BUCKET_NAME": "clinix-test-private",
+        "S3_REGION": "us-east-005",
+        "S3_ACCESS_KEY_ID": "test-access-key-id",
+        "S3_SECRET_ACCESS_KEY": "test-secret-access-key",
         "MAX_UPLOAD_MB": 15,
         "SMTP_HOST": "smtp.example.com",
         "SENTRY_DSN": "https://public@example.ingest.sentry.io/1",
@@ -28,7 +34,10 @@ def _production_settings(monkeypatch):
 
 
 def test_production_startup_accepts_explicit_secure_configuration(monkeypatch):
+    from app.services import storage_service
+
     _production_settings(monkeypatch)
+    monkeypatch.setattr(storage_service, "check_s3_bucket", lambda: True)
     run_startup_checks()
 
 
