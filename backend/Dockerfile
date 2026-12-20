@@ -14,8 +14,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends libpq5 curl \
     && adduser --disabled-password --gecos "" --uid 10001 appuser
 COPY --from=builder /install /usr/local
 COPY --chown=appuser:appuser . .
-RUN test -f /app/alembic/versions/0040_saas_webhook_ordering.py \\\n    && alembic -c /app/alembic.ini heads
-RUN mkdir -p /app/uploads && chown -R appuser:appuser /app
+RUN test -f /app/alembic/versions/0040_saas_webhook_ordering.py && alembic -c /app/alembic.ini heads
 USER appuser
 EXPOSE 8000
 HEALTHCHECK --interval=20s --timeout=5s --start-period=30s --retries=10 \
