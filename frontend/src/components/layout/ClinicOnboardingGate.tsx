@@ -1,37 +1,40 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
 import { getClinicOnboarding } from "../../services/tenants";
+import { useAuthStore } from "../../store/authStore";
 import { Spinner } from "../ui/Spinner";
 
 export default function ClinicOnboardingGate() {
   const location = useLocation();
   const navigate = useNavigate();
-  const [checked, setChecked] = useState(false);
+  const user = useAuthStore((state) => state.user);
+  const isClinicAdmin = user?.role === "admin";
+
+  // Only clinic administrators need onboarding checks. React Query caches the
+  // result so normal route changes do not trigger a request or full-screen loader.
+  const onboarding = useQuery({
+    queryKey: ["clinic-onboarding", user?.id],
+    queryFn: getClinicOnboarding,
+    enabled: isClinicAdmin,
+    staleTime: 30_000,
+    retry: 1,
+  });
 
   useEffect(() => {
-    let active = true;
-    setChecked(false);
-    getClinicOnboarding()
-      .then((status) => {
-        if (!active) return;
-        if (!status.onboarding_completed && location.pathname !== "/onboarding") {
-          navigate("/onboarding", { replace: true });
-        } else if (status.onboarding_completed && location.pathname === "/onboarding") {
-          navigate("/dashboard", { replace: true });
-        }
-      })
-      .catch(() => {
-        // Non-clinic users receive 403 and continue normally. A temporary
-        // onboarding lookup failure must not trap an already authenticated user.
-      })
-      .finally(() => {
-        if (active) setChecked(true);
-      });
-    return () => { active = false; };
-  }, [location.pathname, navigate]);
+    if (!isClinicAdmin || !onboarding.data) return;
+    if (!onboarding.data.onboarding_completed && location.pathname !== "/onboarding") {
+      navigate("/onboarding", { replace: true });
+    } else if (onboarding.data.onboarding_completed && location.pathname === "/onboarding") {
+      navigate("/dashboard", { replace: true });
+    }
+  }, [isClinicAdmin, onboarding.data, location.pathname, navigate]);
 
-  if (!checked) {
+  // Preserve the existing fail-open behavior for users whose account is not
+  // associated with a clinic or when the onboarding endpoint is temporarily down.
+  if (isClinicAdmin && onboarding.isLoading) {
     return <div className="flex items-center justify-center min-h-screen"><Spinner /></div>;
   }
+
   return <Outlet />;
 }
