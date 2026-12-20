@@ -98,8 +98,8 @@ export default function ClinicOnboardingPage() {
           <div><label className="label">País</label><input className="input" value={form.country} onChange={e => setForm({...form,country:e.target.value})} /></div>
         </div>
         <div><label className="label">Teléfono</label><input className="input" value={form.phone} onChange={e => setForm({...form,phone:e.target.value})} /></div>
-        {error && <p className="text-sm text-rose-700">{error}</p>}
-        <button className="btn-gradient w-full" type="submit" disabled={saving}>
+        {error && <div className="text-sm text-rose-700 space-y-2"><p>{error}</p>{onboarding.isError && <button type="button" className="btn-secondary" onClick={() => onboarding.refetch()}>Reintentar carga</button>}</div>}
+        <button className="btn-gradient w-full" type="submit" disabled={saving || onboarding.isLoading || onboarding.isError}>
           {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
           Finalizar configuración
         </button>
