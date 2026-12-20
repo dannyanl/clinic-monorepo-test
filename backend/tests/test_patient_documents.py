@@ -519,12 +519,15 @@ def test_patient_document_database_failure_rolls_back_and_removes_stored_file(
     initial_count = db.query(PatientDocument).count()
     client.app.dependency_overrides[get_current_active_user] = lambda: admin
     try:
-        with pytest.raises(RuntimeError, match="audit database failure"):
-            client.post(
-                "/api/v1/patient-documents",
-                data={"patient_id": str(seeded.patient_id), "title": "Audit failure"},
-                files={"file": ("valid.pdf", _valid_pdf_bytes(), "application/pdf")},
-            )
+        response = client.post(
+            "/api/v1/patient-documents",
+            data={"patient_id": str(seeded.patient_id), "title": "Audit failure"},
+            files={"file": ("valid.pdf", _valid_pdf_bytes(), "application/pdf")},
+        )
+        # Persistence/audit failures are translated into a safe service error;
+        # internal exception details must not leak to the API caller.
+        assert response.status_code == 503
+        assert response.json()["detail"] == "Document storage is temporarily unavailable"
         db.expire_all()
         assert db.query(PatientDocument).count() == initial_count
         patient_docs_dir = tmp_path / "patient_docs"
