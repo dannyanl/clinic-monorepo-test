@@ -1,7 +1,6 @@
 """Startup safety checks — fail closed on insecure production configuration."""
 import re
 import sys
-from pathlib import Path
 from urllib.parse import urlsplit
 
 from cryptography.fernet import Fernet
