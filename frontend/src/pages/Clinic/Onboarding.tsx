@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Building2, Loader2, Save } from "lucide-react";
 import { completeClinicOnboarding, getClinicOnboarding, type ClinicOnboarding } from "../../services/tenants";
 import { useAuthStore } from "../../store/authStore";
@@ -13,25 +13,35 @@ export default function ClinicOnboardingPage() {
     name: "", timezone: "UTC", default_currency: "USD", default_lang: "en",
     address_line: "", city: "", country: "", phone: "",
   });
-  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+
+  const onboarding = useQuery({
+    queryKey: ["clinic-onboarding", user?.id],
+    queryFn: getClinicOnboarding,
+    enabled: user?.role === "admin",
+    staleTime: 30_000,
+    retry: 1,
+  });
 
   useEffect(() => {
     if (user && user.role !== "admin") {
       navigate("/dashboard", { replace: true });
       return;
     }
-    getClinicOnboarding().then((data: ClinicOnboarding) => {
-      setForm({
-        name: data.name, timezone: data.timezone, default_currency: data.default_currency,
-        default_lang: data.default_lang, address_line: data.address_line ?? "",
-        city: data.city ?? "", country: data.country ?? "", phone: data.phone ?? "",
-      });
-      if (data.onboarding_completed) navigate("/dashboard", { replace: true });
-    }).catch(() => setError("No se pudo cargar la configuración de la clínica."))
-      .finally(() => setLoading(false));
-  }, [user, navigate]);
+    const data = onboarding.data as ClinicOnboarding | undefined;
+    if (!data) return;
+    setForm({
+      name: data.name, timezone: data.timezone, default_currency: data.default_currency,
+      default_lang: data.default_lang, address_line: data.address_line ?? "",
+      city: data.city ?? "", country: data.country ?? "", phone: data.phone ?? "",
+    });
+    if (data.onboarding_completed) navigate("/dashboard", { replace: true });
+  }, [user, navigate, onboarding.data]);
+
+  useEffect(() => {
+    if (onboarding.isError) setError("No se pudo cargar la configuración de la clínica.");
+  }, [onboarding.isError]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -48,7 +58,7 @@ export default function ClinicOnboardingPage() {
     }
   }
 
-  if (loading) return <div className="p-8 flex justify-center"><Loader2 className="animate-spin" /></div>;
+  if (user?.role === "admin" && onboarding.isLoading) return <div className="p-8 flex justify-center"><Loader2 className="animate-spin" /></div>;
 
   return (
     <div className="max-w-3xl mx-auto p-4 md:p-8">
