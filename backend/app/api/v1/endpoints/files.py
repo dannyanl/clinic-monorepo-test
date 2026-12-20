@@ -11,7 +11,7 @@ from app.core.tenant_guard import block_superadmin_phi, tenant_scope_ids
 from app.database.database import get_db
 from app.models import Attachment, Doctor, MedicalRecord, Patient, User
 from app.schemas import AttachmentOut
-from app.services.storage_service import read_stored_file, save_upload, delete_stored_file
+from app.services.storage_service import read_stored_file, save_upload
 from app.services.medical_file_validation import validate_medical_upload
 
 router = APIRouter()
