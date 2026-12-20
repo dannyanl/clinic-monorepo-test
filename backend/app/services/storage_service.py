@@ -62,13 +62,16 @@ def save_bytes(content: bytes, *, subdir: str, filename: str | None = None,
         raise ValueError("Cannot store an empty medical file")
     key = _safe_key(subdir, filename)
     if s3_is_configured():
-        _s3_client().put_object(
-            Bucket=settings.S3_BUCKET_NAME,
-            Key=key,
-            Body=content,
-            ContentLength=len(content),
-            ContentType=content_type or "application/octet-stream",
-        )
+        try:
+            _s3_client().put_object(
+                Bucket=settings.S3_BUCKET_NAME,
+                Key=key,
+                Body=content,
+                ContentLength=len(content),
+                ContentType=content_type or "application/octet-stream",
+            )
+        except Exception as exc:
+            raise RuntimeError("Private object storage upload failed") from exc
         return f"s3://{settings.S3_BUCKET_NAME}/{key}", len(content)
 
     # Local storage is retained only for development/test compatibility.
@@ -157,8 +160,11 @@ def read_stored_file(storage_path: str) -> bytes:
         key = parsed.path.lstrip("/")
         if bucket != settings.S3_BUCKET_NAME or not key:
             raise PermissionError("Object storage reference is invalid")
-        result = _s3_client().get_object(Bucket=bucket, Key=key)
-        return result["Body"].read()
+        try:
+            result = _s3_client().get_object(Bucket=bucket, Key=key)
+            return result["Body"].read()
+        except Exception as exc:
+            raise RuntimeError("Private object storage download failed") from exc
     return open_for_download(storage_path).read_bytes()
 
 
@@ -169,7 +175,10 @@ def delete_stored_file(storage_path: str) -> None:
         key = parsed.path.lstrip("/")
         if bucket != settings.S3_BUCKET_NAME or not key:
             raise PermissionError("Object storage reference is invalid")
-        _s3_client().delete_object(Bucket=bucket, Key=key)
+        try:
+            _s3_client().delete_object(Bucket=bucket, Key=key)
+        except Exception as exc:
+            raise RuntimeError("Private object storage deletion failed") from exc
         return
     path = open_for_download(storage_path)
     path.unlink(missing_ok=True)
