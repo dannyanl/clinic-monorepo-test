@@ -296,8 +296,6 @@ def test_strict_validator_rejects_legacy_doc_until_supported_parser_exists():
 
 
 def test_s3_storage_roundtrip_and_delete(monkeypatch):
-    from types import SimpleNamespace
-
     objects = {}
 
     class FakeS3:
