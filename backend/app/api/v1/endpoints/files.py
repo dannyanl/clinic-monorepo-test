@@ -1,5 +1,3 @@
-from pathlib import Path
-
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
@@ -176,7 +174,7 @@ async def upload(
         db.rollback()
         try:
             delete_stored_file(storage_path)
-        except OSError:
+        except Exception:
             pass
         raise
 
