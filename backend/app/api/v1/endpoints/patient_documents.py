@@ -15,8 +15,7 @@ from app.core.tenant_guard import block_superadmin_phi, tenant_scope_ids
 from app.database.database import get_db
 from app.models import Appointment, Doctor, MedicalRecord, Patient, PatientDocument, User
 from app.services.storage_service import (
-    _reject_symlink_components, delete_stored_file, open_for_download,
-    read_stored_file, save_bytes,
+    _reject_symlink_components, delete_stored_file, read_stored_file, save_bytes,
 )
 from app.services.medical_file_validation import validate_medical_upload
 
