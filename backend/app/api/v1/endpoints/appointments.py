@@ -586,10 +586,11 @@ def update_appointment(appt_id: int, payload: AppointmentUpdate,
                        user: User = Depends(get_current_active_user),
                        db: Session = Depends(get_db)):
     block_superadmin_phi(user)
-    a = db.get(Appointment, appt_id, options=[
-        joinedload(Appointment.doctor).joinedload(Doctor.user),
-        joinedload(Appointment.patient).joinedload(Patient.user),
-    ])
+    # Lock only the appointment row so concurrent status changes cannot
+    # validate against a stale state. Relationships are loaded lazily below.
+    a = db.query(Appointment).filter(
+        Appointment.id == appt_id,
+    ).with_for_update().populate_existing().first()
     if not a or a.deleted_at is not None:
         raise HTTPException(404, "Not found")
     assert_own_tenant(user, a.tenant_id, db)
@@ -748,10 +749,11 @@ def check_in(appt_id: int, request: Request,
              user: User = Depends(get_current_active_user),
              db: Session = Depends(get_db)):
     block_superadmin_phi(user)
-    a = db.get(Appointment, appt_id, options=[
-        joinedload(Appointment.doctor).joinedload(Doctor.user),
-        joinedload(Appointment.patient).joinedload(Patient.user),
-    ])
+    # Lock only the appointment row so concurrent status changes cannot
+    # validate against a stale state. Relationships are loaded lazily below.
+    a = db.query(Appointment).filter(
+        Appointment.id == appt_id,
+    ).with_for_update().populate_existing().first()
     if not a or a.deleted_at is not None:
         raise HTTPException(404, "Not found")
     assert_own_tenant(user, a.tenant_id, db)
