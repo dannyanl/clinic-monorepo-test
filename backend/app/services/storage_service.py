@@ -1,6 +1,5 @@
 """Private S3-compatible storage for medical files, with legacy local-file support."""
 import os
-import shutil
 from pathlib import Path
 from urllib.parse import urlparse
 from uuid import uuid4
@@ -68,7 +67,6 @@ def save_bytes(content: bytes, *, subdir: str, filename: str | None = None,
             Body=content,
             ContentLength=len(content),
             ContentType=content_type or "application/octet-stream",
-            ServerSideEncryption="AES256",
         )
         return f"s3://{settings.S3_BUCKET_NAME}/{key}", len(content)
 
