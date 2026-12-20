@@ -104,10 +104,24 @@ def run_startup_checks() -> None:
             errors.append("HEALTHCHECK_REDIS_TIMEOUT_SECONDS must be positive.")
         if not 0 <= settings.SENTRY_TRACES_SAMPLE_RATE <= 1:
             errors.append("SENTRY_TRACES_SAMPLE_RATE must be between 0 and 1.")
+        s3_values = (
+            settings.S3_ENDPOINT, settings.S3_BUCKET_NAME, settings.S3_REGION,
+            settings.S3_ACCESS_KEY_ID, settings.S3_SECRET_ACCESS_KEY,
+        )
+        s3_configured = all(s3_values)
+        if any(s3_values) and not s3_configured:
+            errors.append("S3 storage configuration is incomplete; provide endpoint, bucket, region, access key ID, and secret access key together.")
+        if s3_configured and not _is_https_origin(settings.S3_ENDPOINT):
+            errors.append("S3_ENDPOINT must be a valid HTTPS endpoint origin.")
+        if settings.UPLOAD_STORAGE_DURABLE and not s3_configured:
+            errors.append("UPLOAD_STORAGE_DURABLE cannot be true without complete private S3 storage configuration.")
         if not settings.UPLOAD_STORAGE_DURABLE:
-            errors.append("UPLOAD_STORAGE_DURABLE must be true only after private persistent medical-file storage is configured and restore-tested.")
-        if not Path(settings.UPLOAD_DIR).is_absolute():
-            errors.append("UPLOAD_DIR must be an absolute path on the configured private persistent storage.")
+            if settings.SALES_DEMO_MODE:
+                log.warning("startup_check_warn", msg="Medical-file storage is not restore-certified; keep demo data synthetic until a backup/restore drill passes.")
+            else:
+                errors.append("UPLOAD_STORAGE_DURABLE must be true outside SALES_DEMO_MODE after private storage and restore testing.")
+        if not s3_configured and not settings.SALES_DEMO_MODE:
+            errors.append("Private S3 storage is required outside SALES_DEMO_MODE.")
         if settings.MAX_UPLOAD_MB < 1:
             errors.append("MAX_UPLOAD_MB must be at least 1.")
         if not settings.SMTP_HOST:
