@@ -13,7 +13,7 @@ export default function LangSwitcher() {
         <Globe className="w-3.5 h-3.5" aria-hidden="true" />
         <span className="uppercase">{lang}</span>
       </summary>
-      <div className="absolute bottom-full left-0 mb-1 hidden group-open:block z-50 min-w-[160px]">
+      <div className="absolute bottom-full left-0 mb-1 z-50 min-w-[160px]">
         <div className="bg-white border border-ink-200 rounded-xl shadow-lg p-1">
           {SUPPORTED_LANGS.map(({ code, label, flag }) => (
             <button
