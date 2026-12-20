@@ -329,7 +329,7 @@ def test_s3_storage_roundtrip_and_delete(monkeypatch):
     assert storage_service.read_stored_file(storage_path) == b"synthetic medical document"
 
     storage_service.delete_stored_file(storage_path)
-    with pytest.raises(KeyError):
+    with pytest.raises(RuntimeError, match="download failed"):
         storage_service.read_stored_file(storage_path)
 
 
