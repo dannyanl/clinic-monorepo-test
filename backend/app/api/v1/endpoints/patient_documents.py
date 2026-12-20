@@ -182,6 +182,7 @@ async def upload_document(
     max_bytes = settings.MAX_UPLOAD_MB * 1024 * 1024
     total = 0
     content = bytearray()
+    stored_path = None
 
     try:
         while chunk := await file.read(_CHUNK_SIZE):
@@ -231,12 +232,27 @@ async def upload_document(
                 "title": doc.title, "file_name": doc.file_name}
     except HTTPException:
         db.rollback()
+        if stored_path:
+            try:
+                delete_stored_file(stored_path)
+            except Exception:
+                pass
         raise
     except (OSError, RuntimeError) as exc:
         db.rollback()
+        if stored_path:
+            try:
+                delete_stored_file(stored_path)
+            except Exception:
+                pass
         raise HTTPException(503, "Document storage is temporarily unavailable") from exc
     except Exception:
         db.rollback()
+        if stored_path:
+            try:
+                delete_stored_file(stored_path)
+            except Exception:
+                pass
         raise
     finally:
         await file.close()
