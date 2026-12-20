@@ -114,6 +114,12 @@ def run_startup_checks() -> None:
             errors.append("S3_ENDPOINT must be a valid HTTPS endpoint origin.")
         if settings.UPLOAD_STORAGE_DURABLE and not s3_configured:
             errors.append("UPLOAD_STORAGE_DURABLE cannot be true without complete private S3 storage configuration.")
+        if settings.UPLOAD_STORAGE_DURABLE and s3_configured:
+            try:
+                from app.services.storage_service import check_s3_bucket
+                check_s3_bucket()
+            except Exception:
+                errors.append("Configured private S3 bucket access check failed; verify bucket, endpoint, region, and bucket-scoped key permissions.")
         if not settings.UPLOAD_STORAGE_DURABLE:
             if settings.SALES_DEMO_MODE:
                 log.warning("startup_check_warn", msg="Medical-file storage is not restore-certified; keep demo data synthetic until a backup/restore drill passes.")
