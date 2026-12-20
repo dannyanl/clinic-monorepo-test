@@ -246,9 +246,9 @@ def test_patient_document_upload_is_bounded_and_sanitizes_filename(
         assert saved is not None
         assert saved.file_name == "lab-result.pdf"
         assert saved.file_size == len(payload)
-        assert saved.storage_backend == "database"
-        assert bytes(saved.file_data) == payload
-        assert saved.file_path == "database://patient-documents"
+        assert saved.storage_backend == "filesystem"
+        assert saved.file_data is None
+        assert Path(saved.file_path).is_file()
         assert not (tmp_path / "patient_docs").exists()
     finally:
         client.app.dependency_overrides.pop(get_current_active_user, None)
@@ -688,8 +688,8 @@ def test_delete_document_never_follows_symlink_outside_upload_root(
         db.close()
 
 
-def test_uploaded_medical_document_survives_local_filesystem_loss(client, tmp_path, monkeypatch):
-    """The database blob is canonical; local cache loss must not break downloads."""
+def test_uploaded_medical_document_roundtrips_through_configured_storage(client, tmp_path, monkeypatch):
+    """The document payload is stored outside PostgreSQL and remains downloadable."""
     from app.config.settings import settings
 
     monkeypatch.setattr(settings, "UPLOAD_DIR", str(tmp_path))
@@ -716,9 +716,9 @@ def test_uploaded_medical_document_survives_local_filesystem_loss(client, tmp_pa
         assert uploaded.status_code == 201, uploaded.text
         doc = db.get(PatientDocument, uploaded.json()["id"])
         assert doc is not None
-        assert doc.storage_backend == "database"
-        assert bytes(doc.file_data) == payload
-        assert doc.file_path == "database://patient-documents"
+        assert doc.storage_backend == "filesystem"
+        assert doc.file_data is None
+        assert Path(doc.file_path).is_file()
         assert not (tmp_path / "patient_docs").exists()
         download = client.get(f"/api/v1/patient-documents/{doc.id}/download")
         assert download.status_code == 200, download.text
