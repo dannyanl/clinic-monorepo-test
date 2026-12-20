@@ -399,7 +399,7 @@ def delete_document(
     if legacy_filesystem_storage:
         try:
             delete_stored_file(stored_path)
-        except (OSError, ValueError):
+        except (OSError, ValueError, RuntimeError):
             # The database record is already gone; cleanup failure is an orphan
             # legacy file to reconcile, not a reason to restore a deleted PHI record.
             pass
