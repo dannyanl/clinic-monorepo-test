@@ -1,11 +1,13 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import { Building2, Loader2, Save } from "lucide-react";
 import { completeClinicOnboarding, getClinicOnboarding, type ClinicOnboarding } from "../../services/tenants";
 import { useAuthStore } from "../../store/authStore";
 
 export default function ClinicOnboardingPage() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const user = useAuthStore((state) => state.user);
   const [form, setForm] = useState({
     name: "", timezone: "UTC", default_currency: "USD", default_lang: "en",
@@ -36,7 +38,8 @@ export default function ClinicOnboardingPage() {
     setSaving(true);
     setError("");
     try {
-      await completeClinicOnboarding(form);
+      const updated = await completeClinicOnboarding(form);
+      queryClient.setQueryData(["clinic-onboarding", user?.id], updated);
       navigate("/dashboard", { replace: true });
     } catch (err: any) {
       setError(err?.response?.data?.detail ?? "No se pudo guardar la configuración.");
@@ -75,7 +78,7 @@ export default function ClinicOnboardingPage() {
           <div>
             <label className="label">Idioma *</label>
             <select className="select" value={form.default_lang} onChange={e => setForm({...form,default_lang:e.target.value})}>
-              {[["es","Español"],["en","English"],["pt","Português"],["fr","Français"],["de","Deutsch"],["it","Italiano"]].map(([code,label]) => <option key={code} value={code}>{label}</option>)}
+              {[["es","Español"],["en","English"],["pt","Português"],["fr","Français"]].map(([code,label]) => <option key={code} value={code}>{label}</option>)}
             </select>
           </div>
         </div>
