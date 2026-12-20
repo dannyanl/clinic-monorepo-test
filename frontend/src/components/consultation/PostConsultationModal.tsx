@@ -26,6 +26,7 @@ interface Appointment {
   patient_id: number;
   patient_name?: string;
   appointment_type?: string;
+  status?: string;
 }
 
 interface Props {
@@ -140,13 +141,37 @@ export default function PostConsultationModal({ appointment, onClose }: Props) {
 
   // ── Mark appointment complete ──────────────────────────────────────────────
   const completeAppt = useMutation({
-    mutationFn: () => api.patch(`/appointments/${appointment!.id}`, { status: "completed" }),
+    mutationFn: async () => {
+      // Re-read the authoritative server state immediately before completion.
+      // The modal may have stayed open while another user changed the appointment.
+      const { data: current } = await api.get<{ id: number; status: string }>(
+        `/appointments/${appointment!.id}`,
+      );
+      if (current.status === "completed") {
+        return current;
+      }
+      if (current.status !== "checked_in") {
+        const labels: Record<string, string> = {
+          pending: "pendiente",
+          confirmed: "confirmada (falta el check-in de recepción)",
+          cancelled: "cancelada",
+          no_show: "marcada como inasistencia",
+        };
+        throw new Error(
+          `La cita ya no está en atención: ${labels[current.status] ?? current.status}. Actualiza la lista y vuelve a abrir la consulta.`,
+        );
+      }
+      return api.patch(`/appointments/${appointment!.id}`, { status: "completed" });
+    },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["appointments"] });
       qc.invalidateQueries({ queryKey: ["ehr", appointment?.patient_id] });
       onClose();
     },
-    onError: (e: any) => setErr(e?.response?.data?.detail ?? "No se pudo finalizar la consulta"),
+    onError: (e: any) => {
+      qc.invalidateQueries({ queryKey: ["appointments"] });
+      setErr(e?.response?.data?.detail ?? e?.message ?? "No se pudo finalizar la consulta");
+    },
   });
 
   function addRx() { setPrescriptions([...prescriptions, { ...EMPTY_RX }]); }
