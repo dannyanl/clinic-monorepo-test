@@ -114,7 +114,7 @@ def run_startup_checks() -> None:
             errors.append("S3_ENDPOINT must be a valid HTTPS endpoint origin.")
         if settings.UPLOAD_STORAGE_DURABLE and not s3_configured:
             errors.append("UPLOAD_STORAGE_DURABLE cannot be true without complete private S3 storage configuration.")
-        if settings.UPLOAD_STORAGE_DURABLE and s3_configured:
+        if s3_configured:
             try:
                 from app.services.storage_service import check_s3_bucket
                 check_s3_bucket()
