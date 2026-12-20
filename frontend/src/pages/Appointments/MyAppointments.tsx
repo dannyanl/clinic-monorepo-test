@@ -213,30 +213,22 @@ export default function MyAppointments() {
                             <CheckCircle className="w-4 h-4 text-emerald-600" />
                           </button>
                         )}
-                        {(a.status === "confirmed" || a.status === "checked_in") && (
-                          <>
-                            {/* Doctor sees "Complete with EHR" button */}
-                            {isDoctor ? (
-                              <button
-                                title="Completar consulta — registrar historia clínica"
-                                className="btn-gradient btn-sm flex items-center gap-1"
-                                onClick={() => setPostConsult(a)}
-                              >
-                                <ClipboardList className="w-3.5 h-3.5" />
-                                <span className="hidden sm:inline">Completar</span>
-                              </button>
-                            ) : (
-                              <button title="Completar" className="btn-ghost btn-sm p-1.5"
-                                onClick={() => changeStatus.mutate({ id: a.id, status: "completed" })}>
-                                <CheckCircle className="w-4 h-4 text-brand-600" />
-                              </button>
-                            )}
-                          </>
+                        {isDoctor && a.status === "checked_in" && (
+                          <button
+                            title="Completar consulta — registrar historia clínica"
+                            className="btn-gradient btn-sm flex items-center gap-1"
+                            onClick={() => setPostConsult(a)}
+                          >
+                            <ClipboardList className="w-3.5 h-3.5" />
+                            <span className="hidden sm:inline">Completar consulta</span>
+                          </button>
                         )}
-                        <button title="No asistió" className="btn-ghost btn-sm p-1.5"
-                          onClick={() => changeStatus.mutate({ id: a.id, status: "no_show" })}>
-                          <AlertCircle className="w-4 h-4 text-amber-600" />
-                        </button>
+                        {role !== "receptionist" && (a.status === "confirmed" || a.status === "checked_in") && (
+                          <button title="No asistió" className="btn-ghost btn-sm p-1.5"
+                            onClick={() => changeStatus.mutate({ id: a.id, status: "no_show" })}>
+                            <AlertCircle className="w-4 h-4 text-amber-600" />
+                          </button>
+                        )}
                       </>
                     )}
                     {canManage && (
