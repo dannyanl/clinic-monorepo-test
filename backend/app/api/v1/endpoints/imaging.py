@@ -334,6 +334,12 @@ def amend_report(study_id: int, report_id: int, payload: ImagingReportAmendment,
     ).first()
     if not previous:
         raise HTTPException(404, "Final imaging report not found")
+    latest_final = db.query(ImagingReport).filter(
+        ImagingReport.study_id == row.id, ImagingReport.tenant_id == row.tenant_id,
+        ImagingReport.status == "final",
+    ).order_by(ImagingReport.created_at.desc(), ImagingReport.id.desc()).first()
+    if not latest_final or latest_final.id != previous.id:
+        raise HTTPException(409, "Only the latest finalized report can be amended")
     pending = db.query(ImagingReport.id).filter(
         ImagingReport.study_id == row.id, ImagingReport.tenant_id == row.tenant_id,
         ImagingReport.status == "draft",
