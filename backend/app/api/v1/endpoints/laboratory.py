@@ -29,6 +29,10 @@ def _aware(value):
     return value.astimezone(timezone.utc)
 
 
+def _db_utc(value):
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+
+
 def _audit(db, user, order, request, action, resource="laboratory_order"):
     log_phi(db, user_id=user.id, patient_id=order.patient_id, action=action,
             resource=resource, resource_id=order.id, tenant_id=order.tenant_id, request=request)
@@ -242,7 +246,7 @@ def receive_specimen(order_id: int, payload: LabSpecimenReceive, request: Reques
     if not specimen or specimen.status != "collected":
         raise HTTPException(409, "Only a collected specimen can be received")
     received_at = _aware(payload.received_at)
-    if specimen.collected_at and received_at < specimen.collected_at:
+    if specimen.collected_at and received_at < _db_utc(specimen.collected_at):
         raise HTTPException(422, "Receipt cannot predate specimen collection")
     if payload.rejected:
         specimen.status, specimen.rejection_reason = "rejected", payload.rejection_reason.strip()
