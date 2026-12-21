@@ -110,3 +110,21 @@ def test_laboratory_verified_result_amendment_preserves_prior_value(client, admi
     assert results[1]["numeric_value"] == 6.8
     assert results[1]["amendment_reason"] == "Synthetic transcription correction"
     assert results[1]["amended_from_id"] == results[0]["id"]
+
+
+def test_laboratory_order_cancellation_is_a_terminal_state(client, admin_token, receptionist_token):
+    admin, _doctor, order, _test = _lab_setup(client, admin_token, receptionist_token)
+    order_id = order["id"]
+    cancelled = client.post(f"/api/v1/laboratory/orders/{order_id}/cancel", headers=admin, json={
+        "reason": "Synthetic duplicate order",
+    })
+    assert cancelled.status_code == 200, cancelled.text
+    assert cancelled.json()["status"] == "cancelled"
+    cannot_collect = client.post(f"/api/v1/laboratory/orders/{order_id}/collect", headers=admin, json={
+        "barcode": f"SYN-CANCEL-{order_id}",
+    })
+    assert cannot_collect.status_code == 409
+    repeated = client.post(f"/api/v1/laboratory/orders/{order_id}/cancel", headers=admin, json={
+        "reason": "Repeated cancellation",
+    })
+    assert repeated.status_code == 409
