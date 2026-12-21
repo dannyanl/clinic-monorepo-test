@@ -91,7 +91,7 @@ export default function MyAppointments() {
   ];
 
   return (
-    <div className="p-6 md:p-10 max-w-7xl mx-auto animate-fade-in space-y-6">
+    <div className="page-shell animate-fade-in space-y-6">
       <header className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
         <div>
           <h1 className="text-3xl font-extrabold">Turnos</h1>
