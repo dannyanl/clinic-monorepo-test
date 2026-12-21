@@ -372,7 +372,7 @@ export default function Register() {
               <div className="space-y-4 animate-fade-in">
                 <h2 className="text-2xl font-extrabold">Datos personales</h2>
                 <p className="text-sm text-ink-500">Opcional. Ayuda a los médicos a atenderte mejor.</p>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="label flex items-center gap-1"><CreditCard className="w-3.5 h-3.5" /> DNI</label>
                     <input className="input" value={p.dni} onChange={e => setP({...p, dni: e.target.value})} placeholder="12.345.678" />
@@ -560,7 +560,7 @@ export default function Register() {
                 <label className="label">Dirección</label>
                 <input className="input" value={c.clinic_address} onChange={e => setC({...c, clinic_address: e.target.value})} placeholder="Av. Corrientes 1234, Piso 3" />
               </div>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="label">Ciudad</label>
                   <input className="input" value={c.clinic_city} onChange={e => setC({...c, clinic_city: e.target.value})} placeholder="Buenos Aires" />
@@ -574,7 +574,7 @@ export default function Register() {
                 <label className="label">Teléfono de la clínica</label>
                 <input className="input" value={c.clinic_phone} onChange={e => setC({...c, clinic_phone: e.target.value})} placeholder="+54 11 4444-5555" />
               </div>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="label">Zona horaria *</label>
                   <input className="input" required value={c.timezone} onChange={e => setC({...c, timezone: e.target.value})} placeholder="America/New_York" />
@@ -595,7 +595,7 @@ export default function Register() {
               <div>
                 <label className="label flex items-center gap-1"><MapPin className="w-3.5 h-3.5" /> Geolocalización (para búsqueda de pacientes)</label>
                 <div className="flex gap-2">
-                  <div className="grid grid-cols-2 gap-2 flex-1">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 flex-1">
                     <input className="input" type="number" step="any" value={c.clinic_lat} onChange={e => setC({...c, clinic_lat: e.target.value})} placeholder="Latitud" />
                     <input className="input" type="number" step="any" value={c.clinic_lng} onChange={e => setC({...c, clinic_lng: e.target.value})} placeholder="Longitud" />
                   </div>

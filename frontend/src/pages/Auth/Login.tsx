@@ -167,7 +167,7 @@ export default function Login() {
             <div className="font-bold">Dr. Laura Chen</div>
             <div className="text-white/80 text-sm">Medical Director · Healthspring Clinic</div>
           </div>
-          <div className="mt-12 grid grid-cols-3 gap-6">
+          <div className="mt-8 sm:mt-12 grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-6">
             {[{ v: "+540", l: "Clinics" }, { v: "1.2M", l: "Appts / mo" }, { v: "99.95%", l: "Uptime" }].map((s) => (
               <div key={s.l}>
                 <div className="text-3xl font-extrabold">{s.v}</div>
