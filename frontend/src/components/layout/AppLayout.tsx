@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { NavLink, Outlet, Link, useNavigate } from "react-router-dom";
+import { NavLink, Outlet, Link, useLocation, useNavigate } from "react-router-dom";
 import {
   CalendarDays, LayoutDashboard, Stethoscope, Users, BarChart3, ShieldCheck, HeartPulse, FolderOpen,
   LogOut, FileText, CreditCard, KeyRound, Menu, FileLock2, Download, FileSearch,
@@ -18,6 +18,7 @@ export default function AppLayout() {
   const { t } = useI18n();
   const role = (user?.role ?? "patient") as Role;
   const navigate = useNavigate();
+  const location = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [searchQ, setSearchQ] = useState("");
@@ -116,6 +117,11 @@ export default function AppLayout() {
     { to: "/account/policies",    labelKey: "nav.policies",  icon: FileLock2 },
     { to: "/account/data",        labelKey: "nav.my_data",   icon: Download },
   ] as const;
+
+  const activeNavigation = [...MAIN_NAV, ...CLINICAL_NAV, ...ADMIN_NAV, ...SUPERADMIN_NAV, ...ACCOUNT_NAV]
+    .sort((a, b) => b.to.length - a.to.length)
+    .find((item) => location.pathname === item.to || location.pathname.startsWith(item.to + "/"));
+  const activePageLabel = activeNavigation ? t(activeNavigation.labelKey as any) : "Clinix";
 
   const ROLE_LABEL: Record<Role, string> = {
     superadmin: t("role.superadmin"),
@@ -294,7 +300,7 @@ export default function AppLayout() {
             <button ref={mobileMenuTriggerRef} type="button" aria-label={t("a11y.open_navigation")} aria-expanded={mobileOpen} aria-controls="app-sidebar" className="btn-ghost btn-sm" onClick={() => setMobileOpen(true)}>
               <Menu className="w-5 h-5" />
             </button>
-            <span className="font-display font-extrabold">Clinix</span>
+            <span className="font-display font-bold text-sm truncate max-w-[48vw]" aria-current="page">{activePageLabel}</span>
             <div className="flex gap-1">
               {canAccess(user ?? null, "patients", "read") && (
                 <Link to="/search" aria-label={t("nav.search")} className="btn-ghost btn-sm"><Search className="w-4 h-4" /></Link>
@@ -303,6 +309,18 @@ export default function AppLayout() {
             </div>
           </div>
         </header>
+        <div className="hidden lg:flex workspace-topbar items-center justify-between gap-4 px-8 py-3 bg-white/80 border-b border-ink-200/80">
+          <div className="flex items-center gap-2 min-w-0 text-sm">
+            <span className="text-ink-400">Clinix</span>
+            <span className="text-ink-300" aria-hidden="true">/</span>
+            <span className="font-semibold text-ink-800 truncate" aria-current="page">{activePageLabel}</span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <span className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold ${ROLE_BADGE[role]}`}>
+              {ROLE_LABEL[role]}
+            </span>
+          </div>
+        </div>
         <div id="main-content" tabIndex={-1} className="flex-1 overflow-y-auto outline-none">
           <Outlet />
         </div>
