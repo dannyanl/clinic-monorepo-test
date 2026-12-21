@@ -38,6 +38,7 @@ const ClinicalEncounters = lazy(() => import("./pages/ClinicalEncounters"));
 const SurgicalCases = lazy(() => import("./pages/SurgicalCases"));
 const InpatientManagement = lazy(() => import("./pages/InpatientManagement"));
 const EmergencyManagement = lazy(() => import("./pages/EmergencyManagement"));
+const LaboratoryManagement = lazy(() => import("./pages/LaboratoryManagement"));
 const Payments = lazy(() => import("./pages/Payments"));
 const ClinicInvoices = lazy(() => import("./pages/Clinic/ClinicInvoices"));
 const Reports = lazy(() => import("./pages/Reports/Reports"));
@@ -150,6 +151,7 @@ export default function App() {
             </Route>
             <Route element={<RequirePermission resource="medical_records" allow={["admin", "doctor", "receptionist", "nurse"]} />}>
               <Route path="/emergency" element={<EmergencyManagement />} />
+              <Route path="/laboratory" element={<LaboratoryManagement />} />
             </Route>
             <Route element={<RequirePermission resource="payments" allow={["admin", "receptionist"]} />}>
               <Route path="/payments" element={<Payments />} />
