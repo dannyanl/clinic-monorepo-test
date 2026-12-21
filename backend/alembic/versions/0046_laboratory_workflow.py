@@ -18,7 +18,7 @@ def upgrade():
         sa.Column("specimen_type", sa.String(80), nullable=False),
         sa.Column("unit", sa.String(40)),
         sa.Column("reference_range", sa.String(255)),
-        sa.Column("is_active", sa.Integer(), nullable=False, server_default="1"),
+        sa.Column("is_active", sa.Boolean(), nullable=False, server_default=sa.true()),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
         sa.UniqueConstraint("tenant_id", "code", name="uq_lab_test_tenant_code"),
     )
