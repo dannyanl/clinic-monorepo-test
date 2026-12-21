@@ -103,7 +103,7 @@ def list_catalog(request: Request, db: Session = Depends(get_db), user: User = D
         LabTest.tenant_id.in_(tenant_scope_ids(user, db)), LabTest.is_active.is_(True)
     ).order_by(LabTest.name.asc()).all()
     for test in rows:
-        log_phi(db, user_id=user.id, action="view", resource="laboratory_test_catalog",
+        log_phi(db, user_id=user.id, patient_id=None, action="view", resource="laboratory_test_catalog",
                 resource_id=test.id, tenant_id=test.tenant_id, request=request)
     return [{"id": x.id, "code": x.code, "name": x.name, "specimen_type": x.specimen_type,
              "unit": x.unit, "reference_range": x.reference_range} for x in rows]
@@ -121,7 +121,7 @@ def create_catalog_test(payload: LabTestCreate, request: Request, db: Session = 
                   reference_range=payload.reference_range, is_active=True)
     db.add(row)
     db.flush()
-    log_phi(db, user_id=user.id, action="create", resource="laboratory_test_catalog",
+    log_phi(db, user_id=user.id, patient_id=None, action="create", resource="laboratory_test_catalog",
             resource_id=row.id, tenant_id=row.tenant_id, request=request)
     db.commit()
     db.refresh(row)
