@@ -81,9 +81,16 @@ def create_visit(payload: EmergencyVisitCreate, request: Request, db: Session = 
         Patient.id == encounter.patient_id, Patient.tenant_id == encounter.tenant_id,
         Patient.deleted_at.is_(None),
     ).first()
-    if not patient:
+    if (not patient or not patient.user or patient.user.deleted_at is not None
+            or patient.user.tenant_id != patient.tenant_id):
         raise HTTPException(404, "Patient not found")
     assert_own_tenant(user, encounter.tenant_id, db)
+    if user.role == "doctor":
+        doctor = db.query(Doctor).filter(
+            Doctor.user_id == user.id, Doctor.tenant_id == encounter.tenant_id,
+        ).first()
+        if not doctor or encounter.doctor_id != doctor.id:
+            raise HTTPException(403, "Doctors may only register emergency visits for their own encounters")
     now = _aware(payload.arrival_at)
     row = EmergencyVisit(
         tenant_id=encounter.tenant_id, encounter_id=encounter.id, patient_id=patient.id,
