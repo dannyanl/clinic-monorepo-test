@@ -23,6 +23,11 @@ def _aware(value):
     return value.astimezone(timezone.utc)
 
 
+def _db_utc(value):
+    # Some PostgreSQL timestamp columns are returned as naive datetimes by the driver.
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+
+
 def _visit(visit_id, user, db, lock=False):
     q = db.query(EmergencyVisit).filter(
         EmergencyVisit.id == visit_id,
@@ -137,7 +142,7 @@ def retriage(visit_id: int, payload: EmergencyTriageUpdate, request: Request,
     if row.status == "resolved":
         raise HTTPException(409, "Resolved emergency visit cannot be re-triaged")
     now = _aware(payload.occurred_at)
-    if now < row.arrival_at:
+    if now < _db_utc(row.arrival_at):
         raise HTTPException(422, "Reassessment cannot predate arrival")
     row.triage_system, row.acuity = payload.triage_system.strip(), payload.acuity
     row.triage_notes = payload.triage_notes.strip()
