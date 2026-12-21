@@ -88,7 +88,7 @@ export default function AppointmentBooking() {
   });
 
   return (
-    <div className="p-6 md:p-10 max-w-4xl mx-auto animate-fade-in space-y-6">
+    <div className="page-shell max-w-4xl animate-fade-in space-y-6">
       <header>
         <h1 className="text-3xl font-extrabold">Reservar turno</h1>
         <p className="text-sm text-ink-500">Elegí el tipo de atención, especialidad, doctor y horario</p>

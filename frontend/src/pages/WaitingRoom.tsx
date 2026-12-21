@@ -50,7 +50,7 @@ export default function WaitingRoom() {
   });
 
   return (
-    <div className="p-6 md:p-10 max-w-5xl mx-auto animate-fade-in space-y-6">
+    <div className="page-shell max-w-5xl animate-fade-in space-y-6">
       <header className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
         <div>
           <h1 className="text-3xl font-extrabold">{t("waitingRoom.title")}</h1>
@@ -107,7 +107,7 @@ export default function WaitingRoom() {
                     <span className="text-ink-600">{e.preferred_date ?? t("waitingRoom.noDate")}</span>
                     <span className="text-ink-500 italic">{e.notes ?? "—"}</span>
                   </div>
-                  <button className="btn-ghost btn-sm p-1.5 text-rose-500 opacity-0 group-hover:opacity-100 transition"
+                  <button className="btn-ghost btn-sm p-1.5 text-rose-500 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100 transition"
                     onClick={() => remove.mutate(e.id)}>
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
