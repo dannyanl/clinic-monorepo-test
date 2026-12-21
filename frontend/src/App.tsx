@@ -139,6 +139,8 @@ export default function App() {
             </Route>
             <Route element={<RequirePermission resource="medical_records" allow={["admin", "doctor", "receptionist"]} />}>
               <Route path="/encounters" element={<ClinicalEncounters />} />
+            </Route>
+            <Route element={<RequirePermission resource="medical_records" allow={["admin", "doctor", "nurse"]} />}>
               <Route path="/surgery" element={<SurgicalCases />} />
             </Route>
             <Route element={<RequirePermission resource="payments" allow={["admin", "receptionist"]} />}>
