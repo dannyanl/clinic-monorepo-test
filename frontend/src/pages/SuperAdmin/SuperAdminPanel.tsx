@@ -98,7 +98,7 @@ export default function SuperAdminPanel() {
   const activeCount = (tenants.data ?? []).filter((ten) => ten.is_active).length;
 
   return (
-    <div className="p-6 md:p-10 max-w-7xl mx-auto animate-fade-in space-y-8">
+    <div className="page-shell animate-fade-in space-y-8">
       <header className="flex items-start justify-between gap-4">
         <div>
           <div className="flex items-center gap-3 mb-1">
@@ -117,7 +117,7 @@ export default function SuperAdminPanel() {
       <SuperAdminSaaSPanel />
       <SuperAdminConsole />
 
-      <div className="grid grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
         <StatCard label={t("superadmin.total")} value={total} icon={Globe} tone="from-accent-500 to-accent-700" />
         <StatCard label={t("superadmin.active")} value={activeCount} icon={Building2} tone="from-brand-500 to-brand-700" />
         <StatCard label={t("superadmin.inactive")} value={total - activeCount} icon={XCircle} tone="from-rose-500 to-rose-700" />
