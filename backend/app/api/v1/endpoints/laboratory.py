@@ -68,7 +68,7 @@ def _serialize(row, db):
     ).order_by(LabResult.created_at.asc(), LabResult.id.asc()).all()
     return {
         "id": row.id, "encounter_id": row.encounter_id, "clinical_order_id": row.clinical_order_id,
-        "patient_id": row.patient_id, "test_id": row.test_id,
+        "patient_id": row.patient_id, "test_id": row.test_id, "requested_by_id": row.requested_by_id,
         "test": {"code": test.code, "name": test.name, "specimen_type": test.specimen_type,
                  "unit": test.unit, "reference_range": test.reference_range} if test else None,
         "priority": row.priority, "status": row.status, "instructions": row.instructions,
@@ -76,7 +76,8 @@ def _serialize(row, db):
         "specimen": None if not specimen else {
             "id": specimen.id, "barcode": specimen.barcode, "specimen_type": specimen.specimen_type,
             "status": specimen.status, "collected_at": specimen.collected_at,
-            "received_at": specimen.received_at, "rejection_reason": specimen.rejection_reason,
+            "collected_by_id": specimen.collected_by_id, "received_at": specimen.received_at,
+            "received_by_id": specimen.received_by_id, "rejection_reason": specimen.rejection_reason,
         },
         "results": [{
             "id": x.id, "value_text": x.value_text, "numeric_value": float(x.numeric_value) if x.numeric_value is not None else None,
