@@ -20,14 +20,16 @@ function StatCard({ label, value, icon: Icon, tone, sub }: {
   label: string; value: string | number; icon: React.FC<any>; tone: string; sub?: string;
 }) {
   return (
-    <div className="card relative overflow-hidden group">
-      <div className={`absolute -right-4 -top-4 w-20 h-20 rounded-full bg-gradient-to-br ${tone} opacity-10 group-hover:opacity-20 transition`} />
-      <div className={`w-10 h-10 rounded-xl bg-gradient-to-br ${tone} grid place-items-center shadow mb-3`}>
-        <Icon className="w-5 h-5 text-white" />
+    <div className="card dashboard-stat-card relative overflow-hidden group">
+      <div className={`absolute -right-4 -top-4 w-20 h-20 rounded-full bg-gradient-to-br ${tone} opacity-10 group-hover:opacity-20 transition`} aria-hidden="true" />
+      <div className="relative flex items-center justify-between gap-3 mb-4">
+        <div className="text-xs font-semibold text-ink-500 uppercase tracking-wide">{label}</div>
+        <div className={`w-9 h-9 rounded-xl bg-gradient-to-br ${tone} grid place-items-center shadow-sm shrink-0`}>
+          <Icon className="w-4 h-4 text-white" aria-hidden="true" />
+        </div>
       </div>
-      <div className="text-xl sm:text-2xl font-extrabold tabular-nums break-words">{value}</div>
-      <div className="text-xs text-ink-500 uppercase tracking-wide">{label}</div>
-      {sub && <div className="text-xs text-emerald-600 font-semibold mt-1 flex items-center gap-1"><TrendingUp className="w-3 h-3" />{sub}</div>}
+      <div className="relative text-2xl sm:text-3xl font-extrabold text-ink-900 tabular-nums break-words">{value}</div>
+      {sub && <div className="relative text-xs text-emerald-700 font-semibold mt-2 flex items-center gap-1"><TrendingUp className="w-3 h-3" aria-hidden="true" />{sub}</div>}
     </div>
   );
 }
@@ -53,12 +55,12 @@ function AdminDashboard({ user }: { user: any }) {
 
   return (
     <div className="space-y-8">
-      <header className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
+      <header className="dashboard-header flex flex-col md:flex-row md:items-end md:justify-between gap-4">
         <div>
           <p className="text-sm text-ink-500">
             {new Date().toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long" })}
           </p>
-          <h1 className="text-3xl font-extrabold tracking-tight">
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight break-words">
             {t("dashboard.greeting", { name: firstName })}
           </h1>
           <p className="text-ink-500">{t("dashboard.summary")}</p>
@@ -76,7 +78,7 @@ function AdminDashboard({ user }: { user: any }) {
       </header>
 
       {hasReports ? (metrics.isLoading ? <div className="flex justify-center py-8"><Spinner /></div> : metrics.isError ? <div role="alert" className="card text-sm text-rose-600">No se pudieron cargar las métricas. Intenta actualizar la página.</div> : metrics.data && (
-        <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
+        <div className="grid grid-cols-1 min-[420px]:grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
           <StatCard label={t("dashboard.stat.patients")} value={metrics.data.total_patients} icon={Users} tone="from-brand-500 to-brand-700" sub={t("dashboard.stat.realtime")} />
           <StatCard label={t("dashboard.stat.doctors")} value={metrics.data.total_doctors} icon={Stethoscope} tone="from-accent-500 to-accent-700" />
           <StatCard label={t("dashboard.stat.today")} value={metrics.data.appointments_today} icon={CalendarClock} tone="from-emerald-500 to-emerald-700" />
@@ -91,8 +93,8 @@ function AdminDashboard({ user }: { user: any }) {
         </div>
       )}
 
-      <section>
-        <div className="flex items-center justify-between mb-3">
+      <section className="dashboard-section">
+        <div className="flex items-center justify-between gap-3 mb-3">
           <h2 className="text-lg font-bold">{t("dashboard.weekly_agenda")}</h2>
           <Link to="/appointments" className="text-sm text-brand-600 hover:underline font-semibold">{t("dashboard.view_all")}</Link>
         </div>
@@ -101,7 +103,7 @@ function AdminDashboard({ user }: { user: any }) {
         </div>
       </section>
 
-      <section className="grid sm:grid-cols-3 gap-4">
+      <section className="dashboard-section grid sm:grid-cols-3 gap-3 sm:gap-4">
         {[
           { to: "/appointments/new", icon: Plus, label: t("dashboard.action.new_appointment"), sub: t("dashboard.action.new_appointment_sub"), color: "text-brand-600 bg-brand-50" },
           { to: "/medical-records", icon: FileText, label: t("dashboard.action.records"), sub: t("dashboard.action.records_sub"), color: "text-accent-600 bg-accent-50" },
@@ -136,7 +138,7 @@ function DoctorDashboard({ user }: { user: any }) {
 
   return (
     <div className="space-y-8">
-      <header className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
+      <header className="dashboard-header flex flex-col md:flex-row md:items-end md:justify-between gap-4">
         <div>
           <p className="text-sm text-ink-500">
             {new Date().toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long" })}
@@ -153,7 +155,7 @@ function DoctorDashboard({ user }: { user: any }) {
       </header>
 
       {metrics.isLoading ? <Spinner /> : metrics.isError ? <div role="alert" className="card text-sm text-rose-600">No se pudieron cargar tus métricas.</div> : metrics.data && (
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
+        <div className="grid grid-cols-1 min-[420px]:grid-cols-2 xl:grid-cols-5 gap-3 sm:gap-4">
           <StatCard label={t("dashboard.stat.today")} value={metrics.data.appointments_today} icon={CalendarClock} tone="from-brand-500 to-brand-700" />
           <StatCard label={t("dashboard.stat.this_week")} value={metrics.data.appointments_this_week} icon={CalendarDays} tone="from-accent-500 to-accent-700" />
           <StatCard label={t("dashboard.stat.my_patients")} value={metrics.data.total_patients} icon={Users} tone="from-emerald-500 to-emerald-700" />
@@ -246,7 +248,7 @@ function PatientDashboard({ user }: { user: any }) {
         </div>
       )}
 
-      <section>
+      <section className="dashboard-section">
         <h2 className="text-lg font-bold mb-3">{t("dashboard.patient.upcoming")}</h2>
         {upcoming.length === 0 ? (
           <div className="card text-center py-10 text-ink-500">
@@ -333,7 +335,7 @@ function SuperAdminDashboard({ user }: { user: any }) {
       ) : stats.isError ? (
         <div role="alert" className="card text-sm text-rose-600">No se pudieron cargar las métricas globales.</div>
       ) : stats.data ? (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 min-[420px]:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
           <StatCard
             label="Tenants totales"
             value={stats.data.total_tenants}
@@ -397,7 +399,7 @@ function StaffDashboard({ user }: { user: any }) {
 
   return (
     <div className="space-y-8">
-      <header>
+      <header className="dashboard-header">
         <p className="text-sm text-ink-500">
           {new Date().toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long" })}
         </p>
