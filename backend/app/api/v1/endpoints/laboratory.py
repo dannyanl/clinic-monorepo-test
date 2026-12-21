@@ -13,7 +13,7 @@ from app.schemas.laboratory import (
 )
 
 router = APIRouter()
-READ = ("admin", "doctor", "receptionist", "nurse", "pharmacist")
+READ = ("admin", "doctor", "nurse")
 WRITE = ("admin", "doctor", "nurse")
 VERIFY = ("admin", "doctor")
 
@@ -39,6 +39,14 @@ def _order(order_id, user, db, lock=False):
         LabOrder.id == order_id,
         LabOrder.tenant_id.in_(tenant_scope_ids(user, db)),
     )
+    if user.role == "doctor":
+        from app.models import Doctor
+        doctor = db.query(Doctor).filter(Doctor.user_id == user.id, Doctor.tenant_id == user.tenant_id).first()
+        if not doctor:
+            raise HTTPException(403, "Doctor profile required")
+        q = q.join(ClinicalEncounter, ClinicalEncounter.id == LabOrder.encounter_id).filter(
+            ClinicalEncounter.doctor_id == doctor.id
+        )
     if lock:
         q = q.with_for_update()
     row = q.first()
@@ -74,6 +82,12 @@ def _serialize(row, db):
             "amended_from_id": x.amended_from_id, "entered_by_id": x.entered_by_id,
             "verified_by_id": x.verified_by_id, "verified_at": x.verified_at, "created_at": x.created_at,
         } for x in results],
+        "events": [{
+            "id": event.id, "event_type": event.event_type, "description": event.description,
+            "created_by_id": event.created_by_id, "occurred_at": event.occurred_at,
+        } for event in db.query(LabEvent).filter(
+            LabEvent.order_id == row.id, LabEvent.tenant_id == row.tenant_id
+        ).order_by(LabEvent.occurred_at.asc(), LabEvent.id.asc()).all()],
     }
 
 
@@ -132,6 +146,11 @@ def create_order(payload: LabOrderCreate, request: Request, db: Session = Depend
     if not test:
         raise HTTPException(404, "Active laboratory test not found")
     assert_own_tenant(user, encounter.tenant_id, db)
+    if user.role == "doctor":
+        from app.models import Doctor
+        doctor = db.query(Doctor).filter(Doctor.user_id == user.id, Doctor.tenant_id == encounter.tenant_id).first()
+        if not doctor or encounter.doctor_id != doctor.id:
+            raise HTTPException(403, "Doctors may only order tests for their own encounters")
     clinical_order = ClinicalOrder(
         tenant_id=encounter.tenant_id, encounter_id=encounter.id, patient_id=encounter.patient_id,
         order_type="laboratory", status="requested", priority=payload.priority,
@@ -246,8 +265,14 @@ def enter_result(order_id: int, payload: LabResultCreate, request: Request,
         LabResult.order_id == row.id, LabResult.tenant_id == row.tenant_id,
         LabResult.status == "verified",
     ).first()
+    pending = db.query(LabResult.id).filter(
+        LabResult.order_id == row.id, LabResult.tenant_id == row.tenant_id,
+        LabResult.status == "draft",
+    ).first()
     if existing:
         raise HTTPException(409, "A verified result can only be changed through an amendment")
+    if pending:
+        raise HTTPException(409, "A draft result is already awaiting verification")
     result = LabResult(
         tenant_id=row.tenant_id, order_id=row.id, specimen_id=specimen.id,
         value_text=payload.value_text.strip() if payload.value_text else None,
@@ -278,8 +303,14 @@ def amend_result(order_id: int, payload: LabResultAmendment, request: Request,
     specimen = db.query(LabSpecimen).filter(
         LabSpecimen.order_id == row.id, LabSpecimen.tenant_id == row.tenant_id
     ).first()
+    pending = db.query(LabResult.id).filter(
+        LabResult.order_id == row.id, LabResult.tenant_id == row.tenant_id,
+        LabResult.status == "draft",
+    ).first()
     if not previous or not specimen or specimen.status != "received":
         raise HTTPException(409, "A verified result and received specimen are required for amendment")
+    if pending:
+        raise HTTPException(409, "An amendment is already awaiting verification")
     result = LabResult(
         tenant_id=row.tenant_id, order_id=row.id, specimen_id=specimen.id,
         value_text=payload.value_text.strip() if payload.value_text else None,
@@ -322,6 +353,34 @@ def verify_result(order_id: int, request: Request, db: Session = Depends(get_db)
         _event(db, row, user, "critical_result_acknowledgement_required",
                "Critical result verified; responsible clinical team must acknowledge and act")
     _audit(db, user, row, request, "update", "laboratory_result_verification")
+    db.commit()
+    db.refresh(row)
+    return _serialize(row, db)
+
+
+@router.post("/orders/{order_id}/critical-acknowledgement",
+             dependencies=[Depends(require_permission("laboratory", "write", *VERIFY))])
+def acknowledge_critical_result(order_id: int, request: Request, db: Session = Depends(get_db),
+                                user: User = Depends(get_current_active_user)):
+    """Record that an authorized clinician acknowledged a verified critical result."""
+    block_superadmin_phi(user)
+    row = _order(order_id, user, db, True)
+    result = db.query(LabResult).filter(
+        LabResult.order_id == row.id, LabResult.tenant_id == row.tenant_id,
+        LabResult.status == "verified", LabResult.critical_flag == 1,
+    ).order_by(LabResult.created_at.desc(), LabResult.id.desc()).first()
+    if not result:
+        raise HTTPException(409, "No verified critical result is available for acknowledgement")
+    already = db.query(LabEvent.id).filter(
+        LabEvent.order_id == row.id, LabEvent.tenant_id == row.tenant_id,
+        LabEvent.event_type == "critical_result_acknowledged",
+        LabEvent.description == f"Critical result #{result.id} acknowledged by an authorized clinician",
+    ).first()
+    if already:
+        raise HTTPException(409, "This critical result has already been acknowledged")
+    _event(db, row, user, "critical_result_acknowledged",
+           f"Critical result #{result.id} acknowledged by an authorized clinician")
+    _audit(db, user, row, request, "update", "laboratory_critical_result_acknowledgement")
     db.commit()
     db.refresh(row)
     return _serialize(row, db)
