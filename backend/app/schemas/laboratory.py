@@ -43,7 +43,7 @@ class LabSpecimenReceive(BaseModel):
 
 class LabResultCreate(BaseModel):
     value_text: str | None = Field(default=None, max_length=10000)
-    numeric_value: float | None = None
+    numeric_value: float | None = Field(default=None, allow_inf_nan=False)
     unit: str | None = Field(default=None, max_length=40)
     reference_range: str | None = Field(default=None, max_length=255)
     abnormal_flag: str | None = None
@@ -68,3 +68,7 @@ class LabResultCreate(BaseModel):
 
 class LabResultAmendment(LabResultCreate):
     amendment_reason: str = Field(min_length=5, max_length=3000)
+
+
+class LabOrderCancel(BaseModel):
+    reason: str = Field(min_length=3, max_length=2000)
