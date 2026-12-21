@@ -24,7 +24,7 @@ export default function SupportPage() {
     onError: (e: any) => setError(e?.response?.data?.detail || "No se pudo enviar la solicitud."),
   });
 
-  return <div className="p-6 md:p-10 max-w-5xl mx-auto space-y-6">
+  return <div className="page-shell max-w-5xl space-y-6">
     <header className="flex items-center gap-3"><div className="w-11 h-11 rounded-xl bg-brand-100 text-brand-700 grid place-items-center"><LifeBuoy className="w-6 h-6"/></div><div><h1 className="text-2xl font-extrabold">Ayuda y soporte</h1><p className="text-sm text-ink-500">Envía una solicitud al equipo de Clinix y consulta su seguimiento.</p></div></header>
     <section className="card space-y-4">
       <h2 className="font-bold">Nueva solicitud</h2>
