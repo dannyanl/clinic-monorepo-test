@@ -250,7 +250,7 @@ def receive_specimen(order_id: int, payload: LabSpecimenReceive, request: Reques
         event_type, description = "specimen_rejected", "Specimen rejected: " + specimen.rejection_reason
     else:
         specimen.status, specimen.received_at, specimen.received_by_id = "received", received_at, user.id
-        row.status = "received"
+        row.status = "processing"
         event_type, description = "specimen_received", "Specimen received by laboratory"
     _event(db, row, user, event_type, description, received_at)
     _audit(db, user, row, request, "update", "laboratory_specimen")
