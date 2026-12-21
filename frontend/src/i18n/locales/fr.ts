@@ -736,5 +736,7 @@ export default {
   'lab.encounter_id': "Consultation",
   'lab.order_id': "Demande",
   'lab.rejected_sample': "Échantillon rejeté",
+  'lab.amend': "Modifier le résultat",
+  'lab.amendment_reason': "Motif de la modification",
   'lab.acknowledge_critical': "Accuser réception du résultat critique",
 } as const
