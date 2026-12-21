@@ -436,12 +436,12 @@ export default function Dashboard() {
 
   if (!user) return <div className="flex justify-center py-12"><Spinner /></div>;
 
-  if (user.role === "superadmin") return <div className="p-6 max-w-7xl mx-auto"><SuperAdminDashboard user={user} /></div>;
-  if (user.role === "patient")   return <div className="p-6 max-w-5xl mx-auto"><PatientDashboard user={user} /></div>;
-  if (user.role === "doctor")    return <div className="p-6 max-w-7xl mx-auto"><DoctorDashboard user={user} /></div>;
-  if (user.role === "receptionist") return <div className="p-6 max-w-7xl mx-auto"><AdminDashboard user={user} /></div>;
+  if (user.role === "superadmin") return <div className="page-shell"><SuperAdminDashboard user={user} /></div>;
+  if (user.role === "patient")   return <div className="page-shell"><PatientDashboard user={user} /></div>;
+  if (user.role === "doctor")    return <div className="page-shell"><DoctorDashboard user={user} /></div>;
+  if (user.role === "receptionist") return <div className="page-shell"><AdminDashboard user={user} /></div>;
   if (user.role === "nurse" || user.role === "pharmacist") {
-    return <div className="p-6 max-w-7xl mx-auto"><StaffDashboard user={user} /></div>;
+    return <div className="page-shell"><StaffDashboard user={user} /></div>;
   }
-  return <div className="p-6 max-w-7xl mx-auto"><AdminDashboard user={user} /></div>;
+  return <div className="page-shell"><AdminDashboard user={user} /></div>;
 }
