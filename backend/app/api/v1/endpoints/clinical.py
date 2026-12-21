@@ -170,6 +170,11 @@ def create_encounter(
         prior = db.query(Appointment.id).filter(
             Appointment.patient_id == patient.id, Appointment.doctor_id == doctor.id,
             Appointment.tenant_id == patient.tenant_id, Appointment.deleted_at.is_(None),
+            Appointment.status.in_([
+                AppointmentStatus.CONFIRMED.value,
+                AppointmentStatus.CHECKED_IN.value,
+                AppointmentStatus.COMPLETED.value,
+            ]),
         ).first()
         if not prior:
             raise HTTPException(403, "Doctors may only open encounters for patients assigned through their appointments")
