@@ -145,7 +145,7 @@ jobs:
       - name: Apply production migrations
         run: alembic upgrade head
       - name: Run clinical workflow and durable document acceptance tests on PostgreSQL
-        run: pytest -q tests/test_clinical_workflow_phase16.py tests/test_clinical_workflow_phase27.py tests/test_patient_documents.py
+        run: pytest -q tests/test_clinical_workflow_phase16.py tests/test_clinical_workflow_phase27.py tests/test_clinical_consultation_phase28.py tests/test_patient_documents.py
 
   frontend-checks:
     runs-on: ubuntu-latest
