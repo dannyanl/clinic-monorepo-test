@@ -117,3 +117,39 @@ button, [role="button"] { touch-action: manipulation; }
     transition-duration: 0.01ms !important;
   }
 }
+
+
+/* Responsive application primitives */
+html { min-width: 320px; }
+body { min-width: 320px; overflow-x: hidden; }
+#main-content { min-width: 0; }
+.table-scroll {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.table-scroll table { min-width: 42rem; }
+.table-actions { display: flex; align-items: center; justify-content: flex-end; gap: .25rem; flex-wrap: wrap; }
+.page-shell { width: 100%; max-width: 88rem; margin-inline: auto; padding: clamp(1rem, 2.5vw, 2.5rem); }
+.page-heading { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 1rem; }
+.page-heading > :first-child { min-width: 0; }
+.page-heading h1 { overflow-wrap: anywhere; }
+.form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+@media (max-width: 640px) {
+  .page-shell { padding: 1rem; }
+  .page-heading { align-items: stretch; }
+  .page-heading > :last-child { width: 100%; }
+  .page-heading > :last-child .btn,
+  .page-heading > :last-child a.btn,
+  .page-heading > a.btn,
+  .page-heading > button { width: 100%; }
+  .form-grid { grid-template-columns: minmax(0, 1fr); }
+  .table-actions { justify-content: flex-start; }
+  .table-actions button, .table-actions a { min-width: 2.5rem; min-height: 2.5rem; }
+  .modal-panel { max-height: calc(100dvh - 1rem); }
+}
+@media (hover: none) {
+  .group .table-actions { opacity: 1 !important; }
+}
