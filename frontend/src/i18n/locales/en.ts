@@ -685,4 +685,5 @@ export default {
   'nav.surgery': 'Surgery & operating rooms',
   'nav.inpatient': 'Inpatient care',
   'nav.emergency': 'Emergency',
+  'nav.laboratory': 'Laboratory',
 } as const
