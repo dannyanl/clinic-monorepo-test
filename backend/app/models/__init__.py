@@ -34,6 +34,7 @@ from .clinical import ClinicalEncounter, ClinicalDiagnosis, ClinicalOrder, Clini
 from .surgical import SurgicalCase, SurgicalEvent, SurgicalMaterial, SurgicalRecovery
 from .inpatient import InpatientUnit, InpatientBed, InpatientAdmission, InpatientTransfer, NursingNote
 from .emergency import EmergencyVisit, EmergencyEvent
+from .laboratory import LabTest, LabOrder, LabSpecimen, LabResult, LabEvent
 
 __all__ = [
     "TenantNetwork", "Tenant", "TenantMembership",
@@ -61,4 +62,5 @@ __all__ = [
     "SurgicalCase", "SurgicalEvent", "SurgicalMaterial", "SurgicalRecovery",
     "InpatientUnit", "InpatientBed", "InpatientAdmission", "InpatientTransfer", "NursingNote",
     "EmergencyVisit", "EmergencyEvent",
+    "LabTest", "LabOrder", "LabSpecimen", "LabResult", "LabEvent",
 ]
