@@ -97,6 +97,16 @@ def test_imaging_report_amendment_preserves_signed_report(client, admin_token, r
     assert latest["amended_from_id"] == report_id
     assert latest["amendment_reason"] == "Synthetic transcription correction"
 
+    finalized_amendment = client.post(
+        f"/api/v1/imaging/{study_id}/reports/{latest['id']}/finalize", headers=admin, json={},
+    )
+    assert finalized_amendment.status_code == 200, finalized_amendment.text
+    stale_amendment = client.post(f"/api/v1/imaging/{study_id}/reports/{report_id}/amendments", headers=admin, json={
+        "findings": "Stale synthetic amendment", "impression": "Stale synthetic impression",
+        "amendment_reason": "Attempt to amend an outdated report",
+    })
+    assert stale_amendment.status_code == 409
+
 
 def test_imaging_modality_and_study_are_tenant_scoped(client, admin_token, receptionist_token):
     admin, _encounter, _modality, study = _imaging_setup(client, admin_token, receptionist_token)
