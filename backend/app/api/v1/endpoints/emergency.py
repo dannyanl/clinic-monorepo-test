@@ -115,7 +115,7 @@ def list_visits(status: str | None = Query(default=None, pattern="^(waiting|in_t
         doctor = db.query(Doctor).filter(Doctor.user_id == user.id, Doctor.tenant_id == user.tenant_id).first()
         if not doctor:
             raise HTTPException(403, "Doctor profile required")
-        q = q.filter(EmergencyVisit.assigned_doctor_id == doctor.id)
+        q = q.filter(or_(EmergencyVisit.assigned_doctor_id == doctor.id, EmergencyVisit.assigned_doctor_id.is_(None)))
     rows = q.order_by(EmergencyVisit.status.asc(), EmergencyVisit.acuity.asc(), EmergencyVisit.arrival_at.asc()).limit(limit).all()
     for row in rows:
         _audit(db, user, row, request, "view", "emergency_queue")
