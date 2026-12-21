@@ -13,11 +13,12 @@ export default function PatientDetail() {
   const { id } = useParams();
   const patientId = Number(id);
 
-  const { data: patient, isLoading } = useQuery({ queryKey: ["patient", patientId], queryFn: () => getPatient(patientId) });
-  const { data: history = [], isLoading: histLoading } = useQuery({ queryKey: ["patient-history", patientId], queryFn: () => getPatientHistory(patientId) });
+  const validPatientId = Number.isInteger(patientId) && patientId > 0;
+  const { data: patient, isLoading, isError } = useQuery({ queryKey: ["patient", patientId], queryFn: () => getPatient(patientId), enabled: validPatientId });
+  const { data: history = [], isLoading: histLoading, isError: historyError } = useQuery({ queryKey: ["patient-history", patientId], queryFn: () => getPatientHistory(patientId), enabled: validPatientId && !!patient });
 
   if (isLoading) return <div className="p-10"><Spinner /></div>;
-  if (!patient) return <div className="p-10">{t("patients.notFound")}</div>;
+  if (!validPatientId || isError || !patient) return <div role="alert" className="page-shell text-sm text-ink-600">{t("patients.notFound")}</div>;
 
   return (
     <div className="page-shell max-w-5xl animate-fade-in space-y-6">
@@ -30,7 +31,7 @@ export default function PatientDetail() {
           {patient.full_name.slice(0, 1)}
         </div>
         <div className="flex-1">
-          <h1 className="text-2xl font-extrabold">{patient.full_name}</h1>
+          <h1 className="text-xl sm:text-2xl font-extrabold break-words">{patient.full_name}</h1>
           <div className="mt-2 grid sm:grid-cols-2 gap-x-8 gap-y-1 text-sm text-ink-600">
             <div><span className="font-medium text-ink-800">{t("auth.email")}:</span> {patient.email}</div>
             <div><span className="font-medium text-ink-800">{t("patients.phone")}:</span> {patient.phone ?? "—"}</div>
@@ -46,7 +47,7 @@ export default function PatientDetail() {
           )}
           {patient.notes && <p className="mt-2 text-sm text-ink-600 italic">{patient.notes}</p>}
         </div>
-        <div className="flex gap-2 flex-wrap">
+        <div className="flex w-full sm:w-auto gap-2 flex-wrap">
           <Link to={`/medical-records?patient=${patientId}`} className="btn-secondary btn-sm">
             <FileText className="w-3.5 h-3.5" /> {t("patients.records")}
           </Link>
@@ -60,12 +61,12 @@ export default function PatientDetail() {
         <h2 className="text-lg font-bold mb-4 flex items-center gap-2">
           <Calendar className="w-5 h-5 text-brand-600" /> {t("patients.historyTab")}
         </h2>
-        {histLoading ? <Spinner /> : history.length === 0 ? (
+        {histLoading ? <Spinner /> : historyError ? <div role="alert" className="text-sm text-rose-600">No se pudo cargar el historial de este paciente.</div> : history.length === 0 ? (
           <div className="text-sm text-ink-500">{t("patients.noHistory")}</div>
         ) : (
           <div className="space-y-2">
             {history.map((a) => (
-              <div key={a.id} className="flex items-center gap-4 px-4 py-3 rounded-xl border border-ink-200 bg-ink-50/50">
+              <div key={a.id} className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4 px-4 py-3 rounded-xl border border-ink-200 bg-ink-50/50">
                 <div className="flex-1 grid sm:grid-cols-3 gap-2">
                   <span className="font-semibold">{fmtDate(a.starts_at)}</span>
                   <span className="text-ink-600">{a.doctor_name ?? `Dr. #${a.doctor_id}`}</span>
