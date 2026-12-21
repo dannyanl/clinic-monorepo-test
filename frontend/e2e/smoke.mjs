@@ -94,7 +94,7 @@ try {
   for (const route of ["/patients", "/appointments", "/calendar", "/inventory", "/medical-records", "/reports"]) {
     for (const width of [320, 390, 768, 1280]) {
       await page.setViewportSize({ width, height: 900 });
-      await checkResponsiveRoute(route, `${route} at `${width}px`);
+      await checkResponsiveRoute(route, route + " at " + width + "px");
     }
   }
 
