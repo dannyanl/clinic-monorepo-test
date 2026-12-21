@@ -148,7 +148,8 @@ def create_unit(payload: InpatientUnitCreate, db: Session = Depends(get_db),
         unit_type=payload.unit_type, description=payload.description,
     )
     db.add(row)
-    db.flush()
+    db.commit()
+    db.refresh(row)
     return {"id": row.id, "name": row.name, "unit_type": row.unit_type,
             "description": row.description, "location_id": row.location_id}
 
@@ -197,7 +198,8 @@ def create_bed(unit_id: int, payload: InpatientBedCreate,
         bed_type=payload.bed_type, notes=payload.notes,
     )
     db.add(row)
-    db.flush()
+    db.commit()
+    db.refresh(row)
     return {"id": row.id, "unit_id": row.unit_id, "bed_label": row.bed_label,
             "bed_type": row.bed_type, "status": row.status, "occupied": False}
 
@@ -215,7 +217,8 @@ def update_bed_status(bed_id: int, payload: InpatientBedStatusUpdate,
     if payload.status != "available" and _bed_occupied(bed.id, bed.tenant_id, db):
         raise HTTPException(409, "An occupied bed cannot be blocked or placed under maintenance")
     bed.status = payload.status
-    db.flush()
+    db.commit()
+    db.refresh(bed)
     return {"id": bed.id, "status": bed.status, "occupied": _bed_occupied(bed.id, bed.tenant_id, db)}
 
 
@@ -320,6 +323,8 @@ def create_admission(payload: InpatientAdmissionCreate, request: Request,
     encounter.started_at = encounter.started_at or now
     db.flush()
     _audit(db, user, row, request, "create")
+    db.commit()
+    db.refresh(row)
     return _serialize_admission(row, db)
 
 
@@ -371,6 +376,9 @@ def transfer_admission(admission_id: int, payload: InpatientTransferCreate, requ
     row.current_bed_id = target.id
     db.flush()
     _audit(db, user, row, request, "transfer")
+    db.commit()
+    db.refresh(transfer)
+    db.refresh(row)
     return {"id": transfer.id, "admission_id": row.id, "from_bed_id": old_bed_id,
             "to_bed_id": target.id, "reason": transfer.reason, "transferred_at": now}
 
@@ -397,6 +405,8 @@ def add_nursing_note(admission_id: int, payload: NursingNoteCreate, request: Req
     db.flush()
     log_phi(db, user_id=user.id, patient_id=row.patient_id, action="create",
             resource="nursing_note", resource_id=note.id, tenant_id=row.tenant_id, request=request)
+    db.commit()
+    db.refresh(note)
     return {"id": note.id, "admission_id": row.id, "note_type": note.note_type,
             "shift": note.shift, "note": note.note, "observations": note.observations,
             "pain_score": note.pain_score, "recorded_by_id": note.recorded_by_id,
@@ -457,4 +467,6 @@ def discharge_admission(admission_id: int, payload: InpatientDischarge, request:
             resource="appointment", resource_id=appointment.id,
             tenant_id=row.tenant_id, request=request,
         )
+    db.commit()
+    db.refresh(row)
     return _serialize_admission(row, db)
