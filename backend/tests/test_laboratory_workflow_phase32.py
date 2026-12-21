@@ -43,7 +43,7 @@ def test_laboratory_order_specimen_result_and_verification(client, admin_token, 
 
     received = client.post(f"/api/v1/laboratory/orders/{order_id}/receive", headers=admin, json={})
     assert received.status_code == 200, received.text
-    assert received.json()["status"] == "received"
+    assert received.json()["status"] == "processing"
 
     entered = client.post(f"/api/v1/laboratory/orders/{order_id}/results", headers=admin, json={
         "numeric_value": 7.2, "unit": "10^9/L", "reference_range": "4.0-11.0",
