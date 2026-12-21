@@ -1,4 +1,4 @@
-from sqlalchemy import CheckConstraint, Column, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint, func
+from sqlalchemy import Boolean, CheckConstraint, Column, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint, func
 from app.database.database import Base
 
 
@@ -11,7 +11,7 @@ class LabTest(Base):
     specimen_type = Column(String(80), nullable=False)
     unit = Column(String(40))
     reference_range = Column(String(255))
-    is_active = Column(Integer, nullable=False, default=1)
+    is_active = Column(Boolean, nullable=False, default=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     __table_args__ = (UniqueConstraint("tenant_id", "code", name="uq_lab_test_tenant_code"),)
 
