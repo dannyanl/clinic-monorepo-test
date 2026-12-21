@@ -91,7 +91,7 @@ class LabEvent(Base):
     id = Column(Integer, primary_key=True)
     tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False, index=True)
     order_id = Column(Integer, ForeignKey("lab_orders.id", ondelete="CASCADE"), nullable=False, index=True)
-    event_type = Column(String(32), nullable=False)
+    event_type = Column(String(64), nullable=False)
     description = Column(Text, nullable=False)
     created_by_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"))
     occurred_at = Column(DateTime(timezone=True), nullable=False)
