@@ -53,6 +53,9 @@ def test_encounter_core_persists_diagnoses_orders_procedures_and_referrals(
     )
     assert listed.status_code == 200, listed.text
     assert any(item["id"] == body["id"] for item in listed.json())
+    detail = client.get(f"/api/v1/encounters/{body['id']}", headers=_headers(admin_token))
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["diagnoses"][0]["code"] == "Z00.0"
 
     duplicate = client.post("/api/v1/encounters", headers=_headers(admin_token), json={
         "patient_id": patient_id, "doctor_id": doctor_id, "appointment_id": appointment_id,
