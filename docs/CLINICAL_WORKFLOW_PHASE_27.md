@@ -20,12 +20,13 @@
 2. API /api/v1/encounters para crear y consultar encuentros con recursos clínicos asociados.
 3. Validación de tenant/paciente/profesional/cita; la cita no puede estar cancelada ni marcada como inasistencia y no admite dos encuentros.
 4. Registro de acceso PHI en la misma transacción de escritura/lectura sensible.
-5. Datos clínicos sintéticos para pruebas; no se incorporan datos reales.
+5. Pantalla de encuentros con listado y formulario protegido para administración y médicos; recepción queda en modo consulta.
+6. Pruebas sintéticas de creación, lectura, recursos asociados, duplicados y restricción de pacientes no asignados; no se incorporan datos reales.
 
 ## Reglas de seguridad
 
 - El servidor valida tenant y pertenencia de cada referencia; el cliente no determina el ámbito de acceso.
-- Un médico solo puede abrir un encuentro para un paciente con una cita previa asignada a ese médico.
+- Un médico solo puede abrir un encuentro para un paciente con una cita previa asignada y válida (confirmada, registrada o completada); una cita explícita debe pertenecer al mismo paciente y médico y no estar cancelada ni marcada como inasistencia.
 - La recepción puede consultar encuentros según permisos, pero no crear ni modificar contenido clínico.
 - El superadministrador de plataforma no obtiene acceso implícito a PHI.
 - No se eliminan registros clínicos por cascada desde paciente/cita; se preserva la integridad referencial.
@@ -42,8 +43,13 @@
 
 ## Límites de esta entrega inicial
 
-Esta fase no declara completos los módulos especializados ni sus flujos operativos. La primera entrega crea el núcleo común de datos y API. Quedan sujetos a validación CI y revisión posterior: interfaz de trabajo clínico, transiciones de estado/cierre, firma y bloqueo de notas, órdenes/resultados de laboratorio e imagen, flujos de cirugía/urgencias/hospitalización, conciliación de medicación y conexión transaccional con farmacia. No se debe usar todavía como sustituto de protocolos clínicos ni para operar atención real.
+Esta fase entrega el núcleo común de datos y API y una primera pantalla de registro/consulta. Quedan para las siguientes fases: transiciones controladas de estado y cierre, firma y bloqueo de notas, órdenes/resultados de laboratorio e imagen, flujos operativos de cirugía/urgencias/hospitalización, conciliación de medicación y conexión transaccional con farmacia. La pantalla actual no sustituye esos módulos especializados ni protocolos clínicos y no debe usarse todavía para operar atención real.
 
 ## Seguridad operativa
 
 No se modifica main, no se fusiona la PR anterior, no se despliega a Render/Neon y no se contratan servicios. Las pruebas usan únicamente datos sintéticos.
+
+
+## Validación CI
+
+La revisión de código en el commit c8b2d07f7ba1391fe890c81c7ab00f3edc8523de quedó validada por la ejecución 1279 de GitHub Actions: 7/7 jobs aprobados (backend, MFA PostgreSQL, frontend, flujos clínicos PostgreSQL, smoke de navegador, Docker y backup/restore). La prueba PostgreSQL también valida que un médico no pueda abrir un encuentro para un paciente sin una cita asignada válida.
