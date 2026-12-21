@@ -70,6 +70,13 @@ class NursingNoteCreate(BaseModel):
     pain_score: int | None = Field(default=None, ge=0, le=10)
     recorded_at: datetime | None = None
 
+    @field_validator("shift")
+    @classmethod
+    def valid_shift(cls, value):
+        if value is not None and value not in {"day", "evening", "night"}:
+            raise ValueError("Unsupported nursing shift")
+        return value
+
     @field_validator("note_type")
     @classmethod
     def valid_type(cls, value):

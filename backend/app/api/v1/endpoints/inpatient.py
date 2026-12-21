@@ -139,6 +139,10 @@ def create_unit(payload: InpatientUnitCreate, db: Session = Depends(get_db),
             raise HTTPException(404, "Clinic location not found")
     if not payload.name.strip():
         raise HTTPException(422, "Unit name cannot be blank")
+    if db.query(InpatientUnit.id).filter(
+        InpatientUnit.tenant_id == user.tenant_id, InpatientUnit.name == payload.name.strip(),
+    ).first():
+        raise HTTPException(409, "An inpatient unit with this name already exists")
     row = InpatientUnit(
         tenant_id=user.tenant_id, location_id=payload.location_id, name=payload.name.strip(),
         unit_type=payload.unit_type, description=payload.description,
@@ -183,6 +187,11 @@ def create_bed(unit_id: int, payload: InpatientBedCreate,
         raise HTTPException(409, "Cannot add beds to an inactive unit")
     if not payload.bed_label.strip():
         raise HTTPException(422, "Bed label cannot be blank")
+    if db.query(InpatientBed.id).filter(
+        InpatientBed.tenant_id == unit.tenant_id, InpatientBed.unit_id == unit.id,
+        InpatientBed.bed_label == payload.bed_label.strip(),
+    ).first():
+        raise HTTPException(409, "A bed with this label already exists in the unit")
     row = InpatientBed(
         tenant_id=unit.tenant_id, unit_id=unit.id, bed_label=payload.bed_label.strip(),
         bed_type=payload.bed_type, notes=payload.notes,
@@ -279,6 +288,8 @@ def create_admission(payload: InpatientAdmissionCreate, request: Request,
         raise HTTPException(409, "Bed unit is inactive or invalid")
     if bed.status != "available":
         raise HTTPException(409, "Bed is not available for admission")
+    if encounter.location_id is not None and unit.location_id is not None and encounter.location_id != unit.location_id:
+        raise HTTPException(409, "Bed unit and inpatient encounter must belong to the same clinic location")
     if _bed_occupied(bed.id, encounter.tenant_id, db):
         raise HTTPException(409, "Bed is already occupied")
     existing = db.query(InpatientAdmission).filter(
@@ -294,6 +305,8 @@ def create_admission(payload: InpatientAdmissionCreate, request: Request,
     if duplicate:
         raise HTTPException(409, "Encounter already has an inpatient admission")
     now = _now(payload.admitted_at)
+    if now > datetime.now(timezone.utc):
+        raise HTTPException(422, "Admission time cannot be in the future")
     if not payload.admission_reason.strip():
         raise HTTPException(422, "Admission reason cannot be blank")
     row = InpatientAdmission(
@@ -344,6 +357,8 @@ def transfer_admission(admission_id: int, payload: InpatientTransferCreate, requ
     now = _now(payload.transferred_at)
     if now < row.admitted_at:
         raise HTTPException(422, "Transfer time cannot precede admission time")
+    if now > datetime.now(timezone.utc):
+        raise HTTPException(422, "Transfer time cannot be in the future")
     old_bed_id = row.current_bed_id
     if not payload.reason.strip():
         raise HTTPException(422, "Transfer reason cannot be blank")
@@ -370,14 +385,18 @@ def add_nursing_note(admission_id: int, payload: NursingNoteCreate, request: Req
         raise HTTPException(409, "Nursing notes cannot be added after discharge")
     if not payload.note.strip():
         raise HTTPException(422, "Nursing note cannot be blank")
+    recorded_at = _now(payload.recorded_at)
+    if recorded_at < row.admitted_at or recorded_at > datetime.now(timezone.utc):
+        raise HTTPException(422, "Nursing note time must fall within the inpatient stay")
     note = NursingNote(
         tenant_id=row.tenant_id, admission_id=row.id, note_type=payload.note_type,
         shift=payload.shift, note=payload.note.strip(), observations=payload.observations,
-        pain_score=payload.pain_score, recorded_by_id=user.id, recorded_at=_now(payload.recorded_at),
+        pain_score=payload.pain_score, recorded_by_id=user.id, recorded_at=recorded_at,
     )
     db.add(note)
     db.flush()
-    _audit(db, user, row, request, "create", "nursing_note")
+    log_phi(db, user_id=user.id, patient_id=row.patient_id, action="create",
+            resource="nursing_note", resource_id=note.id, tenant_id=row.tenant_id, request=request)
     return {"id": note.id, "admission_id": row.id, "note_type": note.note_type,
             "shift": note.shift, "note": note.note, "observations": note.observations,
             "pain_score": note.pain_score, "recorded_by_id": note.recorded_by_id,
@@ -402,6 +421,8 @@ def discharge_admission(admission_id: int, payload: InpatientDischarge, request:
         raise HTTPException(422, "Discharge summary, condition and instructions are required")
     if now < row.admitted_at:
         raise HTTPException(422, "Discharge time cannot precede admission time")
+    if now > datetime.now(timezone.utc):
+        raise HTTPException(422, "Discharge time cannot be in the future")
     row.discharge_summary = payload.discharge_summary.strip()
     row.discharge_condition = payload.discharge_condition.strip()
     row.discharge_instructions = payload.discharge_instructions.strip()
