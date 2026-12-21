@@ -765,4 +765,7 @@ export default {
   'imaging.status.requested': 'Solicitado', 'imaging.status.scheduled': 'Agendado', 'imaging.status.in_progress': 'Em andamento',
   'imaging.status.performed': 'Realizado', 'imaging.status.reported': 'Laudado', 'imaging.status.cancelled': 'Cancelado',
   'imaging.report_status.draft': 'Rascunho', 'imaging.report_status.final': 'Final', 'imaging.report_status.superseded': 'Substituído',
+  'imaging.amend_report': 'Retificar laudo',
+  'imaging.amendment_reason': 'Motivo da retificação',
+  'imaging.save_amendment': 'Salvar retificação',
 } as const
