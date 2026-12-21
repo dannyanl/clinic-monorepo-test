@@ -31,6 +31,7 @@ from app.schemas import (
     AppointmentSlot,
     AppointmentUpdate,
 )
+from app.models.clinical import ClinicalEncounter
 from app.services.saas_billing_service import assert_plan_feature, assert_plan_limit, record_usage
 from app.services.notification_service import (
     send_appointment_cancellation,
@@ -656,8 +657,16 @@ def update_appointment(appt_id: int, payload: AppointmentUpdate,
                 MedicalRecord.patient_id == a.patient_id,
                 MedicalRecord.doctor_id == a.doctor_id,
             ).first()
-            if not record_exists:
-                raise HTTPException(409, "Save the clinical record before completing the appointment")
+            encounter_closed = db.query(ClinicalEncounter.id).filter(
+                ClinicalEncounter.appointment_id == a.id,
+                ClinicalEncounter.patient_id == a.patient_id,
+                ClinicalEncounter.doctor_id == a.doctor_id,
+                ClinicalEncounter.tenant_id == a.tenant_id,
+                ClinicalEncounter.status == "completed",
+                ClinicalEncounter.closed_at.is_not(None),
+            ).first()
+            if not record_exists and not encounter_closed:
+                raise HTTPException(409, "Complete the clinical record before completing the appointment")
         data["status"] = new_status.value
 
     if any(key in data and data[key] is None for key in ("starts_at", "appointment_type", "is_telemedicine")):

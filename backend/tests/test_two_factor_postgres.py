@@ -57,13 +57,24 @@ def test_postgres_migrations_reach_current_head():
         revision = db.execute(
             text("SELECT version_num FROM alembic_version")
         ).scalar_one()
-        assert revision == "0041_clinical_encounter_core"
+        assert revision == "0042_consultation_workflow"
 
         columns = {
             column["name"]
             for column in inspect(db.get_bind()).get_columns("two_factor_secrets")
         }
         assert {"secret", "pending_secret", "backup_codes", "pending_backup_codes", "last_used_step"} <= columns
+
+        consultation_columns = {
+            column["name"]
+            for column in inspect(db.get_bind()).get_columns("clinical_encounters")
+        }
+        assert {"history_present_illness", "physical_exam", "closed_at", "closed_by_id"} <= consultation_columns
+        vital_columns = {
+            column["name"]
+            for column in inspect(db.get_bind()).get_columns("clinical_vitals")
+        }
+        assert {"systolic_bp", "diastolic_bp", "heart_rate", "oxygen_saturation"} <= vital_columns
 
         subscription_columns = {
             column["name"]
