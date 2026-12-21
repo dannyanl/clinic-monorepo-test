@@ -127,7 +127,7 @@ export default function Payments() {
   const loading = invoicesQuery.isLoading || appointmentsQuery.isLoading || servicesQuery.isLoading;
 
   return (
-    <div className="p-6 md:p-10 max-w-6xl mx-auto animate-fade-in space-y-6">
+    <div className="page-shell max-w-6xl animate-fade-in space-y-6">
       <header>
         <div className="flex items-center gap-3 mb-1">
           <Wallet className="w-6 h-6 text-brand-600" />

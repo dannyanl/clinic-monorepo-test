@@ -64,7 +64,7 @@ export default function PatientDocuments() {
   if (patient.isError || !patient.data) return <div className="p-8"><div className="card text-sm text-rose-600">No se pudo cargar tu expediente de paciente.</div></div>;
 
   return (
-    <div className="max-w-5xl mx-auto p-4 md:p-8 space-y-6">
+    <div className="page-shell max-w-5xl space-y-6">
       <header>
         <h1 className="text-3xl font-extrabold">Mis documentos médicos</h1>
         <p className="text-sm text-ink-500 mt-1">Documentos de tu expediente; puedes vincularlos a una cita cuando corresponda.</p>

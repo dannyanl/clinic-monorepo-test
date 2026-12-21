@@ -31,7 +31,7 @@ export default function Profile() {
   const pwdValid = pwd.next.length >= 8 && pwd.next === pwd.confirm && !!pwd.current;
 
   return (
-    <div className="p-6 md:p-10 max-w-3xl mx-auto animate-fade-in space-y-6">
+    <div className="page-shell max-w-3xl animate-fade-in space-y-6">
       <header>
         <h1 className="text-3xl font-extrabold">Mi perfil</h1>
         <p className="text-sm text-ink-500">Gestioná tu información personal y contraseña</p>

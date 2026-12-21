@@ -183,7 +183,7 @@ export default function MedicalRecords() {
   };
 
   return (
-    <div className="p-6 md:p-10 max-w-5xl mx-auto animate-fade-in space-y-6">
+    <div className="page-shell max-w-5xl animate-fade-in space-y-6">
       <header className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
         <div>
           <h1 className="text-3xl font-extrabold">{t("records.title")}</h1>
@@ -510,7 +510,7 @@ export default function MedicalRecords() {
                 <button className="ml-auto text-rose-500" onClick={() => setPrescriptions(prescriptions.filter((_, j) => j !== i))}>✕</button>
               </div>
             ))}
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <input className="input" value={form.drug} onChange={(e) => setForm({ ...form, drug: e.target.value })} placeholder={`${t("records.drug")} *`} />
               <input className="input" value={form.dosage} onChange={(e) => setForm({ ...form, dosage: e.target.value })} placeholder={t("records.dosage")} />
               <input className="input" value={form.frequency} onChange={(e) => setForm({ ...form, frequency: e.target.value })} placeholder={t("records.frequency")} />
