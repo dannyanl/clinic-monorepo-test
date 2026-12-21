@@ -9,7 +9,7 @@ Adds an emergency queue linked to the shared clinical encounter, inpatient admis
 3. Nurses/doctors can reassess acuity. Every reassessment is retained as an append-only event.
 4. A doctor is assigned to start treatment. The visit can move to observation and retain treatment/handoff events.
 5. A doctor/admin closes with a documented disposition: home, inpatient admission, surgery, transfer, or left without being seen. Inpatient and surgery dispositions require the linked inpatient admission or surgical case to exist first.
-6. Closure completes the shared clinical encounter. The linked downstream admission/surgical workflow remains the authoritative detailed record.
+6. For an inpatient disposition, the emergency visit closes but the shared encounter and checked-in appointment remain open so the inpatient workflow can complete them at discharge. Other dispositions close the emergency encounter and complete its checked-in appointment. A surgical disposition requires a planned/active surgical case for the same patient; its separate surgery encounter remains authoritative.
 
 ## Security
 - Tenant-scoped reads/writes and doctor-assignment scoping.

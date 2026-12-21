@@ -208,11 +208,12 @@ def close_visit(visit_id: int, payload: EmergencyDisposition, request: Request,
             raise HTTPException(409, "Create the linked inpatient admission before choosing admitted")
     if payload.disposition == "surgery":
         case = db.query(SurgicalCase.id).filter(
-            SurgicalCase.encounter_id == row.encounter_id,
+            SurgicalCase.patient_id == row.patient_id,
             SurgicalCase.tenant_id == row.tenant_id,
+            SurgicalCase.status.in_(("planned", "ready", "in_progress", "recovery")),
         ).first()
         if not case:
-            raise HTTPException(409, "Create the linked surgical case before choosing surgery")
+            raise HTTPException(409, "Create a surgical case for this patient before choosing surgery")
     now = _aware(payload.closed_at)
     if now < row.arrival_at:
         raise HTTPException(422, "Disposition cannot predate arrival")
@@ -221,8 +222,8 @@ def close_visit(visit_id: int, payload: EmergencyDisposition, request: Request,
     encounter = db.query(ClinicalEncounter).filter(
         ClinicalEncounter.id == row.encounter_id, ClinicalEncounter.tenant_id == row.tenant_id
     ).with_for_update().first()
-    if encounter and encounter.status != "completed":
-        appointment = None
+    # Keep the emergency encounter open during an inpatient stay: phase 30 owns its final closure.
+    if encounter and encounter.status != "completed" and payload.disposition != "admitted":
         if encounter.appointment_id is not None:
             appointment = db.query(Appointment).filter(
                 Appointment.id == encounter.appointment_id,
