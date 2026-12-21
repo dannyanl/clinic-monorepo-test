@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
@@ -7,9 +9,9 @@ from app.core.tenant_guard import assert_own_tenant, block_superadmin_phi, tenan
 from app.database.database import get_db
 from app.models import Appointment, AppointmentStatus, Doctor, Patient, User
 from app.models.clinical import (
-    ClinicalEncounter, ClinicalDiagnosis, ClinicalOrder, ClinicalProcedure, ClinicalReferral,
+    ClinicalEncounter, ClinicalDiagnosis, ClinicalOrder, ClinicalProcedure, ClinicalReferral, ClinicalVital,
 )
-from app.schemas.clinical import ClinicalEncounterCreate, ClinicalEncounterOut
+from app.schemas.clinical import (\n    ClinicalEncounterCreate, ClinicalEncounterOut, ClinicalConsultationUpdate, ClinicalVitalCreate,\n)
 
 router = APIRouter()
 READ_ROLES = ("doctor", "admin", "receptionist")
@@ -217,7 +219,7 @@ def create_encounter(
         encounter_type=payload.encounter_type, status=payload.status,
         started_at=payload.started_at, chief_complaint=payload.chief_complaint,
         clinical_summary=payload.clinical_summary, assessment=payload.assessment,
-        treatment_plan=payload.treatment_plan, follow_up_at=payload.follow_up_at,
+        treatment_plan=payload.treatment_plan, follow_up_at=payload.follow_up_at,\n        history_present_illness=payload.history_present_illness,\n        medical_history=payload.medical_history, surgical_history=payload.surgical_history,\n        family_history=payload.family_history, medication_history=payload.medication_history,\n        physical_exam=payload.physical_exam, patient_instructions=payload.patient_instructions,\n        follow_up_plan=payload.follow_up_plan,
         created_by_id=user.id,
     )
     db.add(encounter)
@@ -258,6 +260,138 @@ def create_encounter(
     log_phi(db, user_id=user.id, patient_id=patient.id, action="edit",
             resource="clinical_encounter", resource_id=encounter.id,
             tenant_id=patient.tenant_id, request=request)
+    db.refresh(encounter)
+    _load_children(encounter, db)
+    return _serialize(encounter)
+
+
+
+def _editable_encounter(encounter_id: int, user: User, db: Session) -> ClinicalEncounter:
+    query = db.query(ClinicalEncounter).filter(
+        ClinicalEncounter.id == encounter_id,
+        ClinicalEncounter.tenant_id.in_(tenant_scope_ids(user, db)),
+    ).with_for_update()
+    if user.role == "doctor":
+        doctor = db.query(Doctor).filter(
+            Doctor.user_id == user.id, Doctor.tenant_id == user.tenant_id,
+        ).first()
+        if not doctor:
+            raise HTTPException(403, "Doctor profile required")
+        query = query.filter(ClinicalEncounter.doctor_id == doctor.id)
+    encounter = query.first()
+    if not encounter:
+        raise HTTPException(404, "Clinical encounter not found")
+    if encounter.status == "completed" or encounter.closed_at is not None:
+        raise HTTPException(409, "Completed consultations are locked")
+    return encounter
+
+
+@router.patch("/{encounter_id}/consultation", response_model=dict,
+              dependencies=[Depends(require_permission("medical_records", "write", *WRITE_ROLES))])
+def update_consultation(
+    encounter_id: int,
+    payload: ClinicalConsultationUpdate,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_active_user),
+):
+    block_superadmin_phi(user)
+    encounter = _editable_encounter(encounter_id, user, db)
+    changes = payload.model_dump(exclude_unset=True)
+    if not changes:
+        raise HTTPException(400, "No consultation changes supplied")
+    for field, value in changes.items():
+        setattr(encounter, field, value)
+    if encounter.status == "draft":
+        encounter.status = "in_progress"
+        encounter.started_at = encounter.started_at or datetime.now(timezone.utc)
+    log_phi(
+        db, user_id=user.id, patient_id=encounter.patient_id, action="edit",
+        resource="clinical_consultation", resource_id=encounter.id,
+        tenant_id=encounter.tenant_id, request=request,
+    )
+    db.flush()
+    db.refresh(encounter)
+    _load_children(encounter, db)
+    return _serialize(encounter)
+
+
+@router.post("/{encounter_id}/vitals", status_code=201, response_model=dict,
+             dependencies=[Depends(require_permission("medical_records", "write", *WRITE_ROLES))])
+def record_vitals(
+    encounter_id: int,
+    payload: ClinicalVitalCreate,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_active_user),
+):
+    block_superadmin_phi(user)
+    encounter = _editable_encounter(encounter_id, user, db)
+    vital = ClinicalVital(
+        encounter_id=encounter.id, tenant_id=encounter.tenant_id,
+        recorded_by_id=user.id, **payload.model_dump(),
+    )
+    db.add(vital)
+    if encounter.status == "draft":
+        encounter.status = "in_progress"
+        encounter.started_at = encounter.started_at or datetime.now(timezone.utc)
+    log_phi(
+        db, user_id=user.id, patient_id=encounter.patient_id, action="edit",
+        resource="clinical_vitals", resource_id=encounter.id,
+        tenant_id=encounter.tenant_id, request=request,
+    )
+    db.flush()
+    _load_children(encounter, db)
+    return _serialize(encounter)
+
+
+@router.post("/{encounter_id}/close", response_model=dict,
+             dependencies=[Depends(require_permission("medical_records", "write", *WRITE_ROLES))])
+def close_consultation(
+    encounter_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_active_user),
+):
+    block_superadmin_phi(user)
+    encounter = _editable_encounter(encounter_id, user, db)
+    missing = [
+        field for field in ("chief_complaint", "assessment", "treatment_plan")
+        if not (getattr(encounter, field) or "").strip()
+    ]
+    if missing:
+        raise HTTPException(
+            409,
+            {"message": "Consultation documentation is incomplete", "missing_fields": missing},
+        )
+    appointment = None
+    if encounter.appointment_id is not None:
+        appointment = db.query(Appointment).filter(
+            Appointment.id == encounter.appointment_id,
+            Appointment.tenant_id == encounter.tenant_id,
+        ).with_for_update().first()
+        if not appointment or appointment.patient_id != encounter.patient_id:
+            raise HTTPException(409, "Linked appointment is no longer valid")
+        if appointment.status != AppointmentStatus.CHECKED_IN.value:
+            raise HTTPException(409, "The linked appointment must be checked in before consultation closure")
+    now = datetime.now(timezone.utc)
+    encounter.status = "completed"
+    encounter.ended_at = now
+    encounter.closed_at = now
+    encounter.closed_by_id = user.id
+    if appointment is not None:
+        appointment.status = AppointmentStatus.COMPLETED.value
+        log_phi(
+            db, user_id=user.id, patient_id=encounter.patient_id, action="update",
+            resource="appointment", resource_id=appointment.id,
+            tenant_id=encounter.tenant_id, request=request,
+        )
+    log_phi(
+        db, user_id=user.id, patient_id=encounter.patient_id, action="close",
+        resource="clinical_consultation", resource_id=encounter.id,
+        tenant_id=encounter.tenant_id, request=request,
+    )
+    db.flush()
     db.refresh(encounter)
     _load_children(encounter, db)
     return _serialize(encounter)
