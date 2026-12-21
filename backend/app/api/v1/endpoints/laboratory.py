@@ -9,7 +9,7 @@ from app.models import ClinicalEncounter, ClinicalOrder, User
 from app.models.laboratory import LabEvent, LabOrder, LabResult, LabSpecimen, LabTest
 from app.schemas.laboratory import (
     LabTestCreate, LabOrderCreate, LabSpecimenCollect, LabSpecimenReceive,
-    LabResultCreate, LabResultAmendment,
+    LabResultCreate, LabResultAmendment, LabOrderCancel,
 )
 
 router = APIRouter()
@@ -187,6 +187,14 @@ def list_orders(status: str | None = Query(default=None), limit: int = Query(def
     q = db.query(LabOrder).filter(LabOrder.tenant_id.in_(tenant_scope_ids(user, db)))
     if status:
         q = q.filter(LabOrder.status == status)
+    if user.role == "doctor":
+        from app.models import Doctor
+        doctor = db.query(Doctor).filter(Doctor.user_id == user.id, Doctor.tenant_id == user.tenant_id).first()
+        if not doctor:
+            raise HTTPException(403, "Doctor profile required")
+        q = q.join(ClinicalEncounter, ClinicalEncounter.id == LabOrder.encounter_id).filter(
+            ClinicalEncounter.doctor_id == doctor.id
+        )
     rows = q.order_by(LabOrder.created_at.desc()).limit(limit).all()
     for row in rows:
         _audit(db, user, row, request, "view", "laboratory_order")
@@ -381,6 +389,25 @@ def acknowledge_critical_result(order_id: int, request: Request, db: Session = D
     _event(db, row, user, "critical_result_acknowledged",
            f"Critical result #{result.id} acknowledged by an authorized clinician")
     _audit(db, user, row, request, "update", "laboratory_critical_result_acknowledgement")
+    db.commit()
+    db.refresh(row)
+    return _serialize(row, db)
+
+
+@router.post("/orders/{order_id}/cancel", dependencies=[Depends(require_permission("laboratory", "write", *WRITE))])
+def cancel_order(order_id: int, payload: LabOrderCancel, request: Request, db: Session = Depends(get_db),
+                 user: User = Depends(get_current_active_user)):
+    block_superadmin_phi(user)
+    row = _order(order_id, user, db, True)
+    if row.status in {"completed", "rejected", "cancelled"}:
+        raise HTTPException(409, "This laboratory order can no longer be cancelled")
+    row.status = "cancelled"
+    if row.clinical_order_id:
+        linked = db.get(ClinicalOrder, row.clinical_order_id)
+        if linked and linked.tenant_id == row.tenant_id:
+            linked.status = "cancelled"
+    _event(db, row, user, "order_cancelled", "Laboratory order cancelled: " + payload.reason.strip())
+    _audit(db, user, row, request, "update", "laboratory_order_cancellation")
     db.commit()
     db.refresh(row)
     return _serialize(row, db)
