@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
 from app.api.v1.dependencies.auth import get_current_active_user, require_permission
-from app.core.phi_audit import log_phi
+from app.core.phi_audit import log_phi, log_phi_batch
 from app.core.tenant_guard import assert_own_tenant, block_superadmin_phi
 from app.database.database import get_db
 from app.models import Appointment, AppointmentStatus, Doctor, Patient, User
@@ -20,7 +20,8 @@ def _patient(patient_id: int, user: User, db: Session) -> Patient:
     patient = db.query(Patient).filter(
         Patient.id == patient_id, Patient.deleted_at.is_(None),
     ).first()
-    if not patient:
+    if (not patient or not patient.user or patient.user.deleted_at is not None
+            or patient.user.tenant_id != patient.tenant_id):
         raise HTTPException(404, "Patient not found")
     if user.role == "patient":
         if patient.user_id != user.id or patient.tenant_id != user.tenant_id:
@@ -113,9 +114,13 @@ def list_encounters(
     for row in rows:
         _load_children(row, db)
         result.append(_serialize(row))
-    if patient_id:
-        log_phi(db, user_id=user.id, patient_id=patient_id, action="view",
-                resource="clinical_encounter_list", tenant_id=user.tenant_id, request=request)
+    # Every returned patient chart is PHI. Audit all patients, not only filtered requests.
+    patient_ids = sorted({row.patient_id for row in rows})
+    log_phi_batch(
+        db, user_id=user.id,
+        accesses=[{"patient_id": pid, "tenant_id": user.tenant_id} for pid in patient_ids],
+        action="view", resource="clinical_encounter_list", request=request,
+    )
     return result
 
 
