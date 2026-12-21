@@ -26,6 +26,7 @@ Base path: `/api/v1/laboratory`
 - `POST /orders/{id}/amendments`
 - `POST /orders/{id}/verify`
 - `POST /orders/{id}/critical-acknowledgement`
+- `POST /orders/{id}/cancel`
 
 The `laboratory` permission resource is available in clinic role configuration. Clinic administrators must explicitly grant read/write permissions to the appropriate staff roles. Doctors are restricted to encounters assigned to their own doctor profile. Superadmin PHI access is blocked.
 
@@ -34,7 +35,7 @@ The `laboratory` permission resource is available in clinic role configuration. 
 - A critical flag is a workflow marker only. It does not send SMS, email, push, pager or external clinical alerts. The application records an acknowledgement event, but staff must follow the clinic's approved critical-value communication protocol.
 - Reference ranges are stored as clinic-configured text. The system does not calculate normality or interpret a value automatically.
 - No automatic diagnosis, treatment recommendation, result release to patients, analyzer/LIS interface, HL7/FHIR message exchange, billing, quality-control calibration, reagent management or laboratory accreditation workflow is included.
-- Specimen rejection closes that order as rejected; staff must create a new order for a replacement specimen. No silent reopening is permitted.
+- Specimen rejection closes that order as rejected; staff must create a new order for a replacement specimen. Orders can be cancelled with a reason before terminal completion. No silent reopening is permitted.
 - The catalog and results are tenant-scoped; all tests must use synthetic data in CI.
 - This workflow is not a substitute for validated laboratory SOPs, jurisdiction-specific regulations or qualified clinical review.
 
