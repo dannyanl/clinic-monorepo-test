@@ -59,7 +59,7 @@ def _serialize(encounter: ClinicalEncounter) -> dict:
             for x in encounter._orders
         ],
         "procedures": [
-            {"id": x.id, "name": x.name, "code": x.code, "status": x.status,
+            {"id": x.id, "order_id": x.order_id, "name": x.name, "code": x.code, "status": x.status,
              "scheduled_at": x.scheduled_at, "performed_at": x.performed_at, "notes": x.notes}
             for x in encounter._procedures
         ],
