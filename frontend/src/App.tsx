@@ -34,6 +34,7 @@ const MySchedulePage = lazy(() => import("./pages/Doctors/MySchedulePage"));
 const PatientsList = lazy(() => import("./pages/Patients/PatientsList"));
 const PatientDetail = lazy(() => import("./pages/Patients/PatientDetail"));
 const MedicalRecords = lazy(() => import("./pages/MedicalRecords"));
+const ClinicalEncounters = lazy(() => import("./pages/ClinicalEncounters"));
 const Payments = lazy(() => import("./pages/Payments"));
 const ClinicInvoices = lazy(() => import("./pages/Clinic/ClinicInvoices"));
 const Reports = lazy(() => import("./pages/Reports/Reports"));
@@ -134,6 +135,9 @@ export default function App() {
             {/* Clínica */}
             <Route element={<RequirePermission resource="medical_records" allow={["admin", "doctor", "patient"]} />}>
               <Route path="/medical-records" element={<MedicalRecords />} />
+            </Route>
+            <Route element={<RequirePermission resource="medical_records" allow={["admin", "doctor", "receptionist"]} />}>
+              <Route path="/encounters" element={<ClinicalEncounters />} />
             </Route>
             <Route element={<RequirePermission resource="payments" allow={["admin", "receptionist"]} />}>
               <Route path="/payments" element={<Payments />} />
