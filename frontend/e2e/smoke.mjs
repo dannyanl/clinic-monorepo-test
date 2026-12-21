@@ -100,6 +100,18 @@ try {
 
   await checkResponsiveRoute("/login", "login page");
   await checkResponsiveRoute("/", "public landing page");
+  await page.setViewportSize({ width: 360, height: 800 });
+  const publicMenu = page.locator('button[aria-controls="marketing-mobile-navigation"]');
+  await publicMenu.click();
+  if (await publicMenu.getAttribute("aria-expanded") !== "true") {
+    throw new Error("Public mobile navigation did not open");
+  }
+  await page.locator("#marketing-mobile-navigation a[href=\"#pricing\"]").waitFor();
+  await assertNoHorizontalOverflow("public navigation at 360px");
+  await publicMenu.click();
+  if (await publicMenu.getAttribute("aria-expanded") !== "false") {
+    throw new Error("Public mobile navigation did not close");
+  }
   const serverErrors = apiResponses.filter((response) => response.status >= 500);
   if (serverErrors.length) {
     throw new Error("API server errors during browser acceptance: " + JSON.stringify(serverErrors));
