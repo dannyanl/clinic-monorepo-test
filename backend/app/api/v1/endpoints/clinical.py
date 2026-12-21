@@ -235,7 +235,12 @@ def create_encounter(
         encounter_type=payload.encounter_type, status=payload.status,
         started_at=payload.started_at, chief_complaint=payload.chief_complaint,
         clinical_summary=payload.clinical_summary, assessment=payload.assessment,
-        treatment_plan=payload.treatment_plan, follow_up_at=payload.follow_up_at,\n        history_present_illness=payload.history_present_illness,\n        medical_history=payload.medical_history, surgical_history=payload.surgical_history,\n        family_history=payload.family_history, medication_history=payload.medication_history,\n        physical_exam=payload.physical_exam, patient_instructions=payload.patient_instructions,\n        follow_up_plan=payload.follow_up_plan,
+        treatment_plan=payload.treatment_plan, follow_up_at=payload.follow_up_at,
+        history_present_illness=payload.history_present_illness,
+        medical_history=payload.medical_history, surgical_history=payload.surgical_history,
+        family_history=payload.family_history, medication_history=payload.medication_history,
+        physical_exam=payload.physical_exam, patient_instructions=payload.patient_instructions,
+        follow_up_plan=payload.follow_up_plan,
         created_by_id=user.id,
     )
     db.add(encounter)
