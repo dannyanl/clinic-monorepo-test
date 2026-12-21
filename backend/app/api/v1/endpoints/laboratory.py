@@ -285,10 +285,12 @@ def enter_result(order_id: int, payload: LabResultCreate, request: Request,
         raise HTTPException(409, "A verified result can only be changed through an amendment")
     if pending:
         raise HTTPException(409, "A draft result is already awaiting verification")
+    test = db.query(LabTest).filter(LabTest.id == row.test_id, LabTest.tenant_id == row.tenant_id).first()
     result = LabResult(
         tenant_id=row.tenant_id, order_id=row.id, specimen_id=specimen.id,
         value_text=payload.value_text.strip() if payload.value_text else None,
-        numeric_value=payload.numeric_value, unit=payload.unit, reference_range=payload.reference_range,
+        numeric_value=payload.numeric_value, unit=payload.unit or (test.unit if test else None),
+        reference_range=payload.reference_range or (test.reference_range if test else None),
         abnormal_flag=payload.abnormal_flag, critical_flag=1 if payload.critical_flag else 0,
         interpretation=payload.interpretation, status="draft", entered_by_id=user.id,
     )
@@ -323,10 +325,12 @@ def amend_result(order_id: int, payload: LabResultAmendment, request: Request,
         raise HTTPException(409, "A verified result and received specimen are required for amendment")
     if pending:
         raise HTTPException(409, "An amendment is already awaiting verification")
+    test = db.query(LabTest).filter(LabTest.id == row.test_id, LabTest.tenant_id == row.tenant_id).first()
     result = LabResult(
         tenant_id=row.tenant_id, order_id=row.id, specimen_id=specimen.id,
         value_text=payload.value_text.strip() if payload.value_text else None,
-        numeric_value=payload.numeric_value, unit=payload.unit, reference_range=payload.reference_range,
+        numeric_value=payload.numeric_value, unit=payload.unit or (test.unit if test else None),
+        reference_range=payload.reference_range or (test.reference_range if test else None),
         abnormal_flag=payload.abnormal_flag, critical_flag=1 if payload.critical_flag else 0,
         interpretation=payload.interpretation, status="draft", amendment_reason=payload.amendment_reason.strip(),
         amended_from_id=previous.id, entered_by_id=user.id,
