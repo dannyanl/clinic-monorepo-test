@@ -124,6 +124,36 @@ def list_encounters(
     return result
 
 
+@router.get("/{encounter_id}", response_model=dict,
+            dependencies=[Depends(require_permission("medical_records", "read", *READ_ROLES))])
+def get_encounter(
+    encounter_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_active_user),
+):
+    block_superadmin_phi(user)
+    query = db.query(ClinicalEncounter).filter(
+        ClinicalEncounter.id == encounter_id,
+        ClinicalEncounter.tenant_id.in_(tenant_scope_ids(user, db)),
+    )
+    if user.role == "doctor":
+        doctor = db.query(Doctor).filter(Doctor.user_id == user.id).first()
+        if not doctor:
+            raise HTTPException(403, "Doctor profile required")
+        query = query.filter(ClinicalEncounter.doctor_id == doctor.id)
+    encounter = query.first()
+    if not encounter:
+        raise HTTPException(404, "Clinical encounter not found")
+    _load_children(encounter, db)
+    log_phi(
+        db, user_id=user.id, patient_id=encounter.patient_id, action="view",
+        resource="clinical_encounter", resource_id=encounter.id,
+        tenant_id=encounter.tenant_id, request=request,
+    )
+    return _serialize(encounter)
+
+
 @router.post("", status_code=201, response_model=dict,
              dependencies=[Depends(require_permission("medical_records", "write", *WRITE_ROLES))])
 def create_encounter(
