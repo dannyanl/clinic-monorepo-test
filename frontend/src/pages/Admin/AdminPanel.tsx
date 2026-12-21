@@ -48,7 +48,7 @@ export default function AdminPanel() {
   ];
 
   return (
-    <div className="p-6 md:p-10 max-w-7xl mx-auto animate-fade-in">
+    <div className="page-shell animate-fade-in">
       <header className="mb-6">
         <div className="flex items-center gap-3 mb-1">
           <LayoutGrid className="w-6 h-6 text-brand-600" />
