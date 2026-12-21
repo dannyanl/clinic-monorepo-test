@@ -48,7 +48,7 @@ def test_emergency_triage_treatment_reassessment_and_disposition(client, admin_t
     observation = client.post(f"/api/v1/emergency/visits/{visit['id']}/events", headers=doctor, json={
         "event_type": "observation", "description": "Synthetic monitored observation",
     })
-    assert observation.status_code == 200, observation.text
+    assert observation.status_code == 201, observation.text
     assert observation.json()["status"] == "observation"
 
     closed = client.post(f"/api/v1/emergency/visits/{visit['id']}/disposition", headers=doctor, json={
