@@ -47,7 +47,7 @@ def test_laboratory_order_specimen_result_and_verification(client, admin_token, 
 
     entered = client.post(f"/api/v1/laboratory/orders/{order_id}/results", headers=admin, json={
         "numeric_value": 7.2, "unit": "10^9/L", "reference_range": "4.0-11.0",
-        "critical_flag": False,
+        "critical_flag": True,
     })
     assert entered.status_code == 201, entered.text
     assert entered.json()["status"] == "result_pending"
@@ -58,6 +58,12 @@ def test_laboratory_order_specimen_result_and_verification(client, admin_token, 
     assert verified.json()["status"] == "completed"
     assert verified.json()["results"][-1]["status"] == "verified"
     assert verified.json()["results"][-1]["verified_by_id"] is not None
+    assert any(event["event_type"] == "critical_result_acknowledgement_required" for event in verified.json()["events"])
+    acknowledged = client.post(f"/api/v1/laboratory/orders/{order_id}/critical-acknowledgement", headers=admin, json={})
+    assert acknowledged.status_code == 200, acknowledged.text
+    assert any(event["event_type"] == "critical_result_acknowledged" for event in acknowledged.json()["events"])
+    repeated_ack = client.post(f"/api/v1/laboratory/orders/{order_id}/critical-acknowledgement", headers=admin, json={})
+    assert repeated_ack.status_code == 409
 
 
 def test_laboratory_specimen_rejection_and_barcode_uniqueness(client, admin_token, receptionist_token):
