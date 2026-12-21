@@ -91,6 +91,13 @@ try {
     await assertNoHorizontalOverflow(`dashboard at ${width}px`);
   }
 
+  for (const route of ["/patients", "/appointments", "/calendar", "/inventory", "/medical-records", "/reports"]) {
+    for (const width of [320, 390, 768, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      await checkResponsiveRoute(route, `${route} at `${width}px`);
+    }
+  }
+
   await checkResponsiveRoute("/login", "login page");
   await checkResponsiveRoute("/", "public landing page");
   const serverErrors = apiResponses.filter((response) => response.status >= 500);
