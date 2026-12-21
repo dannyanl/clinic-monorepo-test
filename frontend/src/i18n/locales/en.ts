@@ -600,4 +600,5 @@ export default {
   'lang.en': 'English',
   'lang.pt': 'Português',
   'lang.fr': 'Français',
+  'nav.surgery': 'Surgery & operating rooms',
 } as const

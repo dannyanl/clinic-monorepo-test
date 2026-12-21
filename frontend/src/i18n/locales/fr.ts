@@ -600,4 +600,5 @@ export default {
   'lang.en': 'English',
   'lang.pt': 'Português',
   'lang.fr': 'Français',
+  'nav.surgery': 'Chirurgie et blocs opératoires',
 } as const
