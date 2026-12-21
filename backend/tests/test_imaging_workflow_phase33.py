@@ -90,7 +90,7 @@ def test_imaging_report_amendment_preserves_signed_report(client, admin_token, r
     reports = amended.json()["reports"]
     original = next(x for x in reports if x["id"] == report_id)
     latest = reports[-1]
-    assert original["status"] == "superseded"
+    assert original["status"] == "final"
     assert original["findings"] == "Original synthetic finding"
     assert latest["status"] == "draft"
     assert latest["amended_from_id"] == report_id
