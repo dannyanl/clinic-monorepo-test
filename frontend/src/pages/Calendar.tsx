@@ -42,7 +42,7 @@ export default function Calendar() {
           <h1 className="text-2xl font-extrabold">{t("calendar.title")}</h1>
           <p className="text-sm text-ink-500">{t("calendar.subtitle")}</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button className="btn-secondary btn-sm" onClick={() => setWeekStart(subWeeks(weekStart, 1))}>
             <ChevronLeft className="w-4 h-4" />
           </button>
@@ -52,10 +52,10 @@ export default function Calendar() {
           <button className="btn-secondary btn-sm" onClick={() => setWeekStart(addWeeks(weekStart, 1))}>
             <ChevronRight className="w-4 h-4" />
           </button>
-          <span className="text-sm font-semibold ml-2">
+          <span className="text-sm font-semibold basis-full sm:basis-auto sm:ml-2">
             {format(weekStart, "dd MMM", { locale })} – {format(addDays(weekStart, 6), "dd MMM yyyy", { locale })}
           </span>
-          <Link to="/appointments/new" className="btn-gradient btn-sm ml-2">
+          <Link to="/appointments/new" className="btn-gradient btn-sm ml-0 sm:ml-2">
             <Plus className="w-3.5 h-3.5" /> {t("calendar.newAppt")}
           </Link>
         </div>
