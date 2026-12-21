@@ -146,7 +146,7 @@ def create_order(payload: LabOrderCreate, request: Request, db: Session = Depend
         raise HTTPException(404, "Open clinical encounter not found")
     test = db.query(LabTest).filter(
         LabTest.id == payload.test_id, LabTest.tenant_id == encounter.tenant_id,
-        LabTest.is_active == 1,
+        LabTest.is_active.is_(True),
     ).first()
     if not test:
         raise HTTPException(404, "Active laboratory test not found")
