@@ -107,6 +107,8 @@ export default function SurveyForm() {
                   key={i}
                   onClick={() => setScore(i)}
                   title={LABELS[i] || String(i)}
+                  aria-label={`Score ${i} out of 10`}
+                  aria-pressed={score === i}
                   className={`py-3 rounded-xl text-sm font-bold border-2 transition-all ${npsColor(i)}`}
                 >
                   {i}
