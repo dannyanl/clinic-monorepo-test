@@ -157,7 +157,16 @@ def list_studies(status: str | None = Query(default=None, max_length=24), patien
     rows = q.order_by(ImagingStudy.created_at.desc()).limit(limit).all()
     for row in rows:
         _audit(db, user, row, request, "view")
-    return [_serialize(x, db) for x in rows]
+    result = [_serialize(x, db) for x in rows]
+    if user.role == "receptionist":
+        # Scheduling staff can see the queue, but not radiology findings or image files.
+        for item in result:
+            item["reports"] = [
+                {"id": report["id"], "status": report["status"], "signed_at": report["signed_at"]}
+                for report in item["reports"]
+            ]
+            item["attachments"] = []
+    return result
 
 
 @router.post("", status_code=201, dependencies=[Depends(require_permission("imaging", "write", *WRITE))])
@@ -400,6 +409,8 @@ def download_attachment(attachment_id: int, request: Request, db: Session = Depe
     ).first()
     if not att:
         raise HTTPException(404, "Imaging attachment not found")
+    if user.role == "receptionist":
+        raise HTTPException(403, "Receptionists cannot download clinical imaging files")
     study = _study(att.study_id, user, db)
     try:
         content = read_stored_file(att.storage_path)
