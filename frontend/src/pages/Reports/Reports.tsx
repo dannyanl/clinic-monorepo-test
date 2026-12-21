@@ -59,7 +59,7 @@ export default function Reports() {
   const dayCount = Math.round((new Date(to).getTime() - new Date(from).getTime()) / 86_400_000);
 
   return (
-    <div className="p-6 md:p-10 max-w-6xl mx-auto animate-fade-in space-y-6">
+    <div className="page-shell max-w-6xl animate-fade-in space-y-6">
       <header className="flex items-start justify-between gap-4 flex-wrap">
         <div>
           <h1 className="text-3xl font-extrabold flex items-center gap-2"><BarChart3 className="w-7 h-7 text-brand-600" /> {t("reports.title")}</h1>

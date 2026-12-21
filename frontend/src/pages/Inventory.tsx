@@ -94,7 +94,7 @@ export default function Inventory() {
   const otcItems = items.filter(i => i.medication_type === "otc").length;
 
   return (
-    <div className="p-6 md:p-10 max-w-7xl mx-auto animate-fade-in space-y-6">
+    <div className="page-shell animate-fade-in space-y-6">
       <header className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
         <div>
           <h1 className="text-3xl font-extrabold">{t("inventory.title")}</h1>
@@ -139,7 +139,8 @@ export default function Inventory() {
 
       {isLoading ? <Spinner /> : (
         <div className="card p-0 overflow-hidden">
-          <table className="w-full text-sm">
+          <div className="table-scroll" role="region" aria-label="Tabla de inventario" tabIndex={0}>
+          <table className="w-full min-w-[54rem] text-sm">
             <thead className="bg-ink-50 text-ink-600 text-xs uppercase">
               <tr>
                 <th className="text-left px-4 py-3">{t("inventory.sku")}</th>
@@ -184,6 +185,7 @@ export default function Inventory() {
               )}
             </tbody>
           </table>
+          </div>
         </div>
       )}
 

@@ -74,7 +74,7 @@ export default function DoctorProfile() {
   if (!doctor) return <div className="p-10">{t("doctors.notFound")}</div>;
 
   return (
-    <div className="p-6 md:p-10 max-w-5xl mx-auto animate-fade-in space-y-6">
+    <div className="page-shell max-w-5xl animate-fade-in space-y-6">
       <Link to="/doctors" className="inline-flex items-center gap-1 text-sm text-brand-600 hover:underline">
         <ArrowLeft className="w-4 h-4" /> {t("doctors.back")}
       </Link>
