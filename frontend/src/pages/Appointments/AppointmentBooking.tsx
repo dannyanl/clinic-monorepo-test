@@ -97,7 +97,7 @@ export default function AppointmentBooking() {
       {/* Step 1: Appointment type */}
       <div className="card">
         <h2 className="font-bold text-ink-800 mb-3">¿Qué tipo de atención necesitás?</h2>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+        <div className="grid grid-cols-1 min-[380px]:grid-cols-2 sm:grid-cols-4 gap-2.5">
           {APPT_TYPES.map(t => (
             <button
               key={t.value}
@@ -243,7 +243,8 @@ export default function AppointmentBooking() {
         </h2>
         {!doctorId && <p className="text-sm text-ink-500">Elegí un doctor para ver los horarios disponibles.</p>}
         {slots.isLoading && <Spinner />}
-        {slots.data && (
+        {slots.isError && <p role="alert" className="text-sm text-rose-600">No se pudieron consultar los horarios. Cambia el día o vuelve a intentarlo.</p>}
+        {!slots.isError && slots.data && (
           <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 gap-2">
             {slots.data.length === 0 && (
               <div className="col-span-8 text-sm text-ink-500 py-4 text-center">
