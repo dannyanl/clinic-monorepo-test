@@ -765,4 +765,7 @@ export default {
   'imaging.status.requested': 'Requested', 'imaging.status.scheduled': 'Scheduled', 'imaging.status.in_progress': 'In progress',
   'imaging.status.performed': 'Performed', 'imaging.status.reported': 'Reported', 'imaging.status.cancelled': 'Cancelled',
   'imaging.report_status.draft': 'Draft', 'imaging.report_status.final': 'Final', 'imaging.report_status.superseded': 'Superseded',
+  'imaging.amend_report': 'Amend report',
+  'imaging.amendment_reason': 'Amendment reason',
+  'imaging.save_amendment': 'Save amendment',
 } as const
