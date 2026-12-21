@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 
 from app.api.v1.dependencies.auth import get_current_active_user, require_permission
 from app.core.phi_audit import log_phi, log_phi_batch
-from app.core.tenant_guard import assert_own_tenant, block_superadmin_phi
+from app.core.tenant_guard import assert_own_tenant, block_superadmin_phi, tenant_scope_ids
 from app.database.database import get_db
 from app.models import Appointment, AppointmentStatus, Doctor, Patient, User
 from app.models.clinical import (
@@ -100,7 +100,7 @@ def list_encounters(
     user: User = Depends(get_current_active_user),
 ):
     block_superadmin_phi(user)
-    query = db.query(ClinicalEncounter).filter(ClinicalEncounter.tenant_id == user.tenant_id)
+    query = db.query(ClinicalEncounter).filter(ClinicalEncounter.tenant_id.in_(tenant_scope_ids(user, db)))
     if patient_id:
         patient = _patient(patient_id, user, db)
         query = query.filter(ClinicalEncounter.patient_id == patient.id)
@@ -115,10 +115,10 @@ def list_encounters(
         _load_children(row, db)
         result.append(_serialize(row))
     # Every returned patient chart is PHI. Audit all patients, not only filtered requests.
-    patient_ids = sorted({row.patient_id for row in rows})
+    patient_accesses = sorted({(row.patient_id, row.tenant_id) for row in rows})
     log_phi_batch(
         db, user_id=user.id,
-        accesses=[{"patient_id": pid, "tenant_id": user.tenant_id} for pid in patient_ids],
+        accesses=[{"patient_id": pid, "tenant_id": tenant_id} for pid, tenant_id in patient_accesses],
         action="view", resource="clinical_encounter_list", request=request,
     )
     return result
