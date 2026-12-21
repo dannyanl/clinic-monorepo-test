@@ -11,7 +11,9 @@ from app.models import Appointment, AppointmentStatus, Doctor, Patient, User
 from app.models.clinical import (
     ClinicalEncounter, ClinicalDiagnosis, ClinicalOrder, ClinicalProcedure, ClinicalReferral, ClinicalVital,
 )
-from app.schemas.clinical import (\n    ClinicalEncounterCreate, ClinicalEncounterOut, ClinicalConsultationUpdate, ClinicalVitalCreate,\n)
+from app.schemas.clinical import (
+    ClinicalEncounterCreate, ClinicalEncounterOut, ClinicalConsultationUpdate, ClinicalVitalCreate,
+)
 
 router = APIRouter()
 READ_ROLES = ("doctor", "admin", "receptionist")
@@ -70,6 +72,16 @@ def _serialize(encounter: ClinicalEncounter) -> dict:
              "reason": x.reason, "urgency": x.urgency, "status": x.status}
             for x in encounter._referrals
         ],
+        "vitals": [
+            {"id": x.id, "systolic_bp": x.systolic_bp, "diastolic_bp": x.diastolic_bp,
+             "heart_rate": x.heart_rate, "respiratory_rate": x.respiratory_rate,
+             "temperature_c": float(x.temperature_c) if x.temperature_c is not None else None,
+             "oxygen_saturation": float(x.oxygen_saturation) if x.oxygen_saturation is not None else None,
+             "weight_kg": float(x.weight_kg) if x.weight_kg is not None else None,
+             "height_cm": float(x.height_cm) if x.height_cm is not None else None,
+             "pain_score": x.pain_score, "notes": x.notes, "recorded_at": x.recorded_at}
+            for x in encounter._vitals
+        ],
     }
 
 
@@ -90,6 +102,10 @@ def _load_children(encounter: ClinicalEncounter, db: Session) -> None:
         ClinicalReferral.encounter_id == encounter.id,
         ClinicalReferral.tenant_id == encounter.tenant_id,
     ).all()
+    encounter._vitals = db.query(ClinicalVital).filter(
+        ClinicalVital.encounter_id == encounter.id,
+        ClinicalVital.tenant_id == encounter.tenant_id,
+    ).order_by(ClinicalVital.recorded_at.desc()).all()
 
 
 @router.get("", response_model=list[dict],
