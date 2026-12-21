@@ -101,7 +101,7 @@ def upgrade():
         sa.Column("id", sa.Integer(), primary_key=True),
         sa.Column("tenant_id", sa.Integer(), sa.ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False),
         sa.Column("order_id", sa.Integer(), sa.ForeignKey("lab_orders.id", ondelete="CASCADE"), nullable=False),
-        sa.Column("event_type", sa.String(32), nullable=False),
+        sa.Column("event_type", sa.String(64), nullable=False),
         sa.Column("description", sa.Text(), nullable=False),
         sa.Column("created_by_id", sa.Integer(), sa.ForeignKey("users.id", ondelete="SET NULL")),
         sa.Column("occurred_at", sa.DateTime(timezone=True), nullable=False),
