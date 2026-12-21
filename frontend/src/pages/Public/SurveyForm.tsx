@@ -101,7 +101,7 @@ export default function SurveyForm() {
               <span>Muy improbable (0)</span>
               <span>Muy probable (10)</span>
             </div>
-            <div className="grid grid-cols-11 gap-1.5">
+            <div className="grid grid-cols-6 sm:grid-cols-11 gap-1.5">
               {[...Array(11)].map((_, i) => (
                 <button
                   key={i}
