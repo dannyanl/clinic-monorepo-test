@@ -399,7 +399,7 @@ async def upload_attachment(study_id: int, request: Request, file: UploadFile = 
     return {"id": att.id, "filename": att.filename, "content_type": att.content_type, "size_bytes": att.size_bytes}
 
 
-@router.get("/attachments/{attachment_id}/download")
+@router.get("/attachments/{attachment_id}/download", dependencies=[Depends(require_permission("imaging", "read", *READ))])
 def download_attachment(attachment_id: int, request: Request, db: Session = Depends(get_db),
                         user: User = Depends(get_current_active_user)):
     block_superadmin_phi(user)
