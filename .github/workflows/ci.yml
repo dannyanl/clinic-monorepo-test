@@ -2,7 +2,7 @@ name: Clinic monorepo CI
 
 on:
   push:
-    branches: [main, audit/medical-files-consents]
+    branches: [main, audit/medical-files-consents, "feature/**"]
     paths:
       - "backend/**"
       - "frontend/**"
