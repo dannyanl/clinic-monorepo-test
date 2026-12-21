@@ -102,3 +102,22 @@ def test_imaging_modality_and_study_are_tenant_scoped(client, admin_token, recep
     response = client.get(f"/api/v1/imaging?patient_id={study['patient_id']}", headers=admin)
     assert response.status_code == 200
     assert any(x["id"] == study["id"] for x in response.json())
+
+def test_imaging_queue_hides_radiology_findings_from_receptionists(client, admin_token, receptionist_token):
+    admin, _encounter, _modality, study = _imaging_setup(client, admin_token, receptionist_token)
+    study_id = study["id"]
+    client.post(f"/api/v1/imaging/{study_id}/perform", headers=admin, json={})
+    draft = client.post(f"/api/v1/imaging/{study_id}/reports", headers=admin, json={
+        "findings": "Confidential synthetic findings", "impression": "Confidential synthetic impression",
+    })
+    report_id = draft.json()["reports"][-1]["id"]
+    client.post(f"/api/v1/imaging/{study_id}/reports/{report_id}/finalize", headers=admin, json={})
+
+    queue = client.get("/api/v1/imaging", headers=_headers(receptionist_token))
+    assert queue.status_code == 200, queue.text
+    row = next(x for x in queue.json() if x["id"] == study_id)
+    assert row["reports"] == [{
+        "id": report_id, "status": "final", "signed_at": row["reports"][0]["signed_at"],
+    }]
+    assert "findings" not in row["reports"][0]
+    assert row["attachments"] == []
