@@ -189,7 +189,7 @@ def add_event(visit_id: int, payload: EmergencyEventCreate, request: Request,
     if row.status not in {"in_treatment", "observation"}:
         raise HTTPException(409, "Events require an active treatment or observation visit")
     now = _aware(payload.occurred_at)
-    if now < row.arrival_at:
+    if now < _db_utc(row.arrival_at):
         raise HTTPException(422, "Event cannot predate arrival")
     if payload.event_type == "observation":
         row.status = "observation"
