@@ -19,11 +19,13 @@ export default function LaboratoryManagement() {
   const role=useAuthStore(s=>s.user?.role);
   const canOrder=["admin","doctor"].includes(role||"");
   const canManageCatalog=role==="admin";
+  const canVerify=["admin","doctor"].includes(role||"");
   const qc=useQueryClient();
   const [error,setError]=useState("");
   const [catalog,setCatalog]=useState({code:"",name:"",specimen_type:"Blood",unit:"",reference_range:""});
   const [order,setOrder]=useState({encounter_id:"",test_id:"",priority:"routine",instructions:""});
   const [barcode,setBarcode]=useState<Record<number,string>>({});
+  const [amendReason,setAmendReason]=useState<Record<number,string>>({});
   const [result,setResult]=useState<Record<number,{value_text:string;numeric_value:string;unit:string;reference_range:string;abnormal_flag:string;critical_flag:boolean;interpretation:string}>>({});
   const tests=useQuery({queryKey:["lab-catalog"],queryFn:()=>api.get<Test[]>("/laboratory/catalog").then(r=>r.data)});
   const orders=useQuery({queryKey:["lab-orders"],queryFn:()=>api.get<Order[]>("/laboratory/orders").then(r=>r.data)});
@@ -38,6 +40,7 @@ export default function LaboratoryManagement() {
   const enter=useMutation({mutationFn:({id,data}:{id:number;data:any})=>api.post("/laboratory/orders/"+id+"/results",data),onSuccess:()=>{refresh();setError("");},onError:fail});
   const verify=useMutation({mutationFn:(id:number)=>api.post("/laboratory/orders/"+id+"/verify",{}),onSuccess:()=>{refresh();setError("");},onError:fail});
   const acknowledge=useMutation({mutationFn:(id:number)=>api.post("/laboratory/orders/"+id+"/critical-acknowledgement",{}),onSuccess:()=>{refresh();setError("");},onError:fail});
+  const amend=useMutation({mutationFn:({id,data}:{id:number;data:any})=>api.post("/laboratory/orders/"+id+"/amendments",data),onSuccess:()=>{refresh();setAmendReason({});setError("");},onError:fail});
   const rows=orders.data||[];
   const openEncounters=(encounters.data||[]).filter((x:any)=>["draft","in_progress"].includes(x.status));
   const busy=tests.isLoading||orders.isLoading||encounters.isLoading;
@@ -76,6 +79,12 @@ export default function LaboratoryManagement() {
         </div>}
         {latest&&<div className="space-y-2 rounded-lg bg-ink-50 p-3"><div className="flex flex-wrap items-center gap-2"><strong className="text-sm">{t("lab.result")}:</strong><span>{latest.value_text||latest.numeric_value} {latest.unit}</span><span className="text-xs text-ink-500">{latest.reference_range&&t("lab.reference")+": "+latest.reference_range}</span>{latest.critical_flag&&<span className="inline-flex items-center gap-1 rounded-full bg-red-100 px-2 py-1 text-xs font-semibold text-red-700"><AlertTriangle className="h-3 w-3"/>CRÍTICO</span>}</div><p className="text-xs text-ink-500">{t("lab.order_status")}: {latest.status}{latest.amendment_reason?" · Enmienda: "+latest.amendment_reason:""}</p>
           {latest.status==="draft"&&<button onClick={()=>verify.mutate(o.id)} className="rounded-lg bg-emerald-700 px-3 py-2 text-sm text-white">{t("lab.verify")}</button>}{latest.status==="verified"&&latest.critical_flag&&!o.events?.some(e=>e.event_type==="critical_result_acknowledged"&&e.description.includes("#"+latest.id))&&<button onClick={()=>acknowledge.mutate(o.id)} className="rounded-lg border border-red-300 px-3 py-2 text-sm text-red-700">{t("lab.acknowledge_critical")}</button>}
+        </div>}
+        {latest&&latest.status==="verified"&&o.status==="completed"&&canVerify&&<div className="grid gap-2 rounded-lg border border-ink-200 p-3 md:grid-cols-3">
+          <label><span className={label}>{t("lab.text_result")}</span><input className={input} value={draft.value_text} onChange={e=>setResult({...result,[o.id]:{...draft,value_text:e.target.value}})}/></label>
+          <label><span className={label}>{t("lab.numeric_result")}</span><input type="number" step="any" className={input} value={draft.numeric_value} onChange={e=>setResult({...result,[o.id]:{...draft,numeric_value:e.target.value}})}/></label>
+          <label><span className={label}>{t("lab.amendment_reason")}</span><input className={input} value={amendReason[o.id]||""} onChange={e=>setAmendReason({...amendReason,[o.id]:e.target.value})}/></label>
+          <div className="md:col-span-3"><button disabled={(amendReason[o.id]||"").trim().length<5||amend.isPending} onClick={()=>amend.mutate({id:o.id,data:{...draft,numeric_value:draft.numeric_value===""?null:Number(draft.numeric_value),abnormal_flag:draft.abnormal_flag||null,amendment_reason:amendReason[o.id]}})} className="rounded-lg border border-amber-300 px-3 py-2 text-sm text-amber-800">{t("lab.amend")}</button></div>
         </div>}
         {o.specimen?.rejection_reason&&<p className="text-sm text-red-700">{t("lab.rejected_sample")}: {o.specimen.rejection_reason}</p>}
       </article>})}</div>}
