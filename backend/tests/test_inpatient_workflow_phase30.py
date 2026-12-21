@@ -9,7 +9,7 @@ def _setup_admission(client, admin_token, receptionist_token):
     admin_headers = _headers(admin_token)
     doctor_headers = _headers(doctor_token)
     unit = client.post("/api/v1/inpatient/units", headers=admin_headers, json={
-        "name": "Synthetic general ward", "unit_type": "general",
+        "name": f"Synthetic general ward {patient_id}", "unit_type": "general",
     })
     assert unit.status_code == 201, unit.text
     bed_a = client.post(f"/api/v1/inpatient/units/{unit.json()['id']}/beds",
