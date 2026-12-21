@@ -1,4 +1,5 @@
 from tests.test_laboratory_workflow_phase32 import _lab_setup
+from tests.test_clinical_workflow_phase16 import _headers
 
 def _imaging_setup(client, admin_token, receptionist_token):
     admin, _doctor, lab_order, _test = _lab_setup(client, admin_token, receptionist_token)
