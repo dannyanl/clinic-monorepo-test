@@ -162,3 +162,11 @@ table {
   overscroll-behavior-inline: contain;
   -webkit-overflow-scrolling: touch;
 }
+
+/* Preserve page-specific width constraints alongside the shared shell. */
+.page-shell.max-w-6xl { max-width: 72rem; }
+.page-shell.max-w-5xl { max-width: 64rem; }
+.page-shell.max-w-4xl { max-width: 56rem; }
+.page-shell.max-w-3xl { max-width: 48rem; }
+.page-shell.max-w-2xl { max-width: 42rem; }
+.table-scroll table { overflow: visible; }

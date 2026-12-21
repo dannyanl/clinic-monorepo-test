@@ -57,14 +57,14 @@ import { useState, useEffect } from "react";
     const fmtDuration = (m:number) => m >= 60 ? `${Math.floor(m/60)}h ${m%60>0?m%60+"min":""}` : `${m} min`;
 
     return (
-      <div className="max-w-3xl mx-auto py-8 px-4">
-        <div className="flex items-center justify-between mb-6">
+      <div className="page-shell max-w-3xl space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
           <div>
             <h1 className="text-2xl font-bold text-gray-900">Appointment Types</h1>
             <p className="text-gray-500 text-sm mt-1">Define visit types with custom durations (consultation, surgery, follow-up...)</p>
           </div>
           <button onClick={()=>{ setShowForm(!showForm); setEditId(null); setForm({ name:"", duration_minutes:30, color:"#3B82F6", requires_confirmation:true }); }}
-            className="bg-brand-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-brand-700">
+            className="btn-gradient w-full sm:w-auto">
             {showForm && !editId ? "✕ Cancel" : "+ New Type"}
           </button>
         </div>
@@ -72,22 +72,22 @@ import { useState, useEffect } from "react";
         {error && <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm">{error}</div>}
 
         {showForm && (
-          <div className="bg-white rounded-xl border border-gray-200 p-6 mb-6">
+          <div className="card mb-6">
             <h2 className="text-lg font-semibold mb-4">{editId ? "Edit Appointment Type" : "New Appointment Type"}</h2>
             <form onSubmit={handleSave} className="space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Name *</label>
+                  <label className="label">Name *</label>
                   <input required value={form.name}
                     onChange={(e)=>setForm({...form,name:e.target.value})}
-                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                    className="input"
                     placeholder="Initial Consultation" />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Duration (minutes) *</label>
+                  <label className="label">Duration (minutes) *</label>
                   <input type="number" min={5} max={480} step={5} required value={form.duration_minutes}
                     onChange={(e)=>setForm({...form,duration_minutes:parseInt(e.target.value)||30})}
-                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" />
+                    className="input" />
                   <p className="text-xs text-gray-400 mt-1">{fmtDuration(form.duration_minutes)}</p>
                 </div>
                 <div>
@@ -114,7 +114,7 @@ import { useState, useEffect } from "react";
                 </button>
                 {editId && (
                   <button type="button" onClick={()=>{ setShowForm(false); setEditId(null); }}
-                    className="border border-gray-300 text-gray-700 px-6 py-2 rounded-lg text-sm font-medium hover:bg-gray-50">
+                    className="btn-secondary">
                     Cancel
                   </button>
                 )}

@@ -26,7 +26,7 @@ export default function PatientHealth() {
     {to:"/profile",label:"Mi perfil",description:"Actualizar tus datos de contacto",icon:User},
   ];
 
-  return <div className="max-w-5xl mx-auto p-4 md:p-8 space-y-6">
+  return <div className="page-shell max-w-5xl space-y-6">
     <header><p className="text-sm text-ink-500">Portal del paciente</p><h1 className="text-3xl font-extrabold">Mi salud</h1><p className="text-ink-500 mt-1">Hola, {patient.data.full_name}. Aquí puedes consultar tu información clínica y tus servicios.</p></header>
     <section className="grid sm:grid-cols-3 gap-3">
       <div className="card"><p className="text-xs text-ink-500">Próximas citas</p><p className="text-3xl font-extrabold">{appointments.isLoading ? "—" : next.length}</p></div>
