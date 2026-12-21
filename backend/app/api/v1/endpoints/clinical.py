@@ -216,8 +216,10 @@ def create_encounter(
             raise HTTPException(404, "Appointment not found")
         if appointment.patient_id != patient.id or appointment.doctor_id != doctor.id:
             raise HTTPException(409, "Appointment does not match this patient and doctor")
-        if appointment.status in {AppointmentStatus.CANCELLED.value, AppointmentStatus.NO_SHOW.value}:
-            raise HTTPException(409, "Cannot open an encounter for a cancelled or missed appointment")
+        if appointment.status not in {
+            AppointmentStatus.CHECKED_IN.value, AppointmentStatus.COMPLETED.value,
+        }:
+            raise HTTPException(409, "The patient must be checked in before the consultation starts")
         if db.query(ClinicalEncounter.id).filter(ClinicalEncounter.appointment_id == appointment.id).first():
             raise HTTPException(409, "An encounter already exists for this appointment")
 
@@ -233,7 +235,8 @@ def create_encounter(
         tenant_id=patient.tenant_id, patient_id=patient.id, doctor_id=doctor.id,
         appointment_id=payload.appointment_id, location_id=payload.location_id,
         encounter_type=payload.encounter_type, status=payload.status,
-        started_at=payload.started_at, chief_complaint=payload.chief_complaint,
+        started_at=payload.started_at or (datetime.now(timezone.utc) if payload.status == "in_progress" else None),
+        chief_complaint=payload.chief_complaint,
         clinical_summary=payload.clinical_summary, assessment=payload.assessment,
         treatment_plan=payload.treatment_plan, follow_up_at=payload.follow_up_at,
         history_present_illness=payload.history_present_illness,
