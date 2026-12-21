@@ -765,4 +765,7 @@ export default {
   'imaging.status.requested': 'Solicitado', 'imaging.status.scheduled': 'Agendado', 'imaging.status.in_progress': 'En curso',
   'imaging.status.performed': 'Realizado', 'imaging.status.reported': 'Informado', 'imaging.status.cancelled': 'Cancelado',
   'imaging.report_status.draft': 'Borrador', 'imaging.report_status.final': 'Final', 'imaging.report_status.superseded': 'Sustituido',
+  'imaging.amend_report': 'Enmendar informe',
+  'imaging.amendment_reason': 'Motivo de la enmienda',
+  'imaging.save_amendment': 'Guardar enmienda',
 } as const
