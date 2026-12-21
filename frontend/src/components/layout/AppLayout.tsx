@@ -89,6 +89,7 @@ export default function AppLayout() {
     { to: "/doctors",         labelKey: "nav.doctors",        icon: Stethoscope,      roles: ["admin","doctor","receptionist","patient"], resource: "doctors" },
     { to: "/patients",        labelKey: "nav.patients",       icon: Users,            roles: ["admin","doctor","receptionist"], resource: "patients" },
     { to: "/medical-records", labelKey: "nav.records",        icon: FileText,         roles: ["admin","doctor","patient"], resource: "medical_records" },
+    { to: "/encounters",      labelKey: "nav.encounters",     icon: FileText,         roles: ["admin","doctor","receptionist"], resource: "medical_records" },
     { to: "/consents",        labelKey: "nav.consents",       icon: FileCheck,        roles: ["admin","doctor","patient"], resource: "patients" },
   ];
 
