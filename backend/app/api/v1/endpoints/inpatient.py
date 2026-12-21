@@ -434,7 +434,7 @@ def discharge_admission(admission_id: int, payload: InpatientDischarge, request:
     now = _now(payload.discharged_at)
     if not payload.discharge_summary.strip() or not payload.discharge_condition.strip() or not payload.discharge_instructions.strip():
         raise HTTPException(422, "Discharge summary, condition and instructions are required")
-    if now < row.admitted_at:
+    if _utc(now) < _utc(row.admitted_at):
         raise HTTPException(422, "Discharge time cannot precede admission time")
     if now > datetime.now(timezone.utc):
         raise HTTPException(422, "Discharge time cannot be in the future")
