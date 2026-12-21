@@ -32,6 +32,7 @@ from .platform_admin import PlatformSetting, SupportTicket
 from .clinic_service import ClinicService
 from .clinical import ClinicalEncounter, ClinicalDiagnosis, ClinicalOrder, ClinicalProcedure, ClinicalReferral, ClinicalVital
 from .surgical import SurgicalCase, SurgicalEvent, SurgicalMaterial, SurgicalRecovery
+from .inpatient import InpatientUnit, InpatientBed, InpatientAdmission, InpatientTransfer, NursingNote
 
 __all__ = [
     "TenantNetwork", "Tenant", "TenantMembership",
@@ -57,4 +58,5 @@ __all__ = [
     "PlatformSetting", "SupportTicket", "ClinicService",
     "ClinicalEncounter", "ClinicalDiagnosis", "ClinicalOrder", "ClinicalProcedure", "ClinicalReferral", "ClinicalVital",
     "SurgicalCase", "SurgicalEvent", "SurgicalMaterial", "SurgicalRecovery",
+    "InpatientUnit", "InpatientBed", "InpatientAdmission", "InpatientTransfer", "NursingNote",
 ]
