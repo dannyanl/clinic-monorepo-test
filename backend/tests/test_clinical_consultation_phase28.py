@@ -4,7 +4,7 @@ import uuid
 from tests.test_clinical_workflow_phase16 import _headers
 
 
-def _seed_checked_in_visit(client, admin_token, receptionist_token):
+def _seed_checked_in_visit(client, admin_token, receptionist_token, check_in=True):
     marker = uuid.uuid4().hex[:8]
     specialty = client.post("/api/v1/specialties", headers=_headers(admin_token), json={
         "name": f"Consultation-{marker}",
@@ -49,8 +49,9 @@ def _seed_checked_in_visit(client, admin_token, receptionist_token):
     })
     assert login.status_code == 200, login.text
     doctor_token = login.json()["access_token"]
-    checked_in = client.post(f"/api/v1/appointments/{appointment_id}/check-in", headers=_headers(doctor_token))
-    assert checked_in.status_code == 200, checked_in.text
+    if check_in:
+        checked_in = client.post(f"/api/v1/appointments/{appointment_id}/check-in", headers=_headers(doctor_token))
+        assert checked_in.status_code == 200, checked_in.text
     return appointment_id, patient.json()["id"], doctor_id, doctor_token
 
 
@@ -171,3 +172,19 @@ def test_consultation_closure_requires_clinical_assessment_and_plan(client, admi
     )
     assert response.status_code == 409
     assert "chief_complaint" in response.json()["detail"]["missing_fields"]
+
+
+
+def test_consultation_cannot_start_before_patient_check_in(client, admin_token, receptionist_token):
+    appointment_id, patient_id, _doctor_id, doctor_token = _seed_checked_in_visit(
+        client, admin_token, receptionist_token, check_in=False,
+    )
+    explicit = client.post("/api/v1/encounters", headers=_headers(doctor_token), json={
+        "patient_id": patient_id, "appointment_id": appointment_id,
+    })
+    assert explicit.status_code == 409, explicit.text
+
+    implicit = client.post("/api/v1/encounters", headers=_headers(doctor_token), json={
+        "patient_id": patient_id,
+    })
+    assert implicit.status_code == 403, implicit.text
