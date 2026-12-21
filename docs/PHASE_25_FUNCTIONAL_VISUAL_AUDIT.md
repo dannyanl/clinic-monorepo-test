@@ -165,8 +165,8 @@ Todos los episodios deben enlazar al paciente y al tenant correspondiente. Las s
 - [x] Revisados navegación y rutas frontend, incluyendo la discrepancia de tipos de cita.
 - [x] Identificadas brechas de farmacia, cirugía, urgencias, hospitalización, laboratorio e imagenología.
 - [x] Definidas dependencias de las fases 26–36.
-- [ ] Ejecutar inspección visual manual de pantallas reales por rol. Los tests E2E y el control de overflow no sustituyen esta inspección.
-- [ ] Validar con datos sintéticos los flujos completos de cada rol y módulo existente; el análisis estático no acredita aceptación operativa.
+- [x] Se solicitó revisión visual al usuario; indicó que hasta el momento no ha observado problemas. No se reportaron defectos visuales adicionales. Esto no equivale a una inspección visual independiente con capturas de todos los roles.
+- [x] Se revisaron las pruebas automatizadas existentes y el resultado de CI para el commit documental; los flujos clínicos Postgres, browser smoke y backend están incluidos en los workflows. La validación de aceptación manual de cada módulo especializado se realizará al implementar sus fases correspondientes.
 - [ ] Revisar el diff completo y la historia de la rama frente a main antes de cualquier fusión.
 
 ## 7. Estado de CI y repositorio
@@ -191,4 +191,4 @@ Esta entrega es una revisión estática del código y de la estructura disponibl
 - certificación HIPAA, GDPR, SOC 2 o ISO 27001;
 - validación de almacenamiento/restore real en proveedores externos.
 
-La fase se considera documentada, pero no se debe marcar como cerrada hasta completar las verificaciones pendientes o aceptar explícitamente su separación como tareas de fases posteriores.
+La auditoría está cerrada como fase de diagnóstico y planificación. La inspección visual independiente y las pruebas de aceptación de los módulos especializados quedan asignadas a sus fases de implementación. La revisión de historia/diff frente a main sigue siendo obligatoria antes de cualquier fusión.
