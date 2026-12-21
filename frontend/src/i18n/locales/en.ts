@@ -736,5 +736,7 @@ export default {
   'lab.encounter_id': "Encounter",
   'lab.order_id': "Order",
   'lab.rejected_sample': "Rejected specimen",
+  'lab.amend': "Amend result",
+  'lab.amendment_reason': "Amendment reason",
   'lab.acknowledge_critical': "Acknowledge critical result",
 } as const
