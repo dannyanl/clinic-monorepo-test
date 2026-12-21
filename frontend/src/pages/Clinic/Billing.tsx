@@ -115,7 +115,7 @@ export default function BillingPage() {
   if (loading) return <div className="p-8 flex justify-center"><Loader2 className="animate-spin" /></div>;
 
   return (
-    <div className="max-w-6xl mx-auto p-4 md:p-8 space-y-7">
+    <div className="page-shell max-w-6xl space-y-7">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold">Plan y facturación</h1>

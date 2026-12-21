@@ -152,7 +152,7 @@ export default function ClinicInvoices() {
   );
 
   return (
-    <div className="max-w-6xl mx-auto p-4 md:p-8 space-y-6">
+    <div className="page-shell max-w-6xl space-y-6">
       <header className="flex flex-wrap justify-between items-center gap-3">
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2"><FileText className="w-6 h-6" /> Facturación clínica</h1>

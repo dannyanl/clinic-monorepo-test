@@ -97,14 +97,14 @@ import { useState, useEffect } from "react";
     };
 
     return (
-      <div className="max-w-4xl mx-auto py-8 px-4">
+      <div className="page-shell max-w-4xl space-y-6">
         <div className="mb-6">
           <h1 className="text-2xl font-bold text-gray-900">Clinic Management</h1>
           <p className="text-gray-500 text-sm mt-1">Create and manage your clinic(s) and clinic networks</p>
         </div>
 
         {/* Tabs */}
-        <div className="flex gap-1 border-b border-gray-200 mb-6">
+        <div className="flex flex-wrap gap-1 border-b border-ink-200 mb-6">
           {[
             { key: "clinic", label: "🏥 Create Clinic" },
             { key: "network", label: "🔗 Networks" },
@@ -125,44 +125,44 @@ import { useState, useEffect } from "react";
 
         {/* Create Clinic */}
         {activeTab === "clinic" && (
-          <div className="bg-white rounded-xl border border-gray-200 p-6">
+          <div className="card">
             <h2 className="text-lg font-semibold mb-4">Create a New Clinic</h2>
             {clinicSuccess && <div className="mb-4 p-3 bg-green-50 border border-green-200 rounded-lg text-green-700 text-sm">{clinicSuccess}</div>}
             {clinicError && <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm">{clinicError}</div>}
             <form onSubmit={handleCreateClinic} className="space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Clinic name *</label>
+                  <label className="label">Clinic name *</label>
                   <input required value={clinicForm.name}
                     onChange={(e) => setClinicForm({ ...clinicForm, name: e.target.value })}
-                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                    className="input"
                     placeholder="My Health Clinic" />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Slug (URL identifier) *</label>
+                  <label className="label">Slug (URL identifier) *</label>
                   <input required value={clinicForm.slug}
                     onChange={(e) => setClinicForm({ ...clinicForm, slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "-") })}
-                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                    className="input"
                     placeholder="my-health-clinic" />
                 </div>
                 <div className="md:col-span-2">
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Address</label>
+                  <label className="label">Address</label>
                   <input value={clinicForm.address}
                     onChange={(e) => setClinicForm({ ...clinicForm, address: e.target.value })}
-                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                    className="input"
                     placeholder="123 Main St" />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">City</label>
+                  <label className="label">City</label>
                   <input value={clinicForm.city}
                     onChange={(e) => setClinicForm({ ...clinicForm, city: e.target.value })}
-                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" />
+                    className="input" />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Country</label>
+                  <label className="label">Country</label>
                   <input value={clinicForm.country}
                     onChange={(e) => setClinicForm({ ...clinicForm, country: e.target.value })}
-                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                    className="input"
                     placeholder="US, AR, MX..." />
                 </div>
                 <div>
@@ -174,41 +174,41 @@ import { useState, useEffect } from "react";
                   </div>
                   <input value={clinicForm.latitude}
                     onChange={(e) => setClinicForm({ ...clinicForm, latitude: e.target.value })}
-                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                    className="input"
                     placeholder="-34.603684" />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Longitude</label>
+                  <label className="label">Longitude</label>
                   <input value={clinicForm.longitude}
                     onChange={(e) => setClinicForm({ ...clinicForm, longitude: e.target.value })}
-                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                    className="input"
                     placeholder="-58.381559" />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Timezone</label>
+                  <label className="label">Timezone</label>
                   <select value={clinicForm.timezone}
                     onChange={(e) => setClinicForm({ ...clinicForm, timezone: e.target.value })}
-                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                    className="input">
                     {["UTC","America/Argentina/Buenos_Aires","America/New_York","America/Mexico_City","America/Sao_Paulo","Europe/Madrid","America/Bogota"].map(tz=>(
                       <option key={tz} value={tz}>{tz}</option>
                     ))}
                   </select>
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Currency</label>
+                  <label className="label">Currency</label>
                   <select value={clinicForm.default_currency}
                     onChange={(e) => setClinicForm({ ...clinicForm, default_currency: e.target.value })}
-                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                    className="input">
                     {["USD","EUR","ARS","MXN","BRL","CLP","COP","GBP"].map(c=>(
                       <option key={c} value={c}>{c}</option>
                     ))}
                   </select>
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Default language</label>
+                  <label className="label">Default language</label>
                   <select value={clinicForm.default_lang}
                     onChange={(e) => setClinicForm({ ...clinicForm, default_lang: e.target.value })}
-                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                    className="input">
                     <option value="es">Español</option>
                     <option value="en">English</option>
                     <option value="pt">Português</option>
@@ -217,10 +217,10 @@ import { useState, useEffect } from "react";
                 </div>
                 {networks.length > 0 && (
                   <div className="md:col-span-2">
-                    <label className="block text-sm font-medium text-gray-700 mb-1">Assign to network (optional)</label>
+                    <label className="label">Assign to network (optional)</label>
                     <select value={clinicForm.network_id}
                       onChange={(e) => setClinicForm({ ...clinicForm, network_id: e.target.value })}
-                      className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                      className="input">
                       <option value="">— No network —</option>
                       {networks.map((n) => (
                         <option key={n.id} value={n.id}>{n.name} ({n.clinic_count} clinic{n.clinic_count !== 1 ? "s" : ""})</option>
@@ -240,7 +240,7 @@ import { useState, useEffect } from "react";
         {/* Networks */}
         {activeTab === "network" && (
           <div className="space-y-6">
-            <div className="bg-white rounded-xl border border-gray-200 p-6">
+            <div className="card">
               <h2 className="text-lg font-semibold mb-4">Create Clinic Network</h2>
               <p className="text-sm text-gray-500 mb-4">
                 Group multiple clinics under one network for centralized management.
@@ -248,17 +248,17 @@ import { useState, useEffect } from "react";
               {networkError && <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm">{networkError}</div>}
               <form onSubmit={handleCreateNetwork} className="space-y-3">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Network name *</label>
+                  <label className="label">Network name *</label>
                   <input required value={networkForm.name}
                     onChange={(e) => setNetworkForm({ ...networkForm, name: e.target.value })}
-                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                    className="input"
                     placeholder="MediGroup International" />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Description</label>
+                  <label className="label">Description</label>
                   <input value={networkForm.description}
                     onChange={(e) => setNetworkForm({ ...networkForm, description: e.target.value })}
-                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                    className="input"
                     placeholder="Network of clinics across..." />
                 </div>
                 <button type="submit" disabled={networkLoading}
@@ -269,7 +269,7 @@ import { useState, useEffect } from "react";
             </div>
 
             {networks.length > 0 && (
-              <div className="bg-white rounded-xl border border-gray-200 p-6">
+              <div className="card">
                 <h2 className="text-lg font-semibold mb-4">Your Networks</h2>
                 <div className="space-y-3">
                   {networks.map((n) => (

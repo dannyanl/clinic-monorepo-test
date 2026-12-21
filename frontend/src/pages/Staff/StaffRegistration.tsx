@@ -28,7 +28,7 @@ import { useState } from "react";
     };
 
     return (
-      <div className="max-w-2xl mx-auto py-8 px-4">
+      <div className="page-shell max-w-2xl space-y-6">
         <h1 className="text-2xl font-bold text-gray-900 mb-2">Register Staff Member</h1>
         <p className="text-gray-500 text-sm mb-6">Add a new doctor, receptionist, or admin to your clinic</p>
 
@@ -41,7 +41,7 @@ import { useState } from "react";
           </div>
         )}
 
-        <div className="bg-white rounded-xl border border-gray-200 p-6">
+        <div className="card">
           {/* Role selector */}
           <div className="mb-6">
             <label className="block text-sm font-medium text-gray-700 mb-2">Role</label>
@@ -66,31 +66,31 @@ import { useState } from "react";
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Full name *</label>
+                <label className="label">Full name *</label>
                 <input required value={form.full_name}
                   onChange={(e) => setForm({ ...form, full_name: e.target.value })}
-                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                  className="input"
                   placeholder="Dr. Jane Smith" />
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Email *</label>
+                <label className="label">Email *</label>
                 <input type="email" required value={form.email}
                   onChange={(e) => setForm({ ...form, email: e.target.value })}
-                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                  className="input"
                   placeholder="jane@clinic.com" />
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Phone</label>
+                <label className="label">Phone</label>
                 <input value={form.phone}
                   onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                  className="input"
                   placeholder="+1 555 000 0000" />
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Initial password *</label>
+                <label className="label">Initial password *</label>
                 <input type="password" required minLength={8} value={form.password}
                   onChange={(e) => setForm({ ...form, password: e.target.value })}
-                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                  className="input"
                   placeholder="Min. 8 characters" />
               </div>
             </div>
@@ -99,7 +99,7 @@ import { useState } from "react";
             </p>
             {error && <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm">{error}</div>}
             <button type="submit" disabled={loading}
-              className="bg-brand-600 text-white px-6 py-2 rounded-lg text-sm font-medium hover:bg-brand-700 disabled:opacity-50">
+              className="btn-gradient disabled:opacity-50">
               {loading ? "Registering..." : "Register Staff Member"}
             </button>
           </form>
