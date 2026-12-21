@@ -31,6 +31,7 @@ from .clinic_billing import ClinicInvoice, ClinicInvoiceItem, ClinicInvoicePayme
 from .platform_admin import PlatformSetting, SupportTicket
 from .clinic_service import ClinicService
 from .clinical import ClinicalEncounter, ClinicalDiagnosis, ClinicalOrder, ClinicalProcedure, ClinicalReferral, ClinicalVital
+from .surgical import SurgicalCase, SurgicalEvent, SurgicalMaterial, SurgicalRecovery
 
 __all__ = [
     "TenantNetwork", "Tenant", "TenantMembership",
@@ -55,4 +56,5 @@ __all__ = [
     "ClinicInvoice", "ClinicInvoiceItem", "ClinicInvoicePayment", "InsuranceClaim",
     "PlatformSetting", "SupportTicket", "ClinicService",
     "ClinicalEncounter", "ClinicalDiagnosis", "ClinicalOrder", "ClinicalProcedure", "ClinicalReferral", "ClinicalVital",
+    "SurgicalCase", "SurgicalEvent", "SurgicalMaterial", "SurgicalRecovery",
 ]

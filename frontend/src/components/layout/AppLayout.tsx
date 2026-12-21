@@ -4,7 +4,7 @@ import {
   CalendarDays, LayoutDashboard, Stethoscope, Users, BarChart3, ShieldCheck, HeartPulse, FolderOpen,
   LogOut, FileText, CreditCard, KeyRound, Menu, FileLock2, Download, FileSearch,
   Package, Shield, Clock, Search, Calendar, User, ChevronDown,
-  Globe, FileCheck, CalendarClock, HelpCircle,
+  Globe, FileCheck, CalendarClock, HelpCircle, Syringe,
 } from "lucide-react";
 
 import { useAuth } from "../../hooks/useAuth";
@@ -90,6 +90,7 @@ export default function AppLayout() {
     { to: "/patients",        labelKey: "nav.patients",       icon: Users,            roles: ["admin","doctor","receptionist"], resource: "patients" },
     { to: "/medical-records", labelKey: "nav.records",        icon: FileText,         roles: ["admin","doctor","patient"], resource: "medical_records" },
     { to: "/encounters",      labelKey: "nav.encounters",     icon: FileText,         roles: ["admin","doctor","receptionist"], resource: "medical_records" },
+    { to: "/surgery",         labelKey: "nav.surgery",        icon: Syringe,          roles: ["admin","doctor","nurse"], resource: "medical_records" },
     { to: "/consents",        labelKey: "nav.consents",       icon: FileCheck,        roles: ["admin","doctor","patient"], resource: "patients" },
   ];
 

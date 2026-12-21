@@ -57,7 +57,7 @@ def test_postgres_migrations_reach_current_head():
         revision = db.execute(
             text("SELECT version_num FROM alembic_version")
         ).scalar_one()
-        assert revision == "0042_consultation_workflow"
+        assert revision == "0043_surgical_workflow"
 
         columns = {
             column["name"]
@@ -75,6 +75,25 @@ def test_postgres_migrations_reach_current_head():
             for column in inspect(db.get_bind()).get_columns("clinical_vitals")
         }
         assert {"systolic_bp", "diastolic_bp", "heart_rate", "oxygen_saturation"} <= vital_columns
+
+        surgical_case_columns = {
+            column["name"]
+            for column in inspect(db.get_bind()).get_columns("surgical_cases")
+        }
+        assert {
+            "tenant_id", "encounter_id", "surgeon_id", "operating_room",
+            "scheduled_at", "preoperative_assessment", "consent_confirmed_at",
+            "anesthesia_type", "operative_report", "closure_at",
+        } <= surgical_case_columns
+        assert {"event_type", "occurred_at"} <= {
+            column["name"] for column in inspect(db.get_bind()).get_columns("surgical_events")
+        }
+        assert {"item_name", "lot_number", "serial_number"} <= {
+            column["name"] for column in inspect(db.get_bind()).get_columns("surgical_materials")
+        }
+        assert {"recovery_notes", "discharge_ready"} <= {
+            column["name"] for column in inspect(db.get_bind()).get_columns("surgical_recoveries")
+        }
 
         subscription_columns = {
             column["name"]
