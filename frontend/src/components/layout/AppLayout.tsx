@@ -92,6 +92,7 @@ export default function AppLayout() {
     { to: "/encounters",      labelKey: "nav.encounters",     icon: FileText,         roles: ["admin","doctor","receptionist"], resource: "medical_records" },
     { to: "/surgery",         labelKey: "nav.surgery",        icon: Syringe,          roles: ["admin","doctor","nurse"], resource: "medical_records" },
     { to: "/inpatient",       labelKey: "nav.inpatient",      icon: BedDouble,        roles: ["admin","doctor","receptionist","nurse"], resource: "medical_records" },
+    { to: "/emergency",       labelKey: "nav.emergency",       icon: HeartPulse,        roles: ["admin","doctor","receptionist","nurse"], resource: "medical_records" },
     { to: "/consents",        labelKey: "nav.consents",       icon: FileCheck,        roles: ["admin","doctor","patient"], resource: "patients" },
   ];
 
