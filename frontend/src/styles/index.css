@@ -170,3 +170,15 @@ table {
 .page-shell.max-w-3xl { max-width: 48rem; }
 .page-shell.max-w-2xl { max-width: 42rem; }
 .table-scroll table { overflow: visible; }
+
+.page-shell.max-w-7xl { max-width: 80rem; }
+.modal-panel { max-height: min(92vh, 56rem); }
+@supports (height: 100dvh) {
+  .modal-panel { max-height: min(92dvh, 56rem); }
+}
+@media (max-width: 640px) {
+  .modal-panel { max-height: calc(100vh - 1rem); }
+  @supports (height: 100dvh) {
+    .modal-panel { max-height: calc(100dvh - 1rem); }
+  }
+}
