@@ -70,7 +70,8 @@ export default function PatientsList() {
 
       {isLoading ? <Spinner /> : (
         <div className="card p-0 overflow-hidden">
-          <table className="w-full text-sm">
+          <div className="table-scroll" role="region" aria-label="Tabla de pacientes" tabIndex={0}>
+          <table className="w-full min-w-[58rem] text-sm">
             <thead className="bg-ink-50 text-ink-600 text-xs uppercase">
               <tr>
                 <th className="text-left px-4 py-3">{t("patients.name")}</th>
@@ -92,10 +93,10 @@ export default function PatientsList() {
                   <td className="px-4 py-3">{p.blood_type ? <span className="badge-rose">{p.blood_type}</span> : "—"}</td>
                   <td className="px-4 py-3 text-ink-500">{p.birth_date ?? "—"}</td>
                   <td className="px-4 py-3">
-                    <div className="flex gap-1 justify-end opacity-0 group-hover:opacity-100 transition">
-                      <Link to={`/patients/${p.id}`} className="btn-ghost btn-sm p-1.5"><ChevronRight className="w-3.5 h-3.5" /></Link>
-                      {canCreate && <button className="btn-ghost btn-sm p-1.5" onClick={() => openEdit(p)}><Pencil className="w-3.5 h-3.5" /></button>}
-                      {role === "admin" && <button className="btn-ghost btn-sm p-1.5 text-rose-500" onClick={() => setDeleting(p)}><Trash2 className="w-3.5 h-3.5" /></button>}
+                    <div className="table-actions sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100 transition">
+                      <Link to={`/patients/${p.id}`} aria-label={`Ver paciente ${p.full_name}`} title="Ver paciente" className="btn-ghost btn-sm p-1.5"><ChevronRight className="w-3.5 h-3.5" /></Link>
+                      {canCreate && <button aria-label={`Editar paciente ${p.full_name}`} title="Editar paciente" className="btn-ghost btn-sm p-1.5" onClick={() => openEdit(p)}><Pencil className="w-3.5 h-3.5" /></button>}
+                      {role === "admin" && <button aria-label={`Eliminar paciente ${p.full_name}`} title="Eliminar paciente" className="btn-ghost btn-sm p-1.5 text-rose-500" onClick={() => setDeleting(p)}><Trash2 className="w-3.5 h-3.5" /></button>}
                     </div>
                   </td>
                 </tr>
@@ -105,6 +106,7 @@ export default function PatientsList() {
               )}
             </tbody>
           </table>
+          </div>
         </div>
       )}
 
