@@ -84,6 +84,7 @@ export default function PatientDocuments() {
               <option value="">Solo expediente del paciente</option>
               {(appointments.data ?? []).map(item => <option key={item.id} value={item.id}>{new Date(item.starts_at).toLocaleString()} · Cita #{item.id}</option>)}
             </select>
+            {appointments.isError && <span className="mt-1 block text-xs text-rose-600">No se pudieron cargar las citas relacionadas.</span>}
           </label>
           <label className="text-sm md:col-span-2">Descripción
             <textarea className="input mt-1" rows={2} maxLength={10000} value={description} onChange={e => setDescription(e.target.value)} />
