@@ -26,6 +26,11 @@ def _now(value: datetime | None) -> datetime:
         raise HTTPException(422, "Date/time must include a timezone")
     return result
 
+def _utc(value: datetime) -> datetime:
+    if value.tzinfo is None or value.utcoffset() is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
 
 def _unit(unit_id: int, user: User, db: Session, *, lock: bool = False) -> InpatientUnit:
     query = db.query(InpatientUnit).filter(
@@ -360,7 +365,7 @@ def transfer_admission(admission_id: int, payload: InpatientTransferCreate, requ
     if not unit or target.status != "available" or _bed_occupied(target.id, row.tenant_id, db):
         raise HTTPException(409, "Destination bed is not available")
     now = _now(payload.transferred_at)
-    if now < row.admitted_at:
+    if _utc(now) < _utc(row.admitted_at):
         raise HTTPException(422, "Transfer time cannot precede admission time")
     if now > datetime.now(timezone.utc):
         raise HTTPException(422, "Transfer time cannot be in the future")
@@ -394,7 +399,7 @@ def add_nursing_note(admission_id: int, payload: NursingNoteCreate, request: Req
     if not payload.note.strip():
         raise HTTPException(422, "Nursing note cannot be blank")
     recorded_at = _now(payload.recorded_at)
-    if recorded_at < row.admitted_at or recorded_at > datetime.now(timezone.utc):
+    if _utc(recorded_at) < _utc(row.admitted_at) or _utc(recorded_at) > datetime.now(timezone.utc):
         raise HTTPException(422, "Nursing note time must fall within the inpatient stay")
     note = NursingNote(
         tenant_id=row.tenant_id, admission_id=row.id, note_type=payload.note_type,
