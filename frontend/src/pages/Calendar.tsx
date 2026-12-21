@@ -22,7 +22,7 @@ export default function Calendar() {
   const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
   const today = format(new Date(), "yyyy-MM-dd");
 
-  const { data: appts = [], isLoading } = useQuery({
+  const { data: appts = [], isLoading, isError } = useQuery({
     queryKey: ["appointments", "calendar-full"],
     queryFn: () => listAppointments(),
   });
@@ -36,7 +36,7 @@ export default function Calendar() {
   }
 
   return (
-    <div className="p-4 md:p-6 max-w-full mx-auto animate-fade-in space-y-4">
+    <div className="page-shell max-w-full animate-fade-in space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h1 className="text-2xl font-extrabold">{t("calendar.title")}</h1>
@@ -61,9 +61,10 @@ export default function Calendar() {
         </div>
       </div>
 
-      {isLoading && <Spinner />}
+      {isLoading && <div className="card flex justify-center py-8"><Spinner /></div>}
+      {isError && <div role="alert" className="card text-sm text-rose-600">No se pudieron cargar las citas del calendario. Actualiza la página o inténtalo de nuevo.</div>}
 
-      <div className="card p-0 overflow-auto">
+      {!isLoading && !isError && <div className="card p-0 overflow-auto">
         <div className="min-w-[700px]">
           <div className="grid grid-cols-[60px_repeat(7,1fr)] border-b border-ink-200">
             <div className="px-2 py-3" />
@@ -111,7 +112,7 @@ export default function Calendar() {
             </div>
           ))}
         </div>
-      </div>
+      </div>}
     </div>
   );
 }
