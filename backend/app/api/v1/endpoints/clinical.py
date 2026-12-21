@@ -356,12 +356,13 @@ def record_vitals(
         recorded_by_id=user.id, **payload.model_dump(),
     )
     db.add(vital)
+    db.flush()
     if encounter.status == "draft":
         encounter.status = "in_progress"
         encounter.started_at = encounter.started_at or datetime.now(timezone.utc)
     log_phi(
         db, user_id=user.id, patient_id=encounter.patient_id, action="edit",
-        resource="clinical_vitals", resource_id=encounter.id,
+        resource="clinical_vitals", resource_id=vital.id,
         tenant_id=encounter.tenant_id, request=request,
     )
     db.flush()
