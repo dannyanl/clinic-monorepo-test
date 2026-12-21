@@ -210,7 +210,7 @@ def close_visit(visit_id: int, payload: EmergencyDisposition, request: Request,
         case = db.query(SurgicalCase.id).filter(
             SurgicalCase.patient_id == row.patient_id,
             SurgicalCase.tenant_id == row.tenant_id,
-            SurgicalCase.status.in_(("planned", "ready", "in_progress", "recovery")),
+            SurgicalCase.status.in_(("planned", "preop_ready", "in_progress", "recovery")),
         ).first()
         if not case:
             raise HTTPException(409, "Create a surgical case for this patient before choosing surgery")
