@@ -251,6 +251,10 @@ def receive_specimen(order_id: int, payload: LabSpecimenReceive, request: Reques
     if payload.rejected:
         specimen.status, specimen.rejection_reason = "rejected", payload.rejection_reason.strip()
         row.status = "rejected"
+        if row.clinical_order_id:
+            linked = db.get(ClinicalOrder, row.clinical_order_id)
+            if linked and linked.tenant_id == row.tenant_id:
+                linked.status = "cancelled"
         event_type, description = "specimen_rejected", "Specimen rejected: " + specimen.rejection_reason
     else:
         specimen.status, specimen.received_at, specimen.received_by_id = "received", received_at, user.id
@@ -337,6 +341,10 @@ def amend_result(order_id: int, payload: LabResultAmendment, request: Request,
     )
     db.add(result)
     row.status = "result_pending"
+    if row.clinical_order_id:
+        linked = db.get(ClinicalOrder, row.clinical_order_id)
+        if linked and linked.tenant_id == row.tenant_id:
+            linked.status = "in_progress"
     _event(db, row, user, "result_amendment_entered", "Amendment entered; prior verified result retained")
     if payload.critical_flag:
         _event(db, row, user, "critical_result_flagged", "Amended result flagged for immediate human review")
