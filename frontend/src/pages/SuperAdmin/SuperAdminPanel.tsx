@@ -271,13 +271,19 @@ export default function SuperAdminPanel() {
               {(planCatalog.data ?? []).filter((p) => p.is_active).map((p) => <option key={p.code} value={p.code}>{p.name}</option>)}
             </select>
           </div>
-          <label className="flex items-center gap-3 cursor-pointer select-none text-sm font-semibold">
-            <div onClick={() => setEditForm({ ...editForm, is_active: !editForm.is_active })}
-              className={`w-11 h-6 rounded-full relative transition-colors cursor-pointer ${editForm.is_active ? "bg-brand-600" : "bg-ink-300"}`}>
-              <div className={`absolute top-1 w-4 h-4 rounded-full bg-white shadow transition-all ${editForm.is_active ? "left-6" : "left-1"}`} />
-            </div>
-            {t("superadmin.active")}
-          </label>
+          <div className="flex items-center gap-3 text-sm font-semibold">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={editForm.is_active}
+              aria-label={t("superadmin.active")}
+              onClick={() => setEditForm({ ...editForm, is_active: !editForm.is_active })}
+              className={`w-11 h-6 rounded-full relative transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-500/25 ${editForm.is_active ? "bg-brand-600" : "bg-ink-300"}`}
+            >
+              <span className={`absolute top-1 w-4 h-4 rounded-full bg-white shadow transition-all ${editForm.is_active ? "left-6" : "left-1"}`} />
+            </button>
+            <span>{t("superadmin.active")}</span>
+          </div>
           {err && <div className="text-sm text-rose-600 bg-rose-50 rounded-lg px-3 py-2">{err}</div>}
           <div className="flex gap-2 justify-end">
             <button className="btn-secondary" onClick={() => setEditModal(null)}>{t("common.cancel")}</button>
