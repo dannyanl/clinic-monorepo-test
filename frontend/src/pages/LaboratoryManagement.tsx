@@ -7,7 +7,8 @@ import { useI18n } from "../i18n";
 
 type Test = { id:number; code:string; name:string; specimen_type:string; unit:string|null; reference_range:string|null };
 type Result = { id:number; value_text:string|null; numeric_value:number|null; unit:string|null; reference_range:string|null; abnormal_flag:string|null; critical_flag:boolean; status:string; amendment_reason:string|null; verified_by_id:number|null };
-type Order = { id:number; encounter_id:number; patient_id:number; priority:string; status:string; test:Test; specimen:{id:number;barcode:string;status:string;rejection_reason:string|null}|null; results:Result[] };
+type LabEvent = {id:number;event_type:string;description:string};
+type Order = { events:LabEvent[]; id:number; encounter_id:number; patient_id:number; priority:string; status:string; test:Test; specimen:{id:number;barcode:string;status:string;rejection_reason:string|null}|null; results:Result[] };
 const input="w-full rounded-xl border border-ink-200 bg-white px-3 py-2.5 text-sm";
 const panel="rounded-2xl border border-ink-200 bg-white p-5 shadow-sm space-y-4";
 const label="mb-1 block text-xs font-semibold text-ink-600";
