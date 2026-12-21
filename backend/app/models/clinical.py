@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Index, Integer, String, Text, func
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, func
 from app.database.database import Base
 
 
@@ -19,6 +19,16 @@ class ClinicalEncounter(Base):
     clinical_summary = Column(Text)
     assessment = Column(Text)
     treatment_plan = Column(Text)
+    history_present_illness = Column(Text)
+    medical_history = Column(Text)
+    surgical_history = Column(Text)
+    family_history = Column(Text)
+    medication_history = Column(Text)
+    physical_exam = Column(Text)
+    patient_instructions = Column(Text)
+    follow_up_plan = Column(Text)
+    closed_at = Column(DateTime(timezone=True))
+    closed_by_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"))
     follow_up_at = Column(DateTime(timezone=True))
     created_by_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"))
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
@@ -93,3 +103,24 @@ class ClinicalReferral(Base):
     urgency = Column(String(16), nullable=False, default="routine")
     status = Column(String(24), nullable=False, default="requested")
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+
+class ClinicalVital(Base):
+    __tablename__ = "clinical_vitals"
+
+    id = Column(Integer, primary_key=True)
+    encounter_id = Column(Integer, ForeignKey("clinical_encounters.id", ondelete="CASCADE"), nullable=False, index=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False, index=True)
+    systolic_bp = Column(Integer)
+    diastolic_bp = Column(Integer)
+    heart_rate = Column(Integer)
+    respiratory_rate = Column(Integer)
+    temperature_c = Column(Numeric(5, 2))
+    oxygen_saturation = Column(Numeric(5, 2))
+    weight_kg = Column(Numeric(6, 2))
+    height_cm = Column(Numeric(6, 2))
+    pain_score = Column(Integer)
+    notes = Column(String(500))
+    recorded_by_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"))
+    recorded_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
