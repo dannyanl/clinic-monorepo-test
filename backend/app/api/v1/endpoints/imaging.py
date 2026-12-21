@@ -10,7 +10,7 @@ from app.config.settings import settings
 from app.core.phi_audit import log_phi
 from app.core.tenant_guard import assert_own_tenant, block_superadmin_phi, tenant_scope_ids
 from app.database.database import get_db
-from app.models import ClinicalEncounter, ClinicalOrder, Doctor, User
+from app.models import ClinicalEncounter, ClinicalOrder, Doctor, Tenant, User
 from app.models.imaging import ImagingAttachment, ImagingEvent, ImagingModality, ImagingReport, ImagingStudy
 from app.schemas.imaging import (
     ImagingModalityCreate, ImagingStudyCreate, ImagingSchedule, ImagingPerformed,
@@ -212,6 +212,8 @@ def schedule_study(study_id: int, payload: ImagingSchedule, request: Request, db
     row = _study(study_id, user, db, lock=True)
     if row.status != "requested":
         raise HTTPException(409, "Only requested studies can be scheduled")
+    # Serialize room booking decisions per clinic to prevent concurrent phantom bookings.
+    db.query(Tenant).filter(Tenant.id == row.tenant_id).with_for_update().first()
     start = _utc(payload.scheduled_at)
     end = start + timedelta(minutes=row.estimated_duration_minutes)
     candidates = db.query(ImagingStudy).filter(
@@ -248,6 +250,10 @@ def perform_study(study_id: int, payload: ImagingPerformed, request: Request, db
     row.performed_at = performed
     row.performed_by_id = user.id
     row.status = "performed"
+    if row.clinical_order_id:
+        linked = db.get(ClinicalOrder, row.clinical_order_id)
+        if linked and linked.tenant_id == row.tenant_id:
+            linked.status = "in_progress"
     _event(db, row, user, "study_performed", payload.notes or "Study performed", performed)
     _audit(db, user, row, request, "edit")
     db.commit()
@@ -262,6 +268,12 @@ def create_report(study_id: int, payload: ImagingReportCreate, request: Request,
     row = _study(study_id, user, db, lock=True)
     if row.status not in {"performed", "reported"}:
         raise HTTPException(409, "Study must be performed before reporting")
+    pending = db.query(ImagingReport.id).filter(
+        ImagingReport.study_id == row.id, ImagingReport.tenant_id == row.tenant_id,
+        ImagingReport.status == "draft",
+    ).first()
+    if pending:
+        raise HTTPException(409, "A report draft is already awaiting finalization")
     report = ImagingReport(tenant_id=row.tenant_id, study_id=row.id, findings=payload.findings,
                            impression=payload.impression, recommendations=payload.recommendations,
                            status="draft", created_by_id=user.id)
@@ -290,6 +302,11 @@ def finalize_report(study_id: int, report_id: int, request: Request, db: Session
     report.signed_by_id = user.id
     report.signed_at = _now()
     row.status = "reported"
+    if row.clinical_order_id:
+        linked = db.get(ClinicalOrder, row.clinical_order_id)
+        if linked and linked.tenant_id == row.tenant_id:
+            linked.status = "completed"
+            linked.result_summary = report.impression
     _event(db, row, user, "report_finalized", "Radiology report finalized", report.signed_at)
     _audit(db, user, row, request, "verify", "imaging_report")
     db.commit()
@@ -308,7 +325,12 @@ def amend_report(study_id: int, report_id: int, payload: ImagingReportAmendment,
     ).first()
     if not previous:
         raise HTTPException(404, "Final imaging report not found")
-    previous.status = "superseded"
+    pending = db.query(ImagingReport.id).filter(
+        ImagingReport.study_id == row.id, ImagingReport.tenant_id == row.tenant_id,
+        ImagingReport.status == "draft",
+    ).first()
+    if pending:
+        raise HTTPException(409, "A report amendment is already awaiting finalization")
     amended = ImagingReport(
         tenant_id=row.tenant_id, study_id=row.id, findings=payload.findings, impression=payload.impression,
         recommendations=payload.recommendations, status="draft", amendment_reason=payload.amendment_reason,
