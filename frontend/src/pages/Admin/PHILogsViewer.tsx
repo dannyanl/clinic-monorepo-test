@@ -28,7 +28,7 @@ export default function PHILogsViewer() {
   useEffect(() => { load(); /* eslint-disable-next-line */ }, []);
 
   return (
-    <div className="p-8 max-w-6xl mx-auto space-y-5">
+    <div className="page-shell max-w-6xl space-y-5">
       <header className="flex items-center gap-3">
         <ShieldCheck className="w-7 h-7 text-brand-600" />
         <div>
@@ -50,7 +50,8 @@ export default function PHILogsViewer() {
         <button className="btn-primary" onClick={load}>Filtrar</button>
       </div>
       <div className="card p-0 overflow-hidden">
-        <table className="w-full text-sm">
+        <div className="table-scroll" role="region" aria-label="Tabla de auditoría" tabIndex={0}>
+        <table className="w-full min-w-[52rem] text-sm">
           <thead className="bg-ink-50 text-ink-600 text-xs uppercase">
             <tr>
               <th className="px-4 py-3 text-left">Fecha</th>
@@ -78,6 +79,7 @@ export default function PHILogsViewer() {
             ))}
           </tbody>
         </table>
+        </div>
       </div>
     </div>
   );
