@@ -107,7 +107,23 @@ def upgrade():
     op.create_index("ix_imaging_attachments_study_id", "imaging_attachments", ["study_id"])
 
 
+    # Existing tenant-defined staff roles receive only the minimum imaging permissions
+    # required for their workflow; admins continue to use the admin fallback role.
+    op.execute("""
+        INSERT INTO role_permissions (role_id, resource, can_read, can_write, can_delete, can_export)
+        SELECT cr.id, 'imaging', TRUE, TRUE, FALSE, FALSE
+        FROM clinic_roles cr
+        WHERE cr.role_key IN ('doctor', 'nurse', 'receptionist')
+          AND cr.is_active IS TRUE
+          AND NOT EXISTS (
+              SELECT 1 FROM role_permissions rp
+              WHERE rp.role_id = cr.id AND rp.resource = 'imaging'
+          )
+    """)
+
+
 def downgrade():
+    op.execute("DELETE FROM role_permissions WHERE resource = 'imaging'")
     op.drop_table("imaging_attachments")
     op.drop_table("imaging_events")
     op.drop_table("imaging_reports")
