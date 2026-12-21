@@ -4,6 +4,7 @@ import { AlertTriangle, FlaskConical, RefreshCw } from "lucide-react";
 import api from "../services/api";
 import { Spinner } from "../components/ui/Spinner";
 import { useI18n } from "../i18n";
+import { useAuthStore } from "../store/authStore";
 
 type Test = { id:number; code:string; name:string; specimen_type:string; unit:string|null; reference_range:string|null };
 type Result = { id:number; value_text:string|null; numeric_value:number|null; unit:string|null; reference_range:string|null; abnormal_flag:string|null; critical_flag:boolean; status:string; amendment_reason:string|null; verified_by_id:number|null };
@@ -15,6 +16,9 @@ const label="mb-1 block text-xs font-semibold text-ink-600";
 
 export default function LaboratoryManagement() {
   const {t}=useI18n();
+  const role=useAuthStore(s=>s.user?.role);
+  const canOrder=["admin","doctor"].includes(role||"");
+  const canManageCatalog=role==="admin";
   const qc=useQueryClient();
   const [error,setError]=useState("");
   const [catalog,setCatalog]=useState({code:"",name:"",specimen_type:"Blood",unit:"",reference_range:""});
@@ -23,7 +27,7 @@ export default function LaboratoryManagement() {
   const [result,setResult]=useState<Record<number,{value_text:string;numeric_value:string;unit:string;reference_range:string;abnormal_flag:string;critical_flag:boolean;interpretation:string}>>({});
   const tests=useQuery({queryKey:["lab-catalog"],queryFn:()=>api.get<Test[]>("/laboratory/catalog").then(r=>r.data)});
   const orders=useQuery({queryKey:["lab-orders"],queryFn:()=>api.get<Order[]>("/laboratory/orders").then(r=>r.data)});
-  const encounters=useQuery({queryKey:["lab-encounters"],queryFn:()=>api.get<any[]>("/encounters",{params:{limit:100}}).then(r=>r.data)});
+  const encounters=useQuery({queryKey:["lab-encounters"],queryFn:()=>api.get<any[]>("/encounters",{params:{limit:100}}).then(r=>r.data),enabled:canOrder});
   const refresh=()=>{qc.invalidateQueries({queryKey:["lab-orders"]});qc.invalidateQueries({queryKey:["lab-catalog"]});};
   const fail=(e:any)=>setError(String(e?.response?.data?.detail||t("lab.load_error")));
   const addTest=useMutation({mutationFn:()=>api.post("/laboratory/catalog",catalog),onSuccess:()=>{refresh();setCatalog({code:"",name:"",specimen_type:"Blood",unit:"",reference_range:""});setError("");},onError:fail});
@@ -47,14 +51,14 @@ export default function LaboratoryManagement() {
       <label><span className={label}>{t("lab.specimen_type")}</span><input className={input} value={catalog.specimen_type} onChange={e=>setCatalog({...catalog,specimen_type:e.target.value})}/></label>
       <label><span className={label}>{t("lab.unit")}</span><input className={input} value={catalog.unit} onChange={e=>setCatalog({...catalog,unit:e.target.value})}/></label>
       <label><span className={label}>{t("lab.reference_range")}</span><input className={input} value={catalog.reference_range} onChange={e=>setCatalog({...catalog,reference_range:e.target.value})}/></label>
-    </div><button disabled={addTest.isPending||!catalog.code.trim()||!catalog.name.trim()} onClick={()=>addTest.mutate()} className="rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{t("lab.add_test")}</button>
+    </div>{canManageCatalog&&<button disabled={addTest.isPending||!catalog.code.trim()||!catalog.name.trim()} onClick={()=>addTest.mutate()} className="rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{t("lab.add_test")}</button>}
     <div className="flex flex-wrap gap-2">{(tests.data||[]).map(t=><span key={t.id} className="rounded-lg bg-ink-50 px-3 py-2 text-xs">{t.code} · {t.name} · {t.specimen_type}</span>)}</div></section>
-    <section className={panel}><h2 className="font-semibold">{t("lab.order")}</h2><div className="grid gap-3 md:grid-cols-4">
+    {canOrder&&<section className={panel}><h2 className="font-semibold">{t("lab.order")}</h2><div className="grid gap-3 md:grid-cols-4">
       <label><span className={label}>{t("lab.encounter")}</span><select className={input} value={order.encounter_id} onChange={e=>setOrder({...order,encounter_id:e.target.value})}><option value="">{t("lab.select")}</option>{openEncounters.map((x:any)=><option key={x.id} value={x.id}>#{x.id} · Paciente #{x.patient_id}</option>)}</select></label>
       <label><span className={label}>{t("lab.test")}</span><select className={input} value={order.test_id} onChange={e=>setOrder({...order,test_id:e.target.value})}><option value="">Seleccionar</option>{(tests.data||[]).map(t=><option key={t.id} value={t.id}>{t.code} · {t.name}</option>)}</select></label>
       <label><span className={label}>{t("lab.priority")}</span><select className={input} value={order.priority} onChange={e=>setOrder({...order,priority:e.target.value})}><option value="routine">{t("lab.routine")}</option><option value="urgent">{t("lab.urgent")}</option><option value="stat">{t("lab.stat")}</option></select></label>
       <label><span className={label}>{t("lab.instructions")}</span><input className={input} value={order.instructions} onChange={e=>setOrder({...order,instructions:e.target.value})}/></label>
-    </div><button disabled={addOrder.isPending||!order.encounter_id||!order.test_id} onClick={()=>addOrder.mutate()} className="rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{t("lab.create_order")}</button></section>
+    </div><button disabled={addOrder.isPending||!order.encounter_id||!order.test_id} onClick={()=>addOrder.mutate()} className="rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{t("lab.create_order")}</button></section>}
     <section className={panel}><div className="flex items-center justify-between"><h2 className="font-semibold">{t("lab.work_queue")}</h2><button onClick={refresh} className="flex items-center gap-2 text-sm text-brand-700"><RefreshCw className="h-4 w-4"/>Actualizar</button></div>
       {rows.length===0?<p className="text-sm text-ink-500">{t("lab.empty")}</p>:<div className="space-y-3">{rows.map(o=>{const latest=o.results[o.results.length-1];const draft=result[o.id]||{value_text:"",numeric_value:"",unit:o.test?.unit||"",reference_range:o.test?.reference_range||"",abnormal_flag:"",critical_flag:false,interpretation:""};return <article key={o.id} className="rounded-xl border border-ink-200 p-4 space-y-3">
         <div className="flex flex-wrap items-start justify-between gap-2"><div><h3 className="font-semibold">{o.test?.name||"Prueba"} · {o.test?.code}</h3><p className="text-xs text-ink-500">{t("lab.order_id")} #{o.id} · {t("lab.patient")} #{o.patient_id} · {t("lab.encounter_id")} #{o.encounter_id} · {t("lab.priority")}: {o.priority}</p></div><span className="rounded-full bg-ink-100 px-3 py-1 text-xs">{o.status}</span></div>
