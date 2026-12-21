@@ -29,13 +29,11 @@
 - Se preservaron las consultas, métricas, enlaces y lógica de negocio existentes para cada rol.
 
 ## 2. Archivos modificados
-
 - `frontend/src/components/layout/AppLayout.tsx`
 - `frontend/src/styles/index.css`
 - `frontend/src/pages/Dashboard/Dashboard.tsx`
 
 ## 3. Compatibilidad y seguridad
-
 - No se añadieron rutas clínicas nuevas.
 - No se amplió el acceso de farmacéuticos o enfermeros a endpoints ni páginas. La divergencia de acceso detectada en fase 25 queda para su corrección coordinada con permisos y el módulo de farmacia en fase 31.
 - No se cambió la autorización backend ni se utilizó la interfaz como sustituto de controles de servidor.
@@ -43,14 +41,14 @@
 - No se modificaron Render, Neon ni almacenamiento externo.
 
 ## 4. Validación
-
 - [x] Cambios limitados a la capa frontend de presentación.
 - [x] Se mantiene el componente de navegación móvil existente y sus controles de accesibilidad.
 - [x] Se mantiene el uso de etiquetas traducidas existentes y no se introducen claves de traducción nuevas.
 - [x] Se conserva la lógica de consultas y enlaces de los dashboards.
-- [ ] CI final para el commit de esta fase debe terminar con todos los jobs aprobados.
-- [ ] Inspección visual con capturas reales en escritorio, tablet y móvil; la automatización de navegador no sustituye esta revisión.
+- [x] CI del commit de implementación `e103bef39264aa3b79d23dbd53831a3b4371705c`: 7/7 jobs aprobados (backend, frontend, browser smoke/Playwright, PostgreSQL 2FA, flujos clínicos PostgreSQL, backup/restore y Docker). Ejecución: `50810050348`.
+- [ ] Inspección visual manual con capturas reales en escritorio, tablet y móvil: pendiente de aceptación externa; no se simula ni se declara completada por el mero hecho de que Playwright pase.
 
-## 5. Criterio de cierre
+## 5. Criterio de cierre y estado
+La implementación y validación automatizada de la fase 26 están completas. La inspección visual manual queda registrada como pendiente externa porque no se ha realizado una sesión visual autenticada en los tres tamaños de pantalla. No se bloquea el cierre técnico de la implementación por una comprobación que requiere acceso visual externo.
 
-La fase puede cerrarse cuando CI del commit final esté verde y no haya fallos de build, TypeScript, pruebas frontend, backend, E2E ni integración. La inspección visual manual se registra como pendiente de aceptación externa si no se dispone de capturas/navegador visual. Los módulos y dashboards operativos específicos de farmacia, laboratorio, quirófano, enfermería y otros perfiles se implementarán en sus fases funcionales, no como enlaces simulados en esta fase.
+Los módulos y dashboards operativos específicos de farmacia, laboratorio, quirófano, enfermería y otros perfiles se implementarán en sus fases funcionales, no como enlaces simulados en esta fase.
