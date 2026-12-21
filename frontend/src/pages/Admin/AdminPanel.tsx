@@ -52,7 +52,7 @@ export default function AdminPanel() {
       <header className="mb-6">
         <div className="flex items-center gap-3 mb-1">
           <LayoutGrid className="w-6 h-6 text-brand-600" />
-          <h1 className="text-3xl font-extrabold">{t("admin.title")}</h1>
+          <h1 className="text-2xl sm:text-3xl font-extrabold">{t("admin.title")}</h1>
         </div>
         <p className="text-sm text-ink-500">{t("admin.title")}</p>
       </header>
@@ -90,7 +90,7 @@ export default function AdminPanel() {
               }`}
             >
               <Icon className="w-4 h-4" />
-              <span className="hidden sm:inline">{label}</span>
+              <span className="text-xs sm:text-sm">{label}</span>
             </button>
           ))}
         </div>
