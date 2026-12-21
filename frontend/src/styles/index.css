@@ -209,11 +209,11 @@ table {
   box-shadow: 0 1px 2px rgb(15 23 42 / 0.035), 0 8px 24px -18px rgb(15 23 42 / 0.22);
 }
 .card-hover,
-.card.hover\\:shadow-lg {
+.card[class~="hover:shadow-lg"] {
   transition: box-shadow 180ms ease, border-color 180ms ease, transform 180ms ease;
 }
 .card-hover:hover,
-.card.hover\\:shadow-lg:hover {
+.card[class~="hover:shadow-lg"]:hover {
   border-color: rgb(148 163 184 / 0.48);
   box-shadow: 0 12px 30px -20px rgb(15 23 42 / 0.32);
 }
@@ -225,7 +225,7 @@ table {
 }
 @media (prefers-reduced-motion: reduce) {
   .card-hover,
-  .card.hover\\:shadow-lg { transition: none; }
+  .card[class~="hover:shadow-lg"] { transition: none; }
 }
 
 .dashboard-header {
