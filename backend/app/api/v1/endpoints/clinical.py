@@ -391,7 +391,8 @@ def close_consultation(
             Appointment.id == encounter.appointment_id,
             Appointment.tenant_id == encounter.tenant_id,
         ).with_for_update().first()
-        if not appointment or appointment.patient_id != encounter.patient_id:
+        if (not appointment or appointment.patient_id != encounter.patient_id
+                or appointment.doctor_id != encounter.doctor_id):
             raise HTTPException(409, "Linked appointment is no longer valid")
         if appointment.status != AppointmentStatus.CHECKED_IN.value:
             raise HTTPException(409, "The linked appointment must be checked in before consultation closure")
