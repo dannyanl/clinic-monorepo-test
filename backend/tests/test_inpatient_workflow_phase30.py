@@ -28,11 +28,11 @@ def _setup_admission(client, admin_token, receptionist_token):
         "priority": "urgent",
     })
     assert admission.status_code == 201, admission.text
-    return admin_headers, doctor_headers, patient_id, unit.json(), bed_a.json(), bed_b.json(), encounter.json(), admission.json()
+    return admin_headers, doctor_headers, patient_id, appointment_id, unit.json(), bed_a.json(), bed_b.json(), encounter.json(), admission.json()
 
 
 def test_inpatient_admission_nursing_transfer_and_discharge_lifecycle(client, admin_token, receptionist_token):
-    admin, doctor, patient_id, _unit, bed_a, bed_b, encounter, admission = _setup_admission(
+    admin, doctor, patient_id, appointment_id, _unit, bed_a, bed_b, encounter, admission = _setup_admission(
         client, admin_token, receptionist_token,
     )
     admission_id = admission["id"]
@@ -78,6 +78,9 @@ def test_inpatient_admission_nursing_transfer_and_discharge_lifecycle(client, ad
     closed_encounter = client.get(f"/api/v1/encounters/{encounter['id']}", headers=doctor)
     assert closed_encounter.status_code == 200, closed_encounter.text
     assert closed_encounter.json()["status"] == "completed"
+    completed_appointment = client.get(f"/api/v1/appointments/{appointment_id}", headers=admin)
+    assert completed_appointment.status_code == 200, completed_appointment.text
+    assert completed_appointment.json()["status"] == "completed"
 
     beds_after = client.get("/api/v1/inpatient/beds", headers=admin).json()
     assert next(x for x in beds_after if x["id"] == bed_a["id"])["occupied"] is False
@@ -95,7 +98,7 @@ def test_inpatient_admission_nursing_transfer_and_discharge_lifecycle(client, ad
 
 
 def test_inpatient_admission_rejects_occupied_bed_and_second_active_stay(client, admin_token, receptionist_token):
-    _admin, doctor, _patient_id, _unit, bed_a, bed_b, encounter, _admission = _setup_admission(
+    _admin, doctor, _patient_id, _appointment_id, _unit, bed_a, bed_b, encounter, _admission = _setup_admission(
         client, admin_token, receptionist_token,
     )
     occupied = client.post("/api/v1/inpatient/admissions", headers=doctor, json={
