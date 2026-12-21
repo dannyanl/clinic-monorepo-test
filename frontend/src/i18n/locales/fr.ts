@@ -765,4 +765,7 @@ export default {
   'imaging.status.requested': 'Demandé', 'imaging.status.scheduled': 'Planifié', 'imaging.status.in_progress': 'En cours',
   'imaging.status.performed': 'Effectué', 'imaging.status.reported': 'Interprété', 'imaging.status.cancelled': 'Annulé',
   'imaging.report_status.draft': 'Brouillon', 'imaging.report_status.final': 'Final', 'imaging.report_status.superseded': 'Remplacé',
+  'imaging.amend_report': 'Modifier le compte rendu',
+  'imaging.amendment_reason': 'Motif de la modification',
+  'imaging.save_amendment': 'Enregistrer la modification',
 } as const
