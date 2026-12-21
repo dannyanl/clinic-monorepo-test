@@ -684,4 +684,5 @@ export default {
   'lang.fr': 'Français',
   'nav.surgery': 'Surgery & operating rooms',
   'nav.inpatient': 'Inpatient care',
+  'nav.emergency': 'Emergency',
 } as const
