@@ -65,14 +65,14 @@ export default function Modal({ open, onClose, title, children, size = "md" }: P
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-ink-900/50 backdrop-blur-sm" onClick={onClose} />
-      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} className={`relative bg-white rounded-2xl shadow-card w-full ${sizes[size]} animate-slide-up max-h-[90vh] flex flex-col`}>
-        <div className="flex items-center justify-between px-6 py-4 border-b border-ink-200">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} className={`modal-panel relative bg-white rounded-2xl shadow-card w-full ${sizes[size]} animate-slide-up max-h-[min(92dvh,56rem)] flex flex-col`}>
+        <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-4 border-b border-ink-200">
           <h2 id={titleId} className="text-lg font-bold">{title}</h2>
           <button type="button" aria-label={t("a11y.close_dialog")} onClick={onClose} className="btn-ghost btn-sm p-1.5">
             <X className="w-4 h-4" />
           </button>
         </div>
-        <div className="overflow-y-auto flex-1 px-6 py-5">{children}</div>
+        <div className="overflow-y-auto overscroll-contain flex-1 px-4 sm:px-6 py-4 sm:py-5">{children}</div>
       </div>
     </div>
   );
