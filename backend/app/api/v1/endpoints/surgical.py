@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
@@ -150,6 +150,28 @@ def create_surgical_case(
             raise HTTPException(409, "Surgical appointment does not match the encounter")
         if appointment.status != AppointmentStatus.CHECKED_IN.value:
             raise HTTPException(409, "Patient must be checked in before surgical admission")
+    if payload.scheduled_at.tzinfo is None or payload.scheduled_at.utcoffset() is None:
+        raise HTTPException(422, "Surgery schedule must include a timezone")
+    proposed_start = payload.scheduled_at
+    proposed_end = proposed_start + timedelta(minutes=payload.estimated_duration_minutes)
+    active_statuses = ("planned", "preop_ready", "in_progress", "recovery")
+    room_cases = db.query(SurgicalCase).filter(
+        SurgicalCase.tenant_id == encounter.tenant_id,
+        SurgicalCase.operating_room == payload.operating_room,
+        SurgicalCase.status.in_(active_statuses),
+    ).all()
+    surgeon_cases = db.query(SurgicalCase).filter(
+        SurgicalCase.tenant_id == encounter.tenant_id,
+        SurgicalCase.surgeon_id == surgeon.id,
+        SurgicalCase.status.in_(active_statuses),
+    ).all()
+    for existing in room_cases + surgeon_cases:
+        existing_start = existing.scheduled_at
+        if existing_start.tzinfo is None:
+            existing_start = existing_start.replace(tzinfo=timezone.utc)
+        existing_end = existing_start + timedelta(minutes=existing.estimated_duration_minutes)
+        if existing_start < proposed_end and existing_end > proposed_start:
+            raise HTTPException(409, "Operating room or surgeon already has an overlapping surgical booking")
     if payload.location_id:
         from app.models import Location
         if not db.query(Location.id).filter(
