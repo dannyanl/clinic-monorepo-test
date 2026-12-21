@@ -189,7 +189,6 @@ def create_encounter(
             Appointment.patient_id == patient.id, Appointment.doctor_id == doctor.id,
             Appointment.tenant_id == patient.tenant_id, Appointment.deleted_at.is_(None),
             Appointment.status.in_([
-                AppointmentStatus.CONFIRMED.value,
                 AppointmentStatus.CHECKED_IN.value,
                 AppointmentStatus.COMPLETED.value,
             ]),
@@ -407,16 +406,18 @@ def close_consultation(
     encounter.closed_by_id = user.id
     if appointment is not None:
         appointment.status = AppointmentStatus.COMPLETED.value
-        log_phi(
-            db, user_id=user.id, patient_id=encounter.patient_id, action="update",
-            resource="appointment", resource_id=appointment.id,
-            tenant_id=encounter.tenant_id, request=request,
-        )
+    # Persist the clinical closure and its PHI audit event before any secondary audit write.
     log_phi(
         db, user_id=user.id, patient_id=encounter.patient_id, action="close",
         resource="clinical_consultation", resource_id=encounter.id,
         tenant_id=encounter.tenant_id, request=request,
     )
+    if appointment is not None:
+        log_phi(
+            db, user_id=user.id, patient_id=encounter.patient_id, action="update",
+            resource="appointment", resource_id=appointment.id,
+            tenant_id=encounter.tenant_id, request=request,
+        )
     db.flush()
     db.refresh(encounter)
     _load_children(encounter, db)
