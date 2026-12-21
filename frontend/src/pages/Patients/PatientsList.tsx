@@ -28,7 +28,7 @@ export default function PatientsList() {
   const [form, setForm] = useState<F>(blank);
   const [err, setErr] = useState<string | null>(null);
 
-  const { data: patients = [], isLoading } = useQuery({
+  const { data: patients = [], isLoading, isError } = useQuery({
     queryKey: ["patients", q],
     queryFn: () => listPatients(q || undefined),
   });
@@ -54,21 +54,21 @@ export default function PatientsList() {
   const f = (k: keyof F) => (e: React.ChangeEvent<any>) => setForm((p) => ({ ...p, [k]: e.target.value }));
 
   return (
-    <div className="p-6 md:p-10 max-w-7xl mx-auto animate-fade-in space-y-6">
+    <div className="page-shell max-w-7xl animate-fade-in space-y-6">
       <header className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-extrabold">{t("patients.title")}</h1>
+          <h1 className="text-2xl sm:text-3xl font-extrabold">{t("patients.title")}</h1>
           <p className="text-sm text-ink-500">{patients.length} {t("patients.registered")}</p>
         </div>
         {canCreate && <button className="btn-gradient" onClick={openCreate}><Plus className="w-4 h-4" /> {t("patients.new")}</button>}
       </header>
 
-      <div className="card flex gap-3 items-center">
+      <div className="card flex min-w-0 gap-3 items-center">
         <Search className="w-4 h-4 text-ink-400" />
         <input className="input border-0 shadow-none p-0 flex-1" placeholder={t("patients.searchPh")} value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
 
-      {isLoading ? <Spinner /> : (
+      {isLoading ? <div className="card flex justify-center py-8"><Spinner /></div> : isError ? <div role="alert" className="card text-sm text-rose-600">No se pudo cargar el listado de pacientes. Actualiza la página e inténtalo de nuevo.</div> : (
         <div className="card p-0 overflow-hidden">
           <div className="table-scroll" role="region" aria-label="Tabla de pacientes" tabIndex={0}>
           <table className="w-full min-w-[58rem] text-sm">
@@ -128,9 +128,9 @@ export default function PatientsList() {
           <div className="sm:col-span-2"><label className="label">{t("patients.allergies")}</label><input className="input" value={form.allergies} onChange={f("allergies")} placeholder={t("patients.allergiesPh")} /></div>
           <div className="sm:col-span-2"><label className="label">{t("patients.clinicalNotes")}</label><textarea className="input" rows={2} value={form.notes} onChange={f("notes")} placeholder={t("patients.clinicalNotesPh")} /></div>
           {err && <div className="sm:col-span-2 text-sm text-rose-600">{err}</div>}
-          <div className="sm:col-span-2 flex gap-2 justify-end pt-2">
-            <button className="btn-secondary" onClick={() => { setModalOpen(false); setEditing(null); }}>{t("common.cancel")}</button>
-            <button className="btn-primary" disabled={save.isPending || !form.full_name} onClick={() => save.mutate()}>
+          <div className="sm:col-span-2 flex flex-col-reverse sm:flex-row gap-2 justify-end pt-2">
+            <button className="btn-secondary w-full sm:w-auto" onClick={() => { setModalOpen(false); setEditing(null); }}>{t("common.cancel")}</button>
+            <button className="btn-primary w-full sm:w-auto" disabled={save.isPending || !form.full_name || (!editing && (!form.email.trim() || !form.password))} onClick={() => save.mutate()}>
               {save.isPending ? t("patients.saving") : t("common.save")}
             </button>
           </div>
