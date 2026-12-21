@@ -153,3 +153,12 @@ body { min-width: 320px; overflow-x: hidden; }
 @media (hover: none) {
   .group .table-actions { opacity: 1 !important; }
 }
+
+/* Native data tables remain usable on narrow viewports, including admin tabs. */
+table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  -webkit-overflow-scrolling: touch;
+}

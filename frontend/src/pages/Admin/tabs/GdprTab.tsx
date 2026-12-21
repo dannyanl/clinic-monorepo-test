@@ -289,7 +289,7 @@ export default function GdprTab() {
           </p>
           <div>
             <label className="label">Decisión</label>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <button type="button" onClick={() => setAction("approved")}
                 className={`flex items-center gap-2 px-4 py-3 rounded-xl border-2 font-semibold text-sm transition ${action === "approved" ? "border-emerald-500 bg-emerald-50 text-emerald-700" : "border-ink-200 hover:border-emerald-300"}`}>
                 <CheckCircle className="w-4 h-4 text-emerald-600" /> Aprobar

@@ -105,7 +105,7 @@ export default function TemplatesTab() {
 
       <Modal open={modal} onClose={() => setModal(false)} title={editing ? "Editar plantilla" : "Nueva plantilla"} size="lg">
         <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="col-span-2">
               <label className="label">Nombre de la plantilla *</label>
               <input className="input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Ej: Recordatorio 24h" />

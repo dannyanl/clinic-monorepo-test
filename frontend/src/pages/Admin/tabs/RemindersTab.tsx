@@ -44,7 +44,7 @@ export default function RemindersTab() {
       {/* Create form */}
       <div className="card max-w-lg space-y-4 mb-6">
         <h3 className="font-bold text-ink-800">Agregar política de recordatorio</h3>
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label className="label">Horas antes del turno</label>
             <input

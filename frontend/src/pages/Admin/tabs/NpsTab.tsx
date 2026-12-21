@@ -60,7 +60,7 @@ export default function NpsTab() {
               <TrendingUp className="w-5 h-5 text-brand-600" />
               <div className="font-bold">¿Cómo leer el NPS?</div>
             </div>
-            <div className="grid grid-cols-3 gap-4 text-sm">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
               {[
                 { range: "NPS ≥ 50", label: "Excelente", desc: "Clínica muy recomendada por sus pacientes", color: "text-emerald-700 bg-emerald-50" },
                 { range: "NPS 0–49", label: "Bueno", desc: "Hay oportunidades de mejora concretas", color: "text-amber-700 bg-amber-50" },
