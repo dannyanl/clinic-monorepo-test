@@ -68,3 +68,41 @@ def test_encounter_core_rejects_invalid_clinical_types(client, admin_token):
         "patient_id": 1, "doctor_id": 1, "encounter_type": "unknown-care-type",
     })
     assert response.status_code == 422
+
+
+
+def test_doctor_cannot_open_encounter_without_an_assigned_patient_appointment(
+    client, admin_token,
+):
+    from uuid import uuid4
+
+    marker = uuid4().hex[:8]
+    specialty = client.post("/api/v1/specialties", headers=_headers(admin_token), json={
+        "name": f"Unassigned-{marker}",
+    })
+    assert specialty.status_code == 201, specialty.text
+    doctor = client.post("/api/v1/doctors/", headers=_headers(admin_token), json={
+        "email": f"unassigned-doctor-{marker}@example.com",
+        "full_name": "Unassigned Test Doctor",
+        "password": "SecurePass123!",
+        "specialty_id": specialty.json()["id"],
+        "license_number": f"UN-{marker}",
+    })
+    assert doctor.status_code == 201, doctor.text
+    patient = client.post("/api/v1/patients/", headers=_headers(admin_token), json={
+        "email": f"unassigned-patient-{marker}@example.com",
+        "full_name": "Unassigned Test Patient",
+        "password": "SecurePass123!",
+    })
+    assert patient.status_code == 201, patient.text
+
+    login = client.post("/api/v1/auth/login", json={
+        "email": f"unassigned-doctor-{marker}@example.com",
+        "password": "SecurePass123!",
+    })
+    assert login.status_code == 200, login.text
+    response = client.post("/api/v1/encounters", headers=_headers(login.json()["access_token"]), json={
+        "patient_id": patient.json()["id"],
+        "encounter_type": "consultation",
+    })
+    assert response.status_code == 403, response.text
