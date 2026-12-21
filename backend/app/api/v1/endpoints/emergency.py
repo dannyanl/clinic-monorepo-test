@@ -227,7 +227,7 @@ def close_visit(visit_id: int, payload: EmergencyDisposition, request: Request,
         if not case:
             raise HTTPException(409, "Create a surgical case for this patient before choosing surgery")
     now = _aware(payload.closed_at)
-    if now < row.arrival_at:
+    if now < _db_utc(row.arrival_at):
         raise HTTPException(422, "Disposition cannot predate arrival")
     row.status, row.disposition = "resolved", payload.disposition
     row.disposition_notes, row.closed_at, row.closed_by_id = payload.disposition_notes.strip(), now, user.id
