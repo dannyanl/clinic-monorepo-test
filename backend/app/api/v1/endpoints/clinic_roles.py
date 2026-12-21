@@ -13,7 +13,7 @@ router = APIRouter()
 
 RESOURCES = [
     "patients", "doctors", "appointments", "medical_records",
-    "inventory", "reports", "payments", "insurance", "admin", "users",
+    "inventory", "laboratory", "reports", "payments", "insurance", "admin", "users",
 ]
 
 EDITABLE_BASE_KEYS = {"doctor", "receptionist", "nurse", "pharmacist"}
