@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
-from sqlalchemy import or_
+from sqlalchemy import case, or_
 from app.api.v1.dependencies.auth import get_current_active_user, require_permission
 from app.core.phi_audit import log_phi
 from app.core.tenant_guard import assert_own_tenant, block_superadmin_phi, tenant_scope_ids
@@ -123,7 +123,7 @@ def list_visits(status: str | None = Query(default=None, pattern="^(waiting|in_t
         if not doctor:
             raise HTTPException(403, "Doctor profile required")
         q = q.filter(or_(EmergencyVisit.assigned_doctor_id == doctor.id, EmergencyVisit.assigned_doctor_id.is_(None)))
-    rows = q.order_by(EmergencyVisit.status.asc(), EmergencyVisit.acuity.asc(), EmergencyVisit.arrival_at.asc()).limit(limit).all()
+    rows = q.order_by(case((EmergencyVisit.status == "waiting", 0), (EmergencyVisit.status == "in_treatment", 1), (EmergencyVisit.status == "observation", 2), else_=3), EmergencyVisit.acuity.asc(), EmergencyVisit.arrival_at.asc()).limit(limit).all()
     for row in rows:
         _audit(db, user, row, request, "view", "emergency_queue")
     return [_out(row, db) for row in rows]
