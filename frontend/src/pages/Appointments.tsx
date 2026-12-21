@@ -176,8 +176,9 @@ export default function Appointments() {
         </div>
       </header>
 
-      {appointments.isLoading && <Spinner />}
-      {!appointments.isLoading && filtered.length === 0 && (
+      {appointments.isLoading && <div className="card flex justify-center py-8"><Spinner /></div>}
+      {appointments.isError && <div role="alert" className="card text-sm text-rose-600">No se pudieron cargar los turnos. Actualiza la página e inténtalo de nuevo.</div>}
+      {!appointments.isLoading && !appointments.isError && filtered.length === 0 && (
         <div className="card text-center py-12 text-ink-400">
           <Calendar className="w-10 h-10 mx-auto mb-3 text-ink-300" />
           <div className="font-semibold mb-1">Sin turnos</div>
@@ -186,7 +187,7 @@ export default function Appointments() {
       )}
 
       <div className="space-y-3">
-        {filtered.map((a) => {
+        {!appointments.isError && filtered.map((a) => {
           const starts = parseISO(a.starts_at);
           const isPastAppt = isPast(parseISO(a.ends_at));
           // Show join button if telemedicine and appointment is upcoming (within 15 min or started)
