@@ -43,6 +43,15 @@ def test_pathology_case_stages_and_signed_report(client, admin_token, receptioni
     assert final.json()["status"] == "reported"
     assert final.json()["reports"][-1]["status"] == "final"
     assert final.json()["reports"][-1]["signed_by_id"] is not None
+    from app.models import ClinicalOrder
+    from app.database.database import SessionLocal
+    db = SessionLocal()
+    try:
+        order = db.query(ClinicalOrder).filter(ClinicalOrder.id == final.json()["clinical_order_id"]).first()
+        assert order.status == "completed"
+        assert order.result_summary == "Synthetic benign finding"
+    finally:
+        db.close()
 
 
 def test_pathology_amendment_preserves_signed_report(client, admin_token, receptionist_token):
@@ -81,3 +90,18 @@ def test_pathology_accession_and_barcode_are_tenant_unique(client, admin_token, 
         "case_type": "cytology", "specimens": [{"barcode": case["specimens"][0]["barcode"], "site": "Synthetic sample"}],
     })
     assert duplicate_barcode.status_code == 409
+
+
+
+def test_pathology_stages_cannot_be_skipped_or_reversed(client, admin_token, receptionist_token):
+    admin, case = _pathology_setup(client, admin_token, receptionist_token)
+    case_id = case["id"]
+    skipped = client.post(f"/api/v1/pathology/{case_id}/transition", headers=admin,
+                          json={"status": "processing"})
+    assert skipped.status_code == 409
+    advanced = client.post(f"/api/v1/pathology/{case_id}/transition", headers=admin,
+                           json={"status": "grossing"})
+    assert advanced.status_code == 200
+    repeated = client.post(f"/api/v1/pathology/{case_id}/transition", headers=admin,
+                           json={"status": "grossing"})
+    assert repeated.status_code == 409
