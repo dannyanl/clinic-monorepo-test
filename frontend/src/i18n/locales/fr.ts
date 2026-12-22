@@ -778,6 +778,7 @@ export default {
   'ai.provider_missing': 'Le fournisseur IA n’est pas configuré. Aucun contenu n’a été envoyé.',
   'ai.task': 'Type de tâche',
   'ai.admin_task': 'Résumé administratif',
+  'ai.workflow_task': 'Propositions d’amélioration opérationnelle',
   'ai.clinical_task': 'Résumé clinique',
   'ai.encounter_id': 'ID de la rencontre clinique',
   'ai.source': 'Informations sources',
