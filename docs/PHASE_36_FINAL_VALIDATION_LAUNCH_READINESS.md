@@ -22,7 +22,7 @@ The Phase 35 branch head was validated by GitHub Actions workflow run 5106671398
 - Docker Compose validation, backend/frontend image builds and complete stack smoke passed.
 - Encrypted backup/isolated restore drill passed.
 
-This is CI evidence for that exact Phase 35 commit, not evidence of a live production deployment or complete manual acceptance of every role and workflow. Phase 36 must rerun CI against its own final head.
+This is CI evidence for the exact Phase 35 commit. Phase 36 was subsequently validated on commit `8490f87d6dd989753c55022b4b5a77d9e752e9de` by workflow run `51068164697`, with 7/7 jobs successful. The integration PR targeting the Render-configured demo branch also passed 7/7 jobs in workflow run `51068188400`. These results do not establish a live deployment or complete manual acceptance of every role and workflow.
 
 ## Product capability map
 The product scope includes SaaS tenant administration, staff and patient workflows, clinical encounters/consultations, surgery/operating-room workflows, inpatient units and beds, emergency/triage, laboratory, imaging/radiology, pathology, pharmacy/inventory and a supervised AI assistant. The exact feature and role availability must be demonstrated from the current build; documentation or a passing test alone is not a substitute for an authenticated user acceptance test.
@@ -80,12 +80,12 @@ The product scope includes SaaS tenant administration, staff and patient workflo
 8. After the demo, revoke temporary accounts/tokens and inspect audit logs.
 
 ## CI and closure criteria
-- [ ] All required CI jobs pass on the exact latest Phase 36 branch head.
+- [x] All required CI jobs passed on the exact Phase 36 branch head (run `51068164697`, 7/7). The integration PR to the demo branch also passed 7/7 (run `51068188400`).
 - [ ] No unresolved critical/high security finding is introduced by this phase.
-- [ ] README links to the phase 36 readiness and demo runbook documents.
-- [ ] Documentation accurately distinguishes CI checks from manual/production verification.
+- [x] README links to the phase 36 readiness and demo runbook documents.
+- [x] Documentation distinguishes CI checks from manual/production verification.
 - [ ] PR remains Draft and unmerged unless the repository owner separately authorizes merge.
 - [ ] No production deployment, infrastructure mutation, paid service activation or customer-data migration occurs as part of this phase.
 
 ## Final status
-Phase 36 is not complete until the final branch head has passing CI and the checklist evidence is recorded. Items requiring real-world clinic, legal, vendor or infrastructure access remain explicit go-live blockers; they cannot be marked complete from repository CI.
+Phase 36 automated validation and demo-readiness documentation are complete for the recorded branch head. Manual role-by-role acceptance, independent security assessment, clinical/legal approval, vendor integrations and live infrastructure checks remain open go-live blockers; they cannot be marked complete from repository CI. The merge into `audit/medical-files-consents` does not itself deploy the Render services.
