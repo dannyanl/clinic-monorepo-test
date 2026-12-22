@@ -11,7 +11,7 @@ const field="w-full rounded-xl border border-ink-200 bg-white px-3 py-2.5 text-s
 
 export default function AIAssistant(){
  const {t}=useI18n();
- const [task,setTask]=useState<"administrative_summary"|"clinical_summary">("administrative_summary");
+ const [task,setTask]=useState<"administrative_summary"|"clinical_summary"|"workflow_suggestions">("administrative_summary");
  const [source,setSource]=useState(""); const [instructions,setInstructions]=useState(""); const [encounterId,setEncounterId]=useState("");
  const [result,setResult]=useState<Draft|null>(null); const [error,setError]=useState("");
  const status=useQuery({queryKey:["ai-assistant-status"],queryFn:()=>api.get<Status>("/ai-assistant/status").then(r=>r.data)});
@@ -25,7 +25,7 @@ export default function AIAssistant(){
   {config?.enabled&&!config.provider_configured&&<div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm">{t("ai.provider_missing")}</div>}
   {error&&<div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
   <section className="rounded-2xl border border-ink-200 bg-white p-5 shadow-sm space-y-4">
-   <label className="block text-sm font-semibold">{t("ai.task")}<select className={field+" mt-1"} value={task} onChange={e=>{setTask(e.target.value as any);setResult(null)}}><option value="administrative_summary">{t("ai.admin_task")}</option><option value="clinical_summary">{t("ai.clinical_task")}</option></select></label>
+   <label className="block text-sm font-semibold">{t("ai.task")}<select className={field+" mt-1"} value={task} onChange={e=>{setTask(e.target.value as any);setResult(null)}}><option value="administrative_summary">{t("ai.admin_task")}</option><option value="workflow_suggestions">{t("ai.workflow_task")}</option><option value="clinical_summary">{t("ai.clinical_task")}</option></select></label>
    {task==="clinical_summary"&&<label className="block text-sm font-semibold">{t("ai.encounter_id")}<input className={field+" mt-1"} type="number" min="1" value={encounterId} onChange={e=>setEncounterId(e.target.value)}/></label>}
    <label className="block text-sm font-semibold">{t("ai.source")}<textarea className={field+" mt-1 min-h-40"} maxLength={20000} value={source} onChange={e=>setSource(e.target.value)} placeholder={t("ai.source_placeholder")}/></label>
    <label className="block text-sm font-semibold">{t("ai.instructions")}<input className={field+" mt-1"} maxLength={2000} value={instructions} onChange={e=>setInstructions(e.target.value)} placeholder={t("ai.instructions_placeholder")}/></label>
