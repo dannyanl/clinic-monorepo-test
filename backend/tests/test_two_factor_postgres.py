@@ -57,7 +57,29 @@ def test_postgres_migrations_reach_current_head():
         revision = db.execute(
             text("SELECT version_num FROM alembic_version")
         ).scalar_one()
-        assert revision == "0047_imaging_radiology_workflow"
+        assert revision == "0048_pathology"
+
+        pathology_case_columns = {
+            column["name"]
+            for column in inspect(db.get_bind()).get_columns("pathology_cases")
+        }
+        assert {
+            "tenant_id", "encounter_id", "clinical_order_id", "patient_id",
+            "accession_number", "case_type", "status", "priority",
+        } <= pathology_case_columns
+        pathology_specimen_columns = {
+            column["name"]
+            for column in inspect(db.get_bind()).get_columns("pathology_specimens")
+        }
+        assert {"tenant_id", "case_id", "barcode", "site", "condition"} <= pathology_specimen_columns
+        pathology_report_columns = {
+            column["name"]
+            for column in inspect(db.get_bind()).get_columns("pathology_reports")
+        }
+        assert {
+            "tenant_id", "case_id", "microscopic_description", "diagnosis",
+            "status", "amended_from_id", "signed_by_id", "signed_at",
+        } <= pathology_report_columns
 
         columns = {
             column["name"]
