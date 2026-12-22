@@ -792,6 +792,9 @@ export default {
   'ai.review_required': 'Vérification requise',
   'ai.not_saved': 'Ce brouillon n’a pas été enregistré dans le dossier médical ni dans la base de données.',
   'ai.error': 'Impossible de générer le brouillon.',
+  'ai.status_error': 'Impossible de charger la configuration IA. La génération reste désactivée tant que le statut ne peut pas être vérifié.',
+  'ai.retry': 'Réessayer',
+  'ai.phi_not_approved': 'L’IA clinique n’est pas approuvée pour cette clinique. Aucune information clinique ne peut être envoyée.'
   'pathology.title': 'Anatomopathologie', 'pathology.subtitle': 'Gérez les biopsies, cytologies, prélèvements et comptes rendus.',
   'pathology.new_case': 'Nouveau dossier', 'pathology.encounter': 'Consultation clinique', 'pathology.select_encounter': 'Choisir une consultation ouverte',
   'pathology.accession': 'Numéro d’accès', 'pathology.type': 'Type de dossier', 'pathology.site': 'Site anatomique', 'pathology.barcode': 'Code-barres',
