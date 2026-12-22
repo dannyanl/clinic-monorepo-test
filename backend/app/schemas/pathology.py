@@ -1,4 +1,20 @@
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, field_validator
+
+
+class PathologySpecimenCreate(BaseModel):
+    barcode: str = Field(min_length=3, max_length=80)
+    site: str = Field(min_length=2, max_length=160)
+    container_label: str | None = Field(default=None, max_length=160)
+    fixative: str | None = Field(default=None, max_length=80)
+    notes: str | None = Field(default=None, max_length=3000)
+
+    @field_validator("barcode", "site")
+    @classmethod
+    def nonblank(cls, value):
+        value = value.strip()
+        if not value:
+            raise ValueError("Specimen field cannot be blank")
+        return value
 
 
 class PathologyCaseCreate(BaseModel):
@@ -8,7 +24,7 @@ class PathologyCaseCreate(BaseModel):
     priority: str = "routine"
     clinical_history: str | None = Field(default=None, max_length=10000)
     lab_specimen_id: int | None = Field(default=None, ge=1)
-    specimens: list["PathologySpecimenCreate"] = Field(min_length=1, max_length=30)
+    specimens: list[PathologySpecimenCreate] = Field(min_length=1, max_length=30)
 
     @field_validator("accession_number")
     @classmethod
@@ -30,22 +46,6 @@ class PathologyCaseCreate(BaseModel):
     def valid_priority(cls, value):
         if value not in {"routine", "urgent", "stat"}:
             raise ValueError("Unsupported pathology priority")
-        return value
-
-
-class PathologySpecimenCreate(BaseModel):
-    barcode: str = Field(min_length=3, max_length=80)
-    site: str = Field(min_length=2, max_length=160)
-    container_label: str | None = Field(default=None, max_length=160)
-    fixative: str | None = Field(default=None, max_length=80)
-    notes: str | None = Field(default=None, max_length=3000)
-
-    @field_validator("barcode", "site")
-    @classmethod
-    def nonblank(cls, value):
-        value = value.strip()
-        if not value:
-            raise ValueError("Specimen field cannot be blank")
         return value
 
 
