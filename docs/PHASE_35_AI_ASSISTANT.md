@@ -2,7 +2,7 @@
 
 ## Scope
 - Add an opt-in OpenAI-compatible provider adapter configured only through server environment variables.
-- Provide administrative summaries and clinician-facing clinical documentation drafts.
+- Provide administrative summaries, clinician-facing clinical documentation drafts, and non-executing operational workflow suggestions.
 - Keep every generated output as an ephemeral draft: no automatic EHR writes, signatures, orders, prescriptions, diagnoses, triage decisions, or workflow transitions.
 - Require clinician review for clinical drafts and preserve source uncertainty; the model is instructed not to infer missing facts or diagnose.
 - Reuse existing tenant and role permission checks. Clinical requests must reference an open tenant-scoped encounter; doctors may only use their own encounters.
@@ -26,7 +26,7 @@ Before enabling clinical PHI processing, the clinic operator must assess applica
 - `POST /api/v1/ai-assistant/draft` — creates an ephemeral supervised draft.
 
 ## Explicit exclusions
-No autonomous clinical decision-making, diagnosis, treatment recommendations, prescribing, coding/billing adjudication, patient risk scoring, or unattended actions. No chat history is stored. No AI provider is enabled by default and no paid service is activated by this phase.
+No autonomous clinical decision-making, diagnosis, treatment recommendations, prescribing, coding/billing adjudication, patient risk scoring, or unattended actions. Workflow suggestions are proposals only and cannot send messages, change records, assign staff, change schedules, or alter billing/access. No chat history is stored. No AI provider is enabled by default and no paid service is activated by this phase.
 
 ## Validation
 Backend tests cover disabled-by-default behavior, authentication, provider configuration gates, and PHI opt-in enforcement. CI must pass on the final branch head before this phase is marked complete.
