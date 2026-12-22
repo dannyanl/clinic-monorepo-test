@@ -104,7 +104,8 @@ export default function AppLayout() {
     { to: "/payments",        labelKey: "nav.payments",       icon: CreditCard,       roles: ["admin","receptionist"], resource: "payments" },
     { to: "/clinic-invoices",  labelKey: "nav.clinic_invoices", icon: FileText,          roles: ["admin","receptionist"], resource: "payments" },
     { to: "/insurance",       labelKey: "nav.insurance",      icon: Shield,           roles: ["admin","receptionist","patient"], resource: "insurance" },
-    { to: "/inventory",       labelKey: "nav.inventory",      icon: Package,          roles: ["admin","receptionist","doctor"], resource: "inventory" },
+    { to: "/inventory",       labelKey: "nav.inventory",      icon: Package,          roles: ["admin","receptionist","doctor","pharmacist"], resource: "inventory" },
+    { to: "/pharmacy",        labelKey: "nav.pharmacy",       icon: Package,          roles: ["admin","pharmacist","doctor"], resource: "pharmacy_catalog" },
     { to: "/reports",         labelKey: "nav.reports",        icon: BarChart3,        roles: ["admin","receptionist"], resource: "reports" },
   ];
 
