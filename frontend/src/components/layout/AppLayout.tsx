@@ -4,7 +4,7 @@ import {
   CalendarDays, LayoutDashboard, Stethoscope, Users, BarChart3, ShieldCheck, HeartPulse, FolderOpen,
   LogOut, FileText, CreditCard, KeyRound, Menu, FileLock2, Download, FileSearch,
   Package, Shield, Clock, Search, Calendar, User, ChevronDown, BedDouble,
-  Globe, FileCheck, CalendarClock, HelpCircle, Syringe, FlaskConical, ScanLine, Microscope,
+  Globe, FileCheck, CalendarClock, HelpCircle, Syringe, FlaskConical, ScanLine, Microscope, BrainCircuit,
 } from "lucide-react";
 
 import { useAuth } from "../../hooks/useAuth";
@@ -96,6 +96,7 @@ export default function AppLayout() {
     { to: "/laboratory", labelKey: "nav.laboratory", icon: FlaskConical, roles: ["admin","doctor","nurse"], resource: "laboratory" },
     { to: "/imaging", labelKey: "nav.imaging", icon: ScanLine, roles: ["admin","doctor","receptionist","nurse"], resource: "imaging" },
     { to: "/pathology", labelKey: "nav.pathology", icon: Microscope, roles: ["admin","doctor","nurse"], resource: "pathology" },
+    { to: "/ai-assistant", labelKey: "nav.ai_assistant", icon: BrainCircuit, roles: ["admin","doctor","nurse","receptionist"], resource: "medical_records" },
     { to: "/consents",        labelKey: "nav.consents",       icon: FileCheck,        roles: ["admin","doctor","patient"], resource: "patients" },
   ];
 
