@@ -768,4 +768,12 @@ export default {
   'imaging.amend_report': 'Retificar laudo',
   'imaging.amendment_reason': 'Motivo da retificação',
   'imaging.save_amendment': 'Salvar retificação',
+  'nav.pathology': 'Anatomia patológica', 'pathology.title': 'Anatomia patológica', 'pathology.subtitle': 'Gerencie biópsias, citologias, amostras e laudos.',
+  'pathology.new_case': 'Novo caso', 'pathology.encounter': 'Atendimento clínico', 'pathology.select_encounter': 'Selecionar atendimento aberto',
+  'pathology.accession': 'Número de acesso', 'pathology.type': 'Tipo de caso', 'pathology.site': 'Local anatômico', 'pathology.barcode': 'Código de barras',
+  'pathology.fixative': 'Fixador', 'pathology.history': 'Histórico clínico relevante', 'pathology.create': 'Registrar caso', 'pathology.queue': 'Casos de patologia',
+  'pathology.empty': 'Nenhum caso registrado.', 'pathology.advance': 'Avançar etapa', 'pathology.microscopy': 'Descrição microscópica',
+  'pathology.diagnosis': 'Diagnóstico', 'pathology.save_report': 'Salvar laudo', 'pathology.sign': 'Assinar laudo', 'pathology.error': 'Não foi possível concluir a operação.',
+  'pathology.status.received': 'Recebido', 'pathology.status.grossing': 'Macroscopia', 'pathology.status.processing': 'Processamento',
+  'pathology.status.slides_ready': 'Lâminas prontas', 'pathology.status.diagnosis_pending': 'Diagnóstico pendente', 'pathology.status.reported': 'Laudado', 'pathology.status.cancelled': 'Cancelado',
 } as const
