@@ -784,6 +784,7 @@ export default {
   'ai.source': 'Source information',
   'ai.source_placeholder': 'Paste information the user is authorized to process…',
   'ai.instructions': 'Formatting instructions (optional)',
+  'ai.confirm_no_phi': 'I confirm this administrative input contains no patient-identifiable information.',
   'ai.instructions_placeholder': 'E.g. organize into sections and bullet points',
   'ai.generate': 'Generate draft',
   'ai.generating': 'Generating…',
