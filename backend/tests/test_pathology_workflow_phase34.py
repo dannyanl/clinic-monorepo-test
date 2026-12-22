@@ -3,11 +3,12 @@ from tests.test_clinical_workflow_phase16 import _headers
 
 
 def _pathology_setup(client, admin_token, receptionist_token):
-    appointment_id, patient_id, _doctor_id, _doctor_token = _seed_checked_in_visit(
+    appointment_id, patient_id, _doctor_id, doctor_token = _seed_checked_in_visit(
         client, admin_token, receptionist_token,
     )
     admin = _headers(admin_token)
-    encounter = client.post("/api/v1/encounters", headers=admin, json={
+    doctor = _headers(doctor_token)
+    encounter = client.post("/api/v1/encounters", headers=doctor, json={
         "patient_id": patient_id, "appointment_id": appointment_id, "encounter_type": "consultation",
     })
     assert encounter.status_code == 201, encounter.text
