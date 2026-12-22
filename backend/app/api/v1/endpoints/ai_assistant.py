@@ -51,8 +51,11 @@ async def create_draft(payload: AIDraftRequest, request: Request, db: Session = 
         log_phi(db, user_id=user.id, patient_id=encounter.patient_id, action="ai_draft",
                 resource="clinical_encounter", resource_id=encounter.id,
                 tenant_id=encounter.tenant_id, request=request)
-    elif user.role not in {"admin", "receptionist"}:
-        raise HTTPException(403, "Administrative AI tasks require an administrative role")
+    else:
+        if user.role not in {"admin", "receptionist"}:
+            raise HTTPException(403, "Administrative AI tasks require an administrative role")
+        if not payload.no_phi_confirmed:
+            raise HTTPException(422, "Confirm that administrative input contains no patient-identifiable information")
 
     draft = await create_supervised_draft(task=payload.task, source_text=payload.source_text,
                                           instructions=payload.instructions)
