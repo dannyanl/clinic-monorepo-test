@@ -18,7 +18,7 @@ def test_ai_assistant_refuses_generation_when_disabled(client, admin_token, monk
     monkeypatch.setattr(settings, "AI_ENABLED", False)
     response = client.post("/api/v1/ai-assistant/draft", headers=_headers(admin_token), json={
         "task": "administrative_summary",
-        "source_text": "Synthetic clinic operations summary with enough text.", "no_phi_confirmed": True, "no_phi_confirmed": True,
+        "source_text": "Synthetic clinic operations summary with enough text.", "no_phi_confirmed": True,
     })
     assert response.status_code == 503
     assert "disabled" in response.json()["detail"].lower()
