@@ -6,6 +6,7 @@ class AIDraftRequest(BaseModel):
     source_text: str = Field(min_length=20, max_length=20000)
     instructions: str | None = Field(default=None, max_length=2000)
     encounter_id: int | None = Field(default=None, ge=1)
+    no_phi_confirmed: bool = False
 
     @field_validator("task")
     @classmethod
