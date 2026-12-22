@@ -57,7 +57,10 @@ def test_postgres_migrations_reach_current_head():
         revision = db.execute(
             text("SELECT version_num FROM alembic_version")
         ).scalar_one()
-        assert revision == "0048_pathology"
+        assert revision == "0049_tenant_ai_phi_optin"
+
+        tenant_columns = {column["name"] for column in inspect(db.get_bind()).get_columns("tenants")}
+        assert "ai_phi_enabled" in tenant_columns
 
         pathology_case_columns = {
             column["name"]
