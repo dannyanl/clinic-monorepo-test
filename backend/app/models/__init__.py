@@ -36,6 +36,7 @@ from .inpatient import InpatientUnit, InpatientBed, InpatientAdmission, Inpatien
 from .emergency import EmergencyVisit, EmergencyEvent
 from .laboratory import LabTest, LabOrder, LabSpecimen, LabResult, LabEvent
 from .imaging import ImagingModality, ImagingStudy, ImagingReport, ImagingEvent, ImagingAttachment
+from .pathology import PathologyCase, PathologySpecimen, PathologyEvent, PathologyReport
 
 __all__ = [
     "TenantNetwork", "Tenant", "TenantMembership",
@@ -65,4 +66,5 @@ __all__ = [
     "EmergencyVisit", "EmergencyEvent",
     "LabTest", "LabOrder", "LabSpecimen", "LabResult", "LabEvent",
     "ImagingModality", "ImagingStudy", "ImagingReport", "ImagingEvent", "ImagingAttachment",
+    "PathologyCase", "PathologySpecimen", "PathologyEvent", "PathologyReport",
 ]
