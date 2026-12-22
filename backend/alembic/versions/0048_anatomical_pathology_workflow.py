@@ -2,7 +2,7 @@
 from alembic import op
 import sqlalchemy as sa
 
-revision = "0048_anatomical_pathology_workflow"
+revision = "0048_pathology"
 down_revision = "0047_imaging_radiology_workflow"
 branch_labels = None
 depends_on = None
