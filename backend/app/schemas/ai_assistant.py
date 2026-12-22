@@ -10,7 +10,7 @@ class AIDraftRequest(BaseModel):
     @field_validator("task")
     @classmethod
     def valid_task(cls, value):
-        if value not in {"clinical_summary", "administrative_summary"}:
+        if value not in {"clinical_summary", "administrative_summary", "workflow_suggestions"}:
             raise ValueError("Unsupported AI task")
         return value
 
