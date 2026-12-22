@@ -64,6 +64,13 @@ class Settings(BaseSettings):
     FIRST_ADMIN_PASSWORD: str = "Admin1234!"
     TWO_FA_ISSUER: str = "Clinix Health Suite"
     TOTP_ENCRYPTION_KEY: str | None = None
+    # AI is opt-in. Clinical PHI is never sent unless explicitly enabled by the clinic.
+    AI_ENABLED: bool = False
+    AI_ALLOW_PHI: bool = False
+    AI_API_BASE_URL: str | None = None
+    AI_API_KEY: str | None = None
+    AI_MODEL: str | None = None
+    AI_TIMEOUT_SECONDS: float = 20.0
     SUPERADMIN_PASSWORD: str = "SuperAdmin1234!"
     RESET_SUPERADMIN_PASSWORD: bool = False
     SIGNED_LINK_SECRET: str = "change-me-signed"
