@@ -7,7 +7,7 @@ from app.core.phi_audit import log_phi
 from app.core.tenant_guard import assert_own_tenant, block_superadmin_phi, tenant_scope_ids
 from app.database.database import get_db
 from app.models import ClinicalEncounter, ClinicalOrder, Doctor, User
-from app.models.laboratory import LabSpecimen
+from app.models.laboratory import LabOrder, LabSpecimen
 from app.models.pathology import PathologyCase, PathologyEvent, PathologyReport, PathologySpecimen
 from app.schemas.pathology import PathologyCaseCreate, PathologyTransition, PathologyReportCreate, PathologyReportAmendment
 
@@ -125,11 +125,17 @@ def create_case(payload: PathologyCaseCreate, request: Request, db: Session = De
     ).first():
         raise HTTPException(409, "Accession number already exists")
     if payload.lab_specimen_id:
-        linked = db.query(LabSpecimen).filter(
-            LabSpecimen.id == payload.lab_specimen_id, LabSpecimen.tenant_id == encounter.tenant_id
+        linked = db.query(LabSpecimen).join(
+            LabOrder, LabOrder.id == LabSpecimen.order_id
+        ).filter(
+            LabSpecimen.id == payload.lab_specimen_id,
+            LabSpecimen.tenant_id == encounter.tenant_id,
+            LabOrder.tenant_id == encounter.tenant_id,
+            LabOrder.encounter_id == encounter.id,
+            LabOrder.patient_id == encounter.patient_id,
         ).first()
         if not linked:
-            raise HTTPException(404, "Linked laboratory specimen not found in this clinic")
+            raise HTTPException(404, "Linked laboratory specimen not found for this patient and encounter")
     clinical_order = ClinicalOrder(
         tenant_id=encounter.tenant_id, encounter_id=encounter.id, patient_id=encounter.patient_id,
         order_type="pathology", status="requested", priority=payload.priority,
