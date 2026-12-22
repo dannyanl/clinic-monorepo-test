@@ -52,7 +52,7 @@ async def create_draft(payload: AIDraftRequest, request: Request, db: Session = 
                 resource="clinical_encounter", resource_id=encounter.id,
                 tenant_id=encounter.tenant_id, request=request)
     elif user.role not in {"admin", "receptionist"}:
-        raise HTTPException(403, "Administrative summaries require an administrative role")
+        raise HTTPException(403, "Administrative AI tasks require an administrative role")
 
     draft = await create_supervised_draft(task=payload.task, source_text=payload.source_text,
                                           instructions=payload.instructions)
