@@ -768,4 +768,12 @@ export default {
   'imaging.amend_report': 'Amend report',
   'imaging.amendment_reason': 'Amendment reason',
   'imaging.save_amendment': 'Save amendment',
+  'nav.pathology': 'Pathology', 'pathology.title': 'Anatomical pathology', 'pathology.subtitle': 'Manage biopsies, cytology, specimens and pathology reports.',
+  'pathology.new_case': 'New case', 'pathology.encounter': 'Clinical encounter', 'pathology.select_encounter': 'Select open encounter',
+  'pathology.accession': 'Accession number', 'pathology.type': 'Case type', 'pathology.site': 'Anatomical site', 'pathology.barcode': 'Barcode',
+  'pathology.fixative': 'Fixative', 'pathology.history': 'Relevant clinical history', 'pathology.create': 'Register case', 'pathology.queue': 'Pathology cases',
+  'pathology.empty': 'No pathology cases registered.', 'pathology.advance': 'Advance stage', 'pathology.microscopy': 'Microscopic description',
+  'pathology.diagnosis': 'Diagnosis', 'pathology.save_report': 'Save report', 'pathology.sign': 'Sign report', 'pathology.error': 'Operation could not be completed.',
+  'pathology.status.received': 'Received', 'pathology.status.grossing': 'Grossing', 'pathology.status.processing': 'Processing',
+  'pathology.status.slides_ready': 'Slides ready', 'pathology.status.diagnosis_pending': 'Diagnosis pending', 'pathology.status.reported': 'Reported', 'pathology.status.cancelled': 'Cancelled',
 } as const

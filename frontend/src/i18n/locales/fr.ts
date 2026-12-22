@@ -768,4 +768,12 @@ export default {
   'imaging.amend_report': 'Modifier le compte rendu',
   'imaging.amendment_reason': 'Motif de la modification',
   'imaging.save_amendment': 'Enregistrer la modification',
+  'nav.pathology': 'Anatomopathologie', 'pathology.title': 'Anatomopathologie', 'pathology.subtitle': 'Gérez les biopsies, cytologies, prélèvements et comptes rendus.',
+  'pathology.new_case': 'Nouveau dossier', 'pathology.encounter': 'Consultation clinique', 'pathology.select_encounter': 'Choisir une consultation ouverte',
+  'pathology.accession': 'Numéro d’accès', 'pathology.type': 'Type de dossier', 'pathology.site': 'Site anatomique', 'pathology.barcode': 'Code-barres',
+  'pathology.fixative': 'Fixateur', 'pathology.history': 'Antécédents cliniques pertinents', 'pathology.create': 'Enregistrer le dossier', 'pathology.queue': 'Dossiers de pathologie',
+  'pathology.empty': 'Aucun dossier enregistré.', 'pathology.advance': 'Étape suivante', 'pathology.microscopy': 'Description microscopique',
+  'pathology.diagnosis': 'Diagnostic', 'pathology.save_report': 'Enregistrer le compte rendu', 'pathology.sign': 'Signer le compte rendu', 'pathology.error': 'Opération impossible.',
+  'pathology.status.received': 'Reçu', 'pathology.status.grossing': 'Macroscopie', 'pathology.status.processing': 'Traitement',
+  'pathology.status.slides_ready': 'Lames prêtes', 'pathology.status.diagnosis_pending': 'Diagnostic en attente', 'pathology.status.reported': 'Interprété', 'pathology.status.cancelled': 'Annulé',
 } as const
