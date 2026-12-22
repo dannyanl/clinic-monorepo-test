@@ -794,7 +794,7 @@ export default {
   'ai.error': 'Could not generate the draft.',
   'ai.status_error': 'Could not load AI configuration. Generation is disabled until status can be verified.',
   'ai.retry': 'Retry',
-  'ai.phi_not_approved': 'Clinical AI is not approved for this clinic. No clinical information can be sent.'
+  'ai.phi_not_approved': 'Clinical AI is not approved for this clinic. No clinical information can be sent.',
   'pathology.title': 'Anatomical pathology', 'pathology.subtitle': 'Manage biopsies, cytology, specimens and pathology reports.',
   'pathology.new_case': 'New case', 'pathology.encounter': 'Clinical encounter', 'pathology.select_encounter': 'Select open encounter',
   'pathology.accession': 'Accession number', 'pathology.type': 'Case type', 'pathology.site': 'Anatomical site', 'pathology.barcode': 'Barcode',
