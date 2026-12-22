@@ -175,6 +175,13 @@ def transition_case(case_id: int, payload: PathologyTransition, request: Request
         raise HTTPException(409, "Pathology stages must advance one step at a time")
     row.status = payload.status
     row.updated_at = _now()
+    if row.clinical_order_id:
+        order = db.query(ClinicalOrder).filter(
+            ClinicalOrder.id == row.clinical_order_id,
+            ClinicalOrder.tenant_id == row.tenant_id,
+        ).first()
+        if order:
+            order.status = "in_progress"
     _event(db, row, user, payload.status, (payload.description or f"Case advanced to {payload.status}").strip())
     _audit(db, user, row, request, "update")
     db.commit()
@@ -225,6 +232,14 @@ def finalize_report(case_id: int, report_id: int, request: Request, db: Session 
     report.signed_by_id = user.id
     report.signed_at = _now()
     row.status = "reported"
+    if row.clinical_order_id:
+        order = db.query(ClinicalOrder).filter(
+            ClinicalOrder.id == row.clinical_order_id,
+            ClinicalOrder.tenant_id == row.tenant_id,
+        ).first()
+        if order:
+            order.status = "completed"
+            order.result_summary = report.diagnosis
     _event(db, row, user, "report_signed", "Anatomical pathology report signed and finalized")
     _audit(db, user, row, request, "sign", "pathology_report")
     db.commit()
