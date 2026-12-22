@@ -163,6 +163,8 @@ export default function App() {
             </Route>
             <Route element={<RequirePermission resource="pathology" allow={["admin", "doctor", "nurse"]} />}>
               <Route path="/pathology" element={<PathologyManagement />} />
+            </Route>
+            <Route element={<RequirePermission resource="medical_records" allow={["admin", "doctor", "nurse", "receptionist"]} />}>
               <Route path="/ai-assistant" element={<AIAssistant />} />
             </Route>
             <Route element={<RequirePermission resource="payments" allow={["admin", "receptionist"]} />}>
