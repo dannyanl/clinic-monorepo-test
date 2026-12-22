@@ -794,7 +794,7 @@ export default {
   'ai.error': 'No se pudo generar el borrador.',
   'ai.status_error': 'No se pudo cargar la configuración de IA. La generación queda deshabilitada hasta verificar el estado.',
   'ai.retry': 'Reintentar',
-  'ai.phi_not_approved': 'La IA clínica no está aprobada para esta clínica. No se puede enviar información clínica.'
+  'ai.phi_not_approved': 'La IA clínica no está aprobada para esta clínica. No se puede enviar información clínica.',
   'pathology.title': 'Anatomía patológica', 'pathology.subtitle': 'Gestión de biopsias, citologías, muestras e informes.',
   'pathology.new_case': 'Nuevo caso', 'pathology.encounter': 'Encuentro clínico', 'pathology.select_encounter': 'Seleccionar encuentro abierto',
   'pathology.accession': 'Número de acceso', 'pathology.type': 'Tipo de caso', 'pathology.site': 'Sitio anatómico', 'pathology.barcode': 'Código de barras',
