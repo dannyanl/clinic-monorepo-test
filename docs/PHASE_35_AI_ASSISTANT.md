@@ -5,11 +5,11 @@
 - Provide administrative summaries, clinician-facing clinical documentation drafts, and non-executing operational workflow suggestions.
 - Keep every generated output as an ephemeral draft: no automatic EHR writes, signatures, orders, prescriptions, diagnoses, triage decisions, or workflow transitions.
 - Require clinician review for clinical drafts and preserve source uncertainty; the model is instructed not to infer missing facts or diagnose.
-- Reuse existing tenant and role permission checks. Clinical requests must reference an open tenant-scoped encounter; doctors may only use their own encounters.
+- Reuse existing tenant and role permission checks. Clinical requests must reference a tenant-scoped encounter; doctors may only use their own encounters.
 - Write PHI access audit events before sending clinical content to the provider.
 
 ## Safe defaults
-AI is disabled unless explicitly enabled. Clinical PHI processing is separately disabled unless the clinic explicitly enables it after completing its privacy/security review. The application does not persist prompts or generated outputs.
+AI is disabled unless explicitly enabled. Clinical PHI processing is separately disabled unless the clinic explicitly enables it after completing its privacy/security review. The application does not persist prompts or generated outputs. Administrative requests require an explicit confirmation that the submitted content contains no patient-identifiable information.
 
 Environment variables (server-side only):
 - `AI_ENABLED=false`
