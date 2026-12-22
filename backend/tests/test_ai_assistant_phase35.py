@@ -51,3 +51,43 @@ def test_ai_assistant_requires_provider_configuration(client, admin_token, monke
 def test_ai_assistant_requires_authentication(client):
     response = client.get("/api/v1/ai-assistant/status")
     assert response.status_code == 401
+
+
+
+def test_ai_assistant_returns_ephemeral_human_review_draft(client, admin_token, monkeypatch):
+    monkeypatch.setattr(settings, "AI_ENABLED", True)
+    monkeypatch.setattr(settings, "AI_API_BASE_URL", "https://ai.example.test/v1")
+    monkeypatch.setattr(settings, "AI_API_KEY", "test-secret")
+    monkeypatch.setattr(settings, "AI_MODEL", "test-model")
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"choices": [{"message": {"content": "Synthetic draft summary."}}]}
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        async def post(self, url, headers, json):
+            assert url == "https://ai.example.test/v1/chat/completions"
+            assert json["model"] == "test-model"
+            return FakeResponse()
+
+    monkeypatch.setattr("app.services.ai_assistant_service.httpx.AsyncClient", FakeClient)
+    response = client.post("/api/v1/ai-assistant/draft", headers=_headers(admin_token), json={
+        "task": "administrative_summary",
+        "source_text": "Synthetic clinic operations summary with enough text.",
+    })
+    assert response.status_code == 200, response.text
+    assert response.json()["draft"] == "Synthetic draft summary."
+    assert response.json()["requires_human_review"] is True
+    assert response.json()["saved_to_record"] is False
