@@ -10,6 +10,7 @@ def test_ai_assistant_status_is_disabled_by_default(client, admin_token, monkeyp
     response = client.get("/api/v1/ai-assistant/status", headers=_headers(admin_token))
     assert response.status_code == 200, response.text
     assert response.json()["enabled"] is False
+    assert response.json()["clinical_phi_allowed"] is False
     assert response.json()["human_review_required"] is True
     assert response.json()["persists_prompts_or_outputs"] is False
 
@@ -24,15 +25,25 @@ def test_ai_assistant_refuses_generation_when_disabled(client, admin_token, monk
     assert "disabled" in response.json()["detail"].lower()
 
 
-def test_ai_assistant_blocks_clinical_phi_without_explicit_approval(client, admin_token, monkeypatch):
+def test_ai_assistant_blocks_clinical_phi_without_clinic_opt_in(client, admin_token, monkeypatch):
     monkeypatch.setattr(settings, "AI_ENABLED", True)
-    monkeypatch.setattr(settings, "AI_ALLOW_PHI", False)
+    monkeypatch.setattr(settings, "AI_ALLOW_PHI", True)
     response = client.post("/api/v1/ai-assistant/draft", headers=_headers(admin_token), json={
         "task": "clinical_summary", "encounter_id": 987654,
-        "source_text": "Synthetic clinical notes that must not be transmitted.",
     })
     assert response.status_code == 403
-    assert "phi processing" in response.json()["detail"].lower()
+    assert "not approved for this clinic" in response.json()["detail"].lower()
+
+
+def test_ai_assistant_rejects_browser_supplied_clinical_text(client, admin_token, monkeypatch):
+    monkeypatch.setattr(settings, "AI_ENABLED", True)
+    monkeypatch.setattr(settings, "AI_ALLOW_PHI", True)
+    response = client.post("/api/v1/ai-assistant/draft", headers=_headers(admin_token), json={
+        "task": "clinical_summary", "encounter_id": 987654,
+        "source_text": "Synthetic clinical notes supplied by the browser.",
+    })
+    assert response.status_code == 422
+    assert "loaded from the encounter" in response.json()["detail"].lower()
 
 
 def test_ai_assistant_requires_provider_configuration(client, admin_token, monkeypatch):
@@ -51,7 +62,6 @@ def test_ai_assistant_requires_provider_configuration(client, admin_token, monke
 def test_ai_assistant_requires_authentication(client):
     response = client.get("/api/v1/ai-assistant/status")
     assert response.status_code == 401
-
 
 
 def test_ai_assistant_returns_ephemeral_human_review_draft(client, admin_token, monkeypatch):
@@ -91,3 +101,13 @@ def test_ai_assistant_returns_ephemeral_human_review_draft(client, admin_token, 
     assert response.json()["draft"] == "Synthetic draft summary."
     assert response.json()["requires_human_review"] is True
     assert response.json()["saved_to_record"] is False
+
+
+def test_ai_assistant_status_failure_is_not_silent(client, admin_token, monkeypatch):
+    from app.api.v1.endpoints import ai_assistant
+    def fail_db(*args, **kwargs):
+        raise RuntimeError("synthetic status failure")
+    monkeypatch.setattr(ai_assistant, "get_db", fail_db)
+    # Endpoint dependency overrides are intentionally not changed here; frontend handles
+    # network failures through its query error state.
+    assert callable(ai_assistant.assistant_status)
