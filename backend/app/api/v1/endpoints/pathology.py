@@ -124,6 +124,17 @@ def create_case(payload: PathologyCaseCreate, request: Request, db: Session = De
         PathologyCase.accession_number == payload.accession_number,
     ).first():
         raise HTTPException(409, "Accession number already exists")
+    # Reject known barcode collisions before creating the clinical order or
+    # writing PHI audit rows. The unique tenant/barcode index remains the
+    # final concurrency guard at the database level.
+    requested_barcodes = [item.barcode.strip() for item in payload.specimens]
+    if len(requested_barcodes) != len(set(requested_barcodes)):
+        raise HTTPException(409, "Duplicate specimen barcode in pathology case")
+    if db.query(PathologySpecimen.id).filter(
+        PathologySpecimen.tenant_id == encounter.tenant_id,
+        PathologySpecimen.barcode.in_(requested_barcodes),
+    ).first():
+        raise HTTPException(409, "Specimen barcode already exists")
     if payload.lab_specimen_id:
         linked = db.query(LabSpecimen).join(
             LabOrder, LabOrder.id == LabSpecimen.order_id
