@@ -794,7 +794,7 @@ export default {
   'ai.error': 'Não foi possível gerar o rascunho.',
   'ai.status_error': 'Não foi possível carregar a configuração de IA. A geração permanece desativada até que o status seja verificado.',
   'ai.retry': 'Tentar novamente',
-  'ai.phi_not_approved': 'A IA clínica não está aprovada para esta clínica. Nenhuma informação clínica pode ser enviada.'
+  'ai.phi_not_approved': 'A IA clínica não está aprovada para esta clínica. Nenhuma informação clínica pode ser enviada.',
   'pathology.title': 'Anatomia patológica', 'pathology.subtitle': 'Gerencie biópsias, citologias, amostras e laudos.',
   'pathology.new_case': 'Novo caso', 'pathology.encounter': 'Atendimento clínico', 'pathology.select_encounter': 'Selecionar atendimento aberto',
   'pathology.accession': 'Número de acesso', 'pathology.type': 'Tipo de caso', 'pathology.site': 'Local anatômico', 'pathology.barcode': 'Código de barras',
