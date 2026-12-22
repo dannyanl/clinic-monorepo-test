@@ -18,7 +18,7 @@ def test_ai_assistant_refuses_generation_when_disabled(client, admin_token, monk
     monkeypatch.setattr(settings, "AI_ENABLED", False)
     response = client.post("/api/v1/ai-assistant/draft", headers=_headers(admin_token), json={
         "task": "administrative_summary",
-        "source_text": "Synthetic clinic operations summary with enough text.", "no_phi_confirmed": True,
+        "source_text": "Synthetic clinic operations summary with enough text.", "no_phi_confirmed": True, "no_phi_confirmed": True,
     })
     assert response.status_code == 503
     assert "disabled" in response.json()["detail"].lower()
@@ -42,7 +42,7 @@ def test_ai_assistant_requires_provider_configuration(client, admin_token, monke
     monkeypatch.setattr(settings, "AI_MODEL", None)
     response = client.post("/api/v1/ai-assistant/draft", headers=_headers(admin_token), json={
         "task": "administrative_summary",
-        "source_text": "Synthetic clinic operations summary with enough text.",
+        "source_text": "Synthetic clinic operations summary with enough text.", "no_phi_confirmed": True,
     })
     assert response.status_code == 503
     assert "not configured" in response.json()["detail"].lower()
@@ -85,7 +85,7 @@ def test_ai_assistant_returns_ephemeral_human_review_draft(client, admin_token, 
     monkeypatch.setattr("app.services.ai_assistant_service.httpx.AsyncClient", FakeClient)
     response = client.post("/api/v1/ai-assistant/draft", headers=_headers(admin_token), json={
         "task": "administrative_summary",
-        "source_text": "Synthetic clinic operations summary with enough text.",
+        "source_text": "Synthetic clinic operations summary with enough text.", "no_phi_confirmed": True,
     })
     assert response.status_code == 200, response.text
     assert response.json()["draft"] == "Synthetic draft summary."
