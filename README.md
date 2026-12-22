@@ -66,6 +66,10 @@ The initial catalog includes Starter (free), Professional, Business and Enterpri
 
 See [Product Commercial Launch — Phase 12](docs/PRODUCT_COMMERCIAL_LAUNCH_PHASE_12.md) for positioning, sales workflow, onboarding, pricing controls, launch gates and claims policy.
 
+## Final validation and demo operations
+
+See [Phase 36 — Final validation and launch readiness](docs/PHASE_36_FINAL_VALIDATION_LAUNCH_READINESS.md) for release gates and known product boundaries, and [the demo operations runbook](docs/PHASE_36_DEMO_OPERATIONS_RUNBOOK.md) for safe synthetic-data demonstrations. Passing CI does not establish regulatory certification or production readiness.
+
 ## Security and compliance
 
 Read `SECURITY_DEPLOYMENT.md` and the security, infrastructure and compliance documents under `docs/` before operating a deployment. Security controls do not by themselves establish HIPAA, GDPR, SOC 2 or ISO 27001 certification. Each customer deployment requires jurisdiction-specific legal, contractual and operational review.
