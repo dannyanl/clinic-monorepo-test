@@ -784,6 +784,7 @@ export default {
   'ai.source': 'Informations sources',
   'ai.source_placeholder': 'Collez ici les informations que l’utilisateur est autorisé à traiter…',
   'ai.instructions': 'Consignes de format (facultatif)',
+  'ai.confirm_no_phi': 'Je confirme que ces informations administratives ne contiennent aucune donnée permettant d’identifier un patient.',
   'ai.instructions_placeholder': 'Ex. : organiser en sections et listes',
   'ai.generate': 'Générer le brouillon',
   'ai.generating': 'Génération…',
