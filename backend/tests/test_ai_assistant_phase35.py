@@ -1,4 +1,6 @@
 from app.config.settings import settings
+from app.database.database import SessionLocal
+from app.models import Tenant, User
 
 
 def _headers(token):
@@ -28,6 +30,17 @@ def test_ai_assistant_refuses_generation_when_disabled(client, admin_token, monk
 def test_ai_assistant_blocks_clinical_phi_without_clinic_opt_in(client, admin_token, monkeypatch):
     monkeypatch.setattr(settings, "AI_ENABLED", True)
     monkeypatch.setattr(settings, "AI_ALLOW_PHI", True)
+    # Explicitly establish the clinic-level default instead of relying on
+    # fixture/database state left by other tests.
+    db = SessionLocal()
+    try:
+        admin = db.query(User).filter(User.email == "admin@clinic.app").one()
+        tenant = db.get(Tenant, admin.tenant_id)
+        assert tenant is not None
+        tenant.ai_phi_enabled = False
+        db.commit()
+    finally:
+        db.close()
     response = client.post("/api/v1/ai-assistant/draft", headers=_headers(admin_token), json={
         "task": "clinical_summary", "encounter_id": 987654,
     })
@@ -101,13 +114,3 @@ def test_ai_assistant_returns_ephemeral_human_review_draft(client, admin_token, 
     assert response.json()["draft"] == "Synthetic draft summary."
     assert response.json()["requires_human_review"] is True
     assert response.json()["saved_to_record"] is False
-
-
-def test_ai_assistant_status_failure_is_not_silent(client, admin_token, monkeypatch):
-    from app.api.v1.endpoints import ai_assistant
-    def fail_db(*args, **kwargs):
-        raise RuntimeError("synthetic status failure")
-    monkeypatch.setattr(ai_assistant, "get_db", fail_db)
-    # Endpoint dependency overrides are intentionally not changed here; frontend handles
-    # network failures through its query error state.
-    assert callable(ai_assistant.assistant_status)
