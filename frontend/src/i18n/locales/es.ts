@@ -784,6 +784,7 @@ export default {
   'ai.source': 'Información de origen',
   'ai.source_placeholder': 'Pega aquí información que el usuario esté autorizado a procesar…',
   'ai.instructions': 'Instrucciones de formato (opcional)',
+  'ai.confirm_no_phi': 'Confirmo que esta información administrativa no contiene datos que identifiquen a pacientes.',
   'ai.instructions_placeholder': 'Ej.: organizar en secciones y viñetas',
   'ai.generate': 'Generar borrador',
   'ai.generating': 'Generando…',
