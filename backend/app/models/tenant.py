@@ -35,6 +35,8 @@ class Tenant(Base):
     telemedicine_enabled = Column(Boolean, nullable=False, server_default="true")
     inventory_enabled = Column(Boolean, nullable=False, server_default="true")
     insurance_enabled = Column(Boolean, nullable=False, server_default="true")
+    # Clinical PHI transmission is a separate, clinic-specific opt-in. Defaults to off.
+    ai_phi_enabled = Column(Boolean, nullable=False, server_default="false")
 
     # Physical location of the clinic
     address_line = Column(String(500))

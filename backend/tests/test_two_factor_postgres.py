@@ -57,13 +57,87 @@ def test_postgres_migrations_reach_current_head():
         revision = db.execute(
             text("SELECT version_num FROM alembic_version")
         ).scalar_one()
-        assert revision == "0040_saas_webhook_ordering"
+        assert revision == "0049_tenant_ai_phi_optin"
+
+        tenant_columns = {column["name"] for column in inspect(db.get_bind()).get_columns("tenants")}
+        assert "ai_phi_enabled" in tenant_columns
+
+        pathology_case_columns = {
+            column["name"]
+            for column in inspect(db.get_bind()).get_columns("pathology_cases")
+        }
+        assert {
+            "tenant_id", "encounter_id", "clinical_order_id", "patient_id",
+            "accession_number", "case_type", "status", "priority",
+        } <= pathology_case_columns
+        pathology_specimen_columns = {
+            column["name"]
+            for column in inspect(db.get_bind()).get_columns("pathology_specimens")
+        }
+        assert {"tenant_id", "case_id", "barcode", "site", "condition"} <= pathology_specimen_columns
+        pathology_report_columns = {
+            column["name"]
+            for column in inspect(db.get_bind()).get_columns("pathology_reports")
+        }
+        assert {
+            "tenant_id", "case_id", "microscopic_description", "diagnosis",
+            "status", "amended_from_id", "signed_by_id", "signed_at",
+        } <= pathology_report_columns
 
         columns = {
             column["name"]
             for column in inspect(db.get_bind()).get_columns("two_factor_secrets")
         }
         assert {"secret", "pending_secret", "backup_codes", "pending_backup_codes", "last_used_step"} <= columns
+
+        consultation_columns = {
+            column["name"]
+            for column in inspect(db.get_bind()).get_columns("clinical_encounters")
+        }
+        assert {"history_present_illness", "physical_exam", "closed_at", "closed_by_id"} <= consultation_columns
+        vital_columns = {
+            column["name"]
+            for column in inspect(db.get_bind()).get_columns("clinical_vitals")
+        }
+        assert {"systolic_bp", "diastolic_bp", "heart_rate", "oxygen_saturation"} <= vital_columns
+
+        surgical_case_columns = {
+            column["name"]
+            for column in inspect(db.get_bind()).get_columns("surgical_cases")
+        }
+        assert {
+            "tenant_id", "encounter_id", "surgeon_id", "operating_room",
+            "scheduled_at", "preoperative_assessment", "consent_confirmed_at",
+            "anesthesia_type", "operative_report", "closure_at",
+        } <= surgical_case_columns
+        assert {"event_type", "occurred_at"} <= {
+            column["name"] for column in inspect(db.get_bind()).get_columns("surgical_events")
+        }
+        assert {"item_name", "lot_number", "serial_number"} <= {
+            column["name"] for column in inspect(db.get_bind()).get_columns("surgical_materials")
+        }
+        assert {"recovery_notes", "discharge_ready"} <= {
+            column["name"] for column in inspect(db.get_bind()).get_columns("surgical_recoveries")
+        }
+
+        assert {"name", "unit_type", "location_id", "is_active"} <= {
+            column["name"] for column in inspect(db.get_bind()).get_columns("inpatient_units")
+        }
+        assert {"unit_id", "bed_label", "bed_type", "status"} <= {
+            column["name"] for column in inspect(db.get_bind()).get_columns("inpatient_beds")
+        }
+        assert {
+            "encounter_id", "patient_id", "attending_doctor_id", "current_bed_id",
+            "admission_reason", "status", "discharge_summary", "discharged_at",
+        } <= {
+            column["name"] for column in inspect(db.get_bind()).get_columns("inpatient_admissions")
+        }
+        assert {"from_bed_id", "to_bed_id", "reason", "transferred_at"} <= {
+            column["name"] for column in inspect(db.get_bind()).get_columns("inpatient_transfers")
+        }
+        assert {"note_type", "note", "observations", "pain_score", "recorded_by_id"} <= {
+            column["name"] for column in inspect(db.get_bind()).get_columns("nursing_notes")
+        }
 
         subscription_columns = {
             column["name"]

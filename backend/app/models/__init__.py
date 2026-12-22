@@ -30,6 +30,13 @@ from .saas_billing import SaaSPlan, SaaSSubscription, SaaSInvoice, SaaSUsageCoun
 from .clinic_billing import ClinicInvoice, ClinicInvoiceItem, ClinicInvoicePayment, InsuranceClaim
 from .platform_admin import PlatformSetting, SupportTicket
 from .clinic_service import ClinicService
+from .clinical import ClinicalEncounter, ClinicalDiagnosis, ClinicalOrder, ClinicalProcedure, ClinicalReferral, ClinicalVital
+from .surgical import SurgicalCase, SurgicalEvent, SurgicalMaterial, SurgicalRecovery
+from .inpatient import InpatientUnit, InpatientBed, InpatientAdmission, InpatientTransfer, NursingNote
+from .emergency import EmergencyVisit, EmergencyEvent
+from .laboratory import LabTest, LabOrder, LabSpecimen, LabResult, LabEvent
+from .imaging import ImagingModality, ImagingStudy, ImagingReport, ImagingEvent, ImagingAttachment
+from .pathology import PathologyCase, PathologySpecimen, PathologyEvent, PathologyReport
 
 __all__ = [
     "TenantNetwork", "Tenant", "TenantMembership",
@@ -53,4 +60,11 @@ __all__ = [
     "SaaSPlan", "SaaSSubscription", "SaaSInvoice", "SaaSUsageCounter",
     "ClinicInvoice", "ClinicInvoiceItem", "ClinicInvoicePayment", "InsuranceClaim",
     "PlatformSetting", "SupportTicket", "ClinicService",
+    "ClinicalEncounter", "ClinicalDiagnosis", "ClinicalOrder", "ClinicalProcedure", "ClinicalReferral", "ClinicalVital",
+    "SurgicalCase", "SurgicalEvent", "SurgicalMaterial", "SurgicalRecovery",
+    "InpatientUnit", "InpatientBed", "InpatientAdmission", "InpatientTransfer", "NursingNote",
+    "EmergencyVisit", "EmergencyEvent",
+    "LabTest", "LabOrder", "LabSpecimen", "LabResult", "LabEvent",
+    "ImagingModality", "ImagingStudy", "ImagingReport", "ImagingEvent", "ImagingAttachment",
+    "PathologyCase", "PathologySpecimen", "PathologyEvent", "PathologyReport",
 ]

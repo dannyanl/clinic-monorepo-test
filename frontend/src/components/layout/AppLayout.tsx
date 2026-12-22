@@ -3,8 +3,8 @@ import { NavLink, Outlet, Link, useLocation, useNavigate } from "react-router-do
 import {
   CalendarDays, LayoutDashboard, Stethoscope, Users, BarChart3, ShieldCheck, HeartPulse, FolderOpen,
   LogOut, FileText, CreditCard, KeyRound, Menu, FileLock2, Download, FileSearch,
-  Package, Shield, Clock, Search, Calendar, User, ChevronDown,
-  Globe, FileCheck, CalendarClock, HelpCircle,
+  Package, Shield, Clock, Search, Calendar, User, ChevronDown, BedDouble,
+  Globe, FileCheck, CalendarClock, HelpCircle, Syringe, FlaskConical, ScanLine, Microscope, BrainCircuit,
 } from "lucide-react";
 
 import { useAuth } from "../../hooks/useAuth";
@@ -89,6 +89,14 @@ export default function AppLayout() {
     { to: "/doctors",         labelKey: "nav.doctors",        icon: Stethoscope,      roles: ["admin","doctor","receptionist","patient"], resource: "doctors" },
     { to: "/patients",        labelKey: "nav.patients",       icon: Users,            roles: ["admin","doctor","receptionist"], resource: "patients" },
     { to: "/medical-records", labelKey: "nav.records",        icon: FileText,         roles: ["admin","doctor","patient"], resource: "medical_records" },
+    { to: "/encounters",      labelKey: "nav.encounters",     icon: FileText,         roles: ["admin","doctor","receptionist"], resource: "medical_records" },
+    { to: "/surgery",         labelKey: "nav.surgery",        icon: Syringe,          roles: ["admin","doctor","nurse"], resource: "medical_records" },
+    { to: "/inpatient",       labelKey: "nav.inpatient",      icon: BedDouble,        roles: ["admin","doctor","receptionist","nurse"], resource: "medical_records" },
+    { to: "/emergency",       labelKey: "nav.emergency",       icon: HeartPulse,        roles: ["admin","doctor","receptionist","nurse"], resource: "medical_records" },
+    { to: "/laboratory", labelKey: "nav.laboratory", icon: FlaskConical, roles: ["admin","doctor","nurse"], resource: "laboratory" },
+    { to: "/imaging", labelKey: "nav.imaging", icon: ScanLine, roles: ["admin","doctor","receptionist","nurse"], resource: "imaging" },
+    { to: "/pathology", labelKey: "nav.pathology", icon: Microscope, roles: ["admin","doctor","nurse"], resource: "pathology" },
+    { to: "/ai-assistant", labelKey: "nav.ai_assistant", icon: BrainCircuit, roles: ["admin","doctor","nurse","receptionist"], resource: "medical_records" },
     { to: "/consents",        labelKey: "nav.consents",       icon: FileCheck,        roles: ["admin","doctor","patient"], resource: "patients" },
   ];
 

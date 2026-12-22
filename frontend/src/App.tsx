@@ -34,6 +34,14 @@ const MySchedulePage = lazy(() => import("./pages/Doctors/MySchedulePage"));
 const PatientsList = lazy(() => import("./pages/Patients/PatientsList"));
 const PatientDetail = lazy(() => import("./pages/Patients/PatientDetail"));
 const MedicalRecords = lazy(() => import("./pages/MedicalRecords"));
+const ClinicalEncounters = lazy(() => import("./pages/ClinicalEncounters"));
+const SurgicalCases = lazy(() => import("./pages/SurgicalCases"));
+const InpatientManagement = lazy(() => import("./pages/InpatientManagement"));
+const EmergencyManagement = lazy(() => import("./pages/EmergencyManagement"));
+const LaboratoryManagement = lazy(() => import("./pages/LaboratoryManagement"));
+const ImagingManagement = lazy(() => import("./pages/ImagingManagement"));
+const PathologyManagement = lazy(() => import("./pages/PathologyManagement"));
+const AIAssistant = lazy(() => import("./pages/AIAssistant"));
 const Payments = lazy(() => import("./pages/Payments"));
 const ClinicInvoices = lazy(() => import("./pages/Clinic/ClinicInvoices"));
 const Reports = lazy(() => import("./pages/Reports/Reports"));
@@ -134,6 +142,30 @@ export default function App() {
             {/* Clínica */}
             <Route element={<RequirePermission resource="medical_records" allow={["admin", "doctor", "patient"]} />}>
               <Route path="/medical-records" element={<MedicalRecords />} />
+            </Route>
+            <Route element={<RequirePermission resource="medical_records" allow={["admin", "doctor", "receptionist"]} />}>
+              <Route path="/encounters" element={<ClinicalEncounters />} />
+            </Route>
+            <Route element={<RequirePermission resource="medical_records" allow={["admin", "doctor", "nurse"]} />}>
+              <Route path="/surgery" element={<SurgicalCases />} />
+            </Route>
+            <Route element={<RequirePermission resource="medical_records" allow={["admin", "doctor", "receptionist", "nurse"]} />}>
+              <Route path="/inpatient" element={<InpatientManagement />} />
+            </Route>
+            <Route element={<RequirePermission resource="medical_records" allow={["admin", "doctor", "receptionist", "nurse"]} />}>
+              <Route path="/emergency" element={<EmergencyManagement />} />
+            </Route>
+            <Route element={<RequirePermission resource="laboratory" allow={["admin", "doctor", "nurse"]} />}>
+              <Route path="/laboratory" element={<LaboratoryManagement />} />
+            </Route>
+            <Route element={<RequirePermission resource="imaging" allow={["admin", "doctor", "receptionist", "nurse"]} />}>
+              <Route path="/imaging" element={<ImagingManagement />} />
+            </Route>
+            <Route element={<RequirePermission resource="pathology" allow={["admin", "doctor", "nurse"]} />}>
+              <Route path="/pathology" element={<PathologyManagement />} />
+            </Route>
+            <Route element={<RequirePermission resource="medical_records" allow={["admin", "doctor", "nurse", "receptionist"]} />}>
+              <Route path="/ai-assistant" element={<AIAssistant />} />
             </Route>
             <Route element={<RequirePermission resource="payments" allow={["admin", "receptionist"]} />}>
               <Route path="/payments" element={<Payments />} />

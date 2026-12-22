@@ -2,7 +2,7 @@ name: Clinic monorepo CI
 
 on:
   push:
-    branches: [main, audit/medical-files-consents]
+    branches: [main, audit/medical-files-consents, "feature/**"]
     paths:
       - "backend/**"
       - "frontend/**"
@@ -65,7 +65,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: public.ecr.aws/docker/library/postgres:16
+        image: postgres:16
         env:
           POSTGRES_USER: clinic
           POSTGRES_PASSWORD: clinic
@@ -108,7 +108,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: public.ecr.aws/docker/library/postgres:16
+        image: postgres:16
         env:
           POSTGRES_USER: clinic
           POSTGRES_PASSWORD: clinic
@@ -145,7 +145,7 @@ jobs:
       - name: Apply production migrations
         run: alembic upgrade head
       - name: Run clinical workflow and durable document acceptance tests on PostgreSQL
-        run: pytest -q tests/test_clinical_workflow_phase16.py tests/test_patient_documents.py
+        run: pytest -q tests/test_clinical_workflow_phase16.py tests/test_clinical_workflow_phase27.py tests/test_clinical_consultation_phase28.py tests/test_surgical_workflow_phase29.py tests/test_inpatient_workflow_phase30.py tests/test_patient_documents.py tests/test_emergency_workflow_phase31.py tests/test_laboratory_workflow_phase32.py tests/test_imaging_workflow_phase33.py tests/test_pathology_workflow_phase34.py
 
   frontend-checks:
     runs-on: ubuntu-latest
@@ -252,7 +252,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: public.ecr.aws/docker/library/postgres:16
+        image: postgres:16
         env:
           POSTGRES_USER: clinic
           POSTGRES_PASSWORD: clinic
