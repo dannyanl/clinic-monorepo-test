@@ -778,6 +778,7 @@ export default {
   'ai.provider_missing': 'O provedor de IA não está configurado. Nenhum conteúdo foi enviado.',
   'ai.task': 'Tipo de tarefa',
   'ai.admin_task': 'Resumo administrativo',
+  'ai.workflow_task': 'Propostas de melhoria operacional',
   'ai.clinical_task': 'Resumo clínico',
   'ai.encounter_id': 'ID do encontro clínico',
   'ai.source': 'Informações de origem',
