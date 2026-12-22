@@ -20,6 +20,7 @@ from .notification import NotificationLog, NotificationType
 from .two_factor import TwoFactorSecret
 from .consent import ConsentTemplate, ConsentSignature
 from .inventory import InventoryItem, InventoryMovement
+from .pharmacy import PharmacyProduct
 from .template import MessageTemplate
 from .branding import Branding
 from .survey import SurveyResponse
@@ -52,7 +53,7 @@ __all__ = [
     "NotificationLog", "NotificationType",
     "TwoFactorSecret",
     "ConsentTemplate", "ConsentSignature",
-    "InventoryItem", "InventoryMovement",
+    "InventoryItem", "InventoryMovement", "PharmacyProduct",
     "MessageTemplate", "Branding", "SurveyResponse",
     "MedicalRecordVersion",
     "ReminderPolicy", "ReminderDelivery", "NoShowEvent",
