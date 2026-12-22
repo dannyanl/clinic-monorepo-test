@@ -84,6 +84,8 @@ def test_ai_assistant_returns_ephemeral_human_review_draft(client, admin_token, 
     monkeypatch.setattr(settings, "AI_MODEL", "test-model")
 
     class FakeResponse:
+        status_code = 200
+
         def raise_for_status(self):
             return None
 
