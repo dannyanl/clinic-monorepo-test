@@ -84,7 +84,7 @@ def test_postgres_migrations_reach_current_head():
             "pharmacy_prescriptions": {"tenant_id", "prescription_number", "patient_id", "prescriber_id", "status"},
             "pharmacy_prescription_items": {"tenant_id", "prescription_id", "product_id", "quantity_prescribed", "quantity_dispensed"},
             "pharmacy_interaction_rules": {"tenant_id", "ingredient_pair", "severity", "source_reference"},
-            "pharmacy_prescription_reviews": {"tenant_id", "prescription_id", "reviewer_id", "findings_json"},
+            "pharmacy_prescription_reviews": {"tenant_id", "prescription_id", "reviewer_id", "findings_json", "review_context_hash"},
             "pharmacy_dispenses": {"tenant_id", "prescription_id", "warehouse_id", "dispensed_by"},
             "pharmacy_dispense_lines": {"tenant_id", "dispense_id", "prescription_item_id", "batch_id", "quantity"},
         }.items():
