@@ -33,7 +33,8 @@ def test_pharmacy_catalog_create_search_and_archive(client, admin_token):
     db = SessionLocal()
     try:
         admin = db.query(User).filter(User.email == os.environ["FIRST_ADMIN_EMAIL"]).one()
-        tenant = db.get(Tenant, admin.tenant_id)
+        admin_tenant_id = admin.tenant_id
+        tenant = db.get(Tenant, admin_tenant_id)
         previous_status = tenant.status
         tenant.status = "active"
         db.commit()
@@ -58,7 +59,7 @@ def test_pharmacy_catalog_create_search_and_archive(client, admin_token):
     finally:
         db = SessionLocal()
         try:
-            tenant = db.get(Tenant, admin.tenant_id)
+            tenant = db.get(Tenant, admin_tenant_id)
             tenant.status = previous_status
             db.commit()
         finally:
