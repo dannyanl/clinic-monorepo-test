@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { User, Lock, Phone, Mail, CheckCircle, Building2, ArrowRightLeft } from "lucide-react";
 
@@ -13,6 +13,7 @@ export default function Profile() {
   const user = useAuthStore((s) => s.user);
   const setUser = useAuthStore((s) => s.setUser);
   const setTokens = useAuthStore((s) => s.setTokens);
+  const setActiveTenantSlug = useAuthStore((s) => s.setActiveTenantSlug);
   const [clinicToLink, setClinicToLink] = useState("");
   const [linkPassword, setLinkPassword] = useState("");
   const [clinicError, setClinicError] = useState<string | null>(null);
@@ -26,6 +27,10 @@ export default function Profile() {
     queryFn: getAllClinics,
     enabled: user?.role === "patient",
   });
+  useEffect(() => {
+    const activeClinic = patientClinics.find((clinic) => clinic.is_active);
+    if (activeClinic) setActiveTenantSlug(activeClinic.tenant_slug);
+  }, [patientClinics, setActiveTenantSlug]);
   const availableClinics = allClinics.filter(
     (clinic) => !patientClinics.some((linked) => linked.tenant_id === clinic.id),
   );
@@ -43,6 +48,7 @@ export default function Profile() {
     mutationFn: (tenantId: number) => activatePatientClinic(tenantId),
     onSuccess: async (tokens) => {
       setTokens(tokens.access_token, tokens.refresh_token);
+      setActiveTenantSlug(tokens.active_tenant_slug);
       const updatedUser = await getMe();
       setUser(updatedUser);
       window.location.reload();
