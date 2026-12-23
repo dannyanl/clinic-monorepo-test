@@ -51,6 +51,7 @@ def test_pharmacy_pos_rejects_unsupported_refund_method(client, admin_token):
         "/api/v1/pharmacy/pos/sales/1/returns",
         headers=_headers(admin_token),
         json={
+            "client_request_id": "return-" + uuid4().hex,
             "reason": "Customer return",
             "refund_method": "crypto",
             "lines": [{"sale_line_id": 1, "quantity": "1"}],
