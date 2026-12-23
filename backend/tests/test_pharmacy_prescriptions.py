@@ -98,6 +98,11 @@ def test_pharmacy_prescription_review_and_fefo_dispensing(client, admin_token):
     prescription_id = rx.json()["id"]
     item_id = rx.json()["items"][0]["id"]
 
+    before_review = client.post("/api/v1/pharmacy/dispenses", headers=headers(admin_token), json={
+        "warehouse_id": warehouse_id, "items": [{"prescription_item_id": item_id, "quantity": "1"}],
+    })
+    assert before_review.status_code == 409
+
     review = client.post(f"/api/v1/pharmacy/prescriptions/{prescription_id}/review",
                          headers=headers(admin_token), json={})
     assert review.status_code == 200, review.text
