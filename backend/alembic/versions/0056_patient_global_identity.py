@@ -27,11 +27,11 @@ def upgrade():
         batch_op.alter_column("global_id", existing_type=sa.String(length=36), nullable=False)
     op.create_index("ix_patients_global_id", "patients", ["global_id"], unique=True)
 
-    op.create_index("ix_users_active_tenant_id", "users", ["active_tenant_id"])
     op.add_column(
         "users",
         sa.Column("active_tenant_id", sa.Integer(), sa.ForeignKey("tenants.id", ondelete="SET NULL"), nullable=True),
     )
+    op.create_index("ix_users_active_tenant_id", "users", ["active_tenant_id"])
     connection.execute(sa.text(
         "UPDATE users SET active_tenant_id = tenant_id WHERE role = 'patient' AND tenant_id IS NOT NULL"
     ))
@@ -88,6 +88,7 @@ def downgrade():
     op.drop_index("ix_patient_clinic_memberships_tenant_id", table_name="patient_clinic_memberships")
     op.drop_index("ix_patient_clinic_memberships_patient_id", table_name="patient_clinic_memberships")
     op.drop_table("patient_clinic_memberships")
+    op.drop_index("ix_users_active_tenant_id", table_name="users")
     op.drop_column("users", "active_tenant_id")
     op.drop_index("ix_patients_global_id", table_name="patients")
     with op.batch_alter_table("patients") as batch_op:
