@@ -1,0 +1,187 @@
+"""Patient global identity and clinic membership tests (Block 1)."""
+from uuid import uuid4
+
+from app.core.security import hash_password
+from app.database.database import SessionLocal
+from app.models import Patient, PatientClinicMembership, Tenant, TenantNetwork, User
+
+
+def _auth(token):
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _clinic_admin(db, slug):
+    tenant = Tenant(
+        slug=slug,
+        name=f"Clinic {slug}",
+        plan="starter",
+        status="active",
+    )
+    db.add(tenant)
+    db.flush()
+    admin = User(
+        email=f"admin-{slug}@test.invalid",
+        full_name=f"Admin {slug}",
+        hashed_password=hash_password("ClinicAdmin!123"),
+        role="admin",
+        tenant_id=tenant.id,
+        is_active=True,
+        email_verified=True,
+    )
+    db.add(admin)
+    db.commit()
+    return tenant, admin
+
+
+def _login(client, email):
+    response = client.post("/api/v1/auth/login", json={
+        "email": email,
+        "password": "ClinicAdmin!123",
+    })
+    assert response.status_code == 200, response.text
+    return response.json()["access_token"]
+
+
+def test_same_network_patient_identity_is_visible_in_every_network_clinic(client, admin_token):
+    db = SessionLocal()
+    try:
+        owner = db.query(User).filter(User.email == "admin@clinic.app").one()
+        home = db.get(Tenant, owner.tenant_id)
+        network = TenantNetwork(name=f"Network {uuid4().hex[:8]}")
+        db.add(network)
+        db.flush()
+        home.network_id = network.id
+        sibling, sibling_admin = _clinic_admin(db, f"sibling-{uuid4().hex[:8]}")
+        sibling.network_id = network.id
+        db.commit()
+        sibling_email = sibling_admin.email
+        sibling_slug = sibling.slug
+    finally:
+        db.close()
+
+    patient_email = f"shared-{uuid4().hex[:8]}@test.invalid"
+    created = client.post("/api/v1/patients/", headers=_auth(admin_token), json={
+        "email": patient_email,
+        "full_name": "Shared Network Patient",
+        "password": "PatientPass!123",
+        "dni": "IDENTITY-SECRET",
+        "allergies": "Clinical allergy must remain private",
+        "notes": "Private clinical note",
+    })
+    assert created.status_code == 201, created.text
+    patient_id = created.json()["id"]
+
+    db = SessionLocal()
+    try:
+        memberships = db.query(PatientClinicMembership).filter(
+            PatientClinicMembership.patient_id == patient_id,
+            PatientClinicMembership.status == "active",
+        ).all()
+        assert len(memberships) == 2
+        assert {m.source for m in memberships} == {"home", "network"}
+        patient = db.get(Patient, patient_id)
+        assert patient.global_id
+    finally:
+        db.close()
+
+    sibling_token = _login(client, sibling_email)
+    listed = client.get(
+        "/api/v1/patients/",
+        headers={**_auth(sibling_token), "X-Tenant-Slug": sibling_slug},
+    )
+    assert listed.status_code == 200, listed.text
+    row = next(item for item in listed.json() if item["id"] == patient_id)
+    assert row["full_name"] == "Shared Network Patient"
+    assert row["email"] == patient_email
+    assert row["dni"] is None
+    assert row["allergies"] is None
+    assert row["notes"] is None
+
+
+def test_patient_can_opt_in_to_another_network_and_switch_active_clinic(client, admin_token):
+    db = SessionLocal()
+    try:
+        external, external_admin = _clinic_admin(db, f"external-{uuid4().hex[:8]}")
+        external_email = external_admin.email
+        external_slug = external.slug
+    finally:
+        db.close()
+
+    patient_email = f"travelling-{uuid4().hex[:8]}@test.invalid"
+    created = client.post("/api/v1/patients/", headers=_auth(admin_token), json={
+        "email": patient_email,
+        "full_name": "Travelling Patient",
+        "password": "PatientPass!123",
+        "allergies": "Home clinic only",
+    })
+    assert created.status_code == 201, created.text
+
+    login = client.post("/api/v1/auth/login", json={
+        "email": patient_email,
+        "password": "PatientPass!123",
+    })
+    assert login.status_code == 200, login.text
+    patient_token = login.json()["access_token"]
+
+    linked = client.post(
+        f"/api/v1/patients/me/clinics/{external.id}",
+        headers=_auth(patient_token),
+        json={"current_password": "PatientPass!123"},
+    )
+    assert linked.status_code == 201, linked.text
+    assert linked.json()["source"] == "patient_opt_in"
+
+    switched = client.post(
+        f"/api/v1/patients/me/clinics/{external.id}/activate",
+        headers=_auth(patient_token),
+    )
+    assert switched.status_code == 200, switched.text
+    assert switched.json()["active_tenant_id"] == external.id
+
+    new_patient_token = switched.json()["access_token"]
+    clinics = client.get("/api/v1/patients/me/clinics", headers=_auth(new_patient_token))
+    assert clinics.status_code == 200, clinics.text
+    active = next(item for item in clinics.json() if item["tenant_id"] == external.id)
+    assert active["is_active"] is True
+
+    me = client.get("/api/v1/patients/me", headers=_auth(new_patient_token))
+    assert me.status_code == 200, me.text
+    assert me.json()["full_name"] == "Travelling Patient"
+
+    external_token = _login(client, external_email)
+    listed = client.get(
+        "/api/v1/patients/",
+        headers={**_auth(external_token), "X-Tenant-Slug": external_slug},
+    )
+    assert listed.status_code == 200, listed.text
+    row = next(item for item in listed.json() if item["email"] == patient_email)
+    assert row["allergies"] is None
+
+
+def test_patient_cannot_link_external_clinic_without_password_confirmation(client, admin_token):
+    patient_email = f"no-consent-{uuid4().hex[:8]}@test.invalid"
+    created = client.post("/api/v1/patients/", headers=_auth(admin_token), json={
+        "email": patient_email,
+        "full_name": "No Consent Patient",
+        "password": "PatientPass!123",
+    })
+    assert created.status_code == 201, created.text
+    login = client.post("/api/v1/auth/login", json={
+        "email": patient_email,
+        "password": "PatientPass!123",
+    })
+    assert login.status_code == 200, login.text
+
+    db = SessionLocal()
+    try:
+        target, _ = _clinic_admin(db, f"no-consent-{uuid4().hex[:8]}")
+        target_id = target.id
+    finally:
+        db.close()
+
+    response = client.post(
+        f"/api/v1/patients/me/clinics/{target_id}",
+        headers=_auth(login.json()["access_token"]),
+        json={"current_password": "WrongPassword!123"},
+    )
+    assert response.status_code == 401
