@@ -121,7 +121,7 @@ def _sale_out(sale: PharmacySale, db: Session) -> dict:
         "amount_paid":str(sale.amount_paid),"created_at":sale.created_at,
         "lines":[{"id":x.id,"product_id":x.product_id,"product_name":x.product_name,"sku":x.sku,
           "batch_id":x.batch_id,"quantity":str(x.quantity),"returned_quantity":str(x.returned_quantity),
-          "unit_price":str(x.unit_price),"tax_rate":str(x.tax_rate),"line_total":str(x.line_total)} for x in lines],
+          "unit_price":str(x.unit_price),"unit_cost":str(x.unit_cost),"line_cost":str(x.line_cost),"gross_profit":str(_money(x.line_subtotal-x.line_cost)),"tax_rate":str(x.tax_rate),"line_total":str(x.line_total)} for x in lines],
         "payments":[{"id":p.id,"amount":str(p.amount),"method":p.method,"reference":p.reference} for p in tenders],
         "returns":[{"id":r.id,"return_number":r.return_number,"refund_total":str(r.refund_total),
           "refund_method":r.refund_method,"reason":r.reason,"created_at":r.created_at} for r in returns]}
@@ -243,8 +243,8 @@ def create_sale(payload:SaleIn,request:Request,db:Session=Depends(get_db),user:U
                 warehouse_id=session.warehouse_id,quantity_delta=-take,movement_type="pos_sale",
                 reference_type="pharmacy_sale",reference_id=sale.id,user_id=user.id))
             db.add(PharmacySaleLine(tenant_id=tenant_id,sale_id=sale.id,product_id=product.id,batch_id=batch.id,
-                product_name=product.name,sku=product.sku,quantity=take,unit_price=product.retail_price,
-                tax_rate=product.retail_tax_rate,line_subtotal=sub_part,
+                product_name=product.name,sku=product.sku,quantity=take,unit_price=product.retail_price,unit_cost=batch.unit_cost,
+                tax_rate=product.retail_tax_rate,line_subtotal=sub_part,line_cost=_money(take*Decimal(str(batch.unit_cost))),
                 line_tax=tax_part,line_total=_money(sub_part+tax_part)))
     for tender_index, tender in enumerate(payload.payments):
         db.add(PharmacySalePayment(tenant_id=tenant_id,sale_id=sale.id,cash_session_id=session.id,
@@ -295,6 +295,48 @@ def return_sale(sale_id:int,payload:ReturnIn,request:Request,db:Session=Depends(
         metadata={"sale_id":sale.id,"refund_total":str(total_refund),"restocked":False},request=request)
     return {"id":ret.id,"return_number":ret.return_number,"sale_id":sale.id,"refund_total":str(ret.refund_total),
         "refund_method":ret.refund_method,"restocked":False,"reason":ret.reason,"created_at":ret.created_at}
+
+@router.get("/reports/profitability",dependencies=[READ])
+def profitability_report(
+    date_from: date | None = Query(default=None),
+    date_to: date | None = Query(default=None),
+    db:Session=Depends(get_db),
+    user:User=Depends(get_current_active_user),
+):
+    from app.models import PharmacySale
+    tenant_id=_tenant(user)
+    if date_from and date_to and date_to<date_from:
+        raise HTTPException(422,"date_to cannot precede date_from")
+    q=db.query(
+        PharmacySaleLine.product_id,
+        PharmacySaleLine.product_name,
+        func.coalesce(func.sum(PharmacySaleLine.quantity),0).label("quantity"),
+        func.coalesce(func.sum(PharmacySaleLine.line_subtotal),0).label("revenue"),
+        func.coalesce(func.sum(PharmacySaleLine.line_cost),0).label("cost"),
+    ).join(PharmacySale,PharmacySale.id==PharmacySaleLine.sale_id).filter(
+        PharmacySaleLine.tenant_id==tenant_id,PharmacySale.tenant_id==tenant_id,
+        PharmacySale.status!="void",
+    )
+    if date_from:q=q.filter(PharmacySale.created_at>=datetime.combine(date_from,datetime.min.time(),tzinfo=timezone.utc))
+    if date_to:q=q.filter(PharmacySale.created_at<datetime.combine(date_to,datetime.min.time(),tzinfo=timezone.utc)+__import__("datetime").timedelta(days=1))
+    rows=q.group_by(PharmacySaleLine.product_id,PharmacySaleLine.product_name).order_by(PharmacySaleLine.product_name).all()
+    refunds=db.query(func.coalesce(func.sum(PharmacySaleReturn.refund_total),0)).join(
+        PharmacySale,PharmacySale.id==PharmacySaleReturn.sale_id
+    ).filter(PharmacySaleReturn.tenant_id==tenant_id,PharmacySale.tenant_id==tenant_id)
+    if date_from:refunds=refunds.filter(PharmacySaleReturn.created_at>=datetime.combine(date_from,datetime.min.time(),tzinfo=timezone.utc))
+    if date_to:refunds=refunds.filter(PharmacySaleReturn.created_at<datetime.combine(date_to,datetime.min.time(),tzinfo=timezone.utc)+__import__("datetime").timedelta(days=1))
+    refund_total=Decimal(str(refunds.scalar() or 0))
+    items=[{"product_id":r.product_id,"product_name":r.product_name,"quantity_sold":str(r.quantity),
+        "revenue_before_returns":str(_money(Decimal(str(r.revenue)))),
+        "cost_of_goods_sold":str(_money(Decimal(str(r.cost)))),
+        "gross_profit_before_returns":str(_money(Decimal(str(r.revenue))-Decimal(str(r.cost))))} for r in rows]
+    revenue=sum((Decimal(x["revenue_before_returns"]) for x in items),Decimal("0"))
+    cost=sum((Decimal(x["cost_of_goods_sold"]) for x in items),Decimal("0"))
+    return {"date_from":date_from,"date_to":date_to,"currency":"mixed_or_product_defined",
+        "revenue_before_returns":str(_money(revenue)),"cost_of_goods_sold":str(_money(cost)),
+        "gross_profit_before_returns":str(_money(revenue-cost)),"refunds_recorded":str(_money(refund_total)),
+        "note":"Gross profit is before returns and excludes operating expenses. Aggregate values may combine multiple currencies; compare only within a single currency.",
+        "products":items}
 
 
 @router.get("/sales/{sale_id}",dependencies=[READ])
