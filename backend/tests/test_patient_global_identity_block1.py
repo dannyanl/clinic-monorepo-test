@@ -130,9 +130,19 @@ def test_patient_can_opt_in_to_another_network_and_switch_active_clinic(client, 
     db = SessionLocal()
     try:
         external, external_admin = _clinic_admin(db, f"external-{uuid4().hex[:8]}")
+        network = TenantNetwork(name=f"External Network {uuid4().hex[:8]}")
+        db.add(network)
+        db.flush()
+        external.network_id = network.id
+        sibling, sibling_admin = _clinic_admin(db, f"external-sibling-{uuid4().hex[:8]}")
+        sibling.network_id = network.id
+        db.commit()
         external_id = external.id
         external_email = external_admin.email
         external_slug = external.slug
+        sibling_email = sibling_admin.email
+        sibling_slug = sibling.slug
+        sibling_id = sibling.id
     finally:
         db.close()
 
@@ -172,6 +182,7 @@ def test_patient_can_opt_in_to_another_network_and_switch_active_clinic(client, 
     assert clinics.status_code == 200, clinics.text
     active = next(item for item in clinics.json() if item["tenant_id"] == external_id)
     assert active["is_active"] is True
+    assert any(item["tenant_id"] == sibling_id for item in clinics.json())
 
     me = client.get("/api/v1/patients/me", headers=_auth(new_patient_token))
     assert me.status_code == 200, me.text
@@ -185,6 +196,14 @@ def test_patient_can_opt_in_to_another_network_and_switch_active_clinic(client, 
     assert listed.status_code == 200, listed.text
     row = next(item for item in listed.json() if item["email"] == patient_email)
     assert row["allergies"] is None
+
+    sibling_token = _login(client, sibling_email)
+    sibling_list = client.get(
+        "/api/v1/patients/",
+        headers={**_auth(sibling_token), "X-Tenant-Slug": sibling_slug},
+    )
+    assert sibling_list.status_code == 200, sibling_list.text
+    assert any(item["email"] == patient_email for item in sibling_list.json())
 
 
 def test_patient_cannot_link_external_clinic_without_password_confirmation(client, admin_token):
