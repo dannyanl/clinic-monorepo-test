@@ -26,7 +26,7 @@ function tenantSlugFromToken(token: string): string | null {
     const encoded = token.split(".")[1]?.replace(/-/g, "+").replace(/_/g, "/");
     if (!encoded) return null;
     const payload = JSON.parse(atob(encoded));
-    return typeof payload.ts === "string" ? payload.ts : null;
+    return payload.role === "patient" && typeof payload.ts === "string" ? payload.ts : null;
   } catch {
     return null;
   }
