@@ -47,6 +47,7 @@ def test_same_network_patient_identity_is_visible_in_every_network_clinic(client
     try:
         owner = db.query(User).filter(User.email == "admin@clinic.app").one()
         home = db.get(Tenant, owner.tenant_id)
+        original_network_id = home.network_id
         network = TenantNetwork(name=f"Network {uuid4().hex[:8]}")
         db.add(network)
         db.flush()
@@ -56,6 +57,8 @@ def test_same_network_patient_identity_is_visible_in_every_network_clinic(client
         db.commit()
         sibling_email = sibling_admin.email
         sibling_slug = sibling.slug
+        sibling_id = sibling.id
+        network_id = network.id
     finally:
         db.close()
 
@@ -96,6 +99,30 @@ def test_same_network_patient_identity_is_visible_in_every_network_clinic(client
     assert row["dni"] is None
     assert row["allergies"] is None
     assert row["notes"] is None
+
+    # Restore the shared bootstrap tenant so this test cannot affect unrelated
+    # test cases that use the session-scoped database.
+    cleanup = SessionLocal()
+    try:
+        bootstrap = cleanup.get(Tenant, owner.tenant_id)
+        if bootstrap:
+            bootstrap.network_id = original_network_id
+        cleanup.query(PatientClinicMembership).filter(
+            PatientClinicMembership.patient_id == patient_id,
+            PatientClinicMembership.tenant_id == sibling_id,
+        ).delete(synchronize_session=False)
+        sibling_tenant = cleanup.get(Tenant, sibling_id)
+        sibling_user = cleanup.query(User).filter(User.email == sibling_email).first()
+        if sibling_user:
+            cleanup.delete(sibling_user)
+        if sibling_tenant:
+            cleanup.delete(sibling_tenant)
+        network_row = cleanup.get(TenantNetwork, network_id)
+        if network_row:
+            cleanup.delete(network_row)
+        cleanup.commit()
+    finally:
+        cleanup.close()
 
 
 def test_patient_can_opt_in_to_another_network_and_switch_active_clinic(client, admin_token):
