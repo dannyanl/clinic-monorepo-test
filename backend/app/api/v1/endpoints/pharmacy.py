@@ -123,8 +123,9 @@ def list_products(q: str | None = Query(default=None, max_length=120), product_k
 @router.post("", response_model=ProductOut, status_code=201, dependencies=[WRITE])
 def create_product(payload: ProductIn, request: Request, db: Session = Depends(get_db),
                    user: User = Depends(get_current_active_user)):
-    if user.tenant_id is None:
-        raise HTTPException(403, "A clinic context is required")
+    scopes = tenant_scope_ids(user, db)
+    if user.tenant_id is None or user.tenant_id not in scopes:
+        raise HTTPException(403, "An active clinic context is required")
     if payload.controlled_substance and payload.sale_condition != "controlled":
         raise HTTPException(422, "Controlled products must use the controlled sale condition")
     if payload.sale_condition == "otc" and payload.requires_prescription:
