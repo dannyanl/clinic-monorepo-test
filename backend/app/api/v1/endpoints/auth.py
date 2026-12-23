@@ -88,7 +88,7 @@ class PatientRegisterRequest(BaseModel):
     tenant_id: int | None = None   # chosen clinic; can be left blank and assigned later
     dni: str | None = Field(default=None, max_length=40)
     country_code: str | None = Field(default=None, min_length=2, max_length=2)
-    identity_country_code: str | None = Field(default=None, min_length=2, max_length=2)
+    identity_country_code: str | None = Field(default=None, min_length=2, max_length=2, pattern="^[A-Za-z]{2}$")
     birth_date: date | None = None
 
 
