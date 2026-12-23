@@ -338,6 +338,47 @@ def list_prescription_reviews(prescription_id: int, request: Request, db: Sessio
              "created_at": r.created_at} for r in rows]
 
 
+@router.get("/dispenses", dependencies=[RX_READ])
+def list_dispenses(request: Request, prescription_id: int | None = None,
+                   db: Session = Depends(get_db), user: User = Depends(get_current_active_user)):
+    block_superadmin_phi(user)
+    tenant_id = _tenant(user)
+    query = db.query(PharmacyDispense).filter(PharmacyDispense.tenant_id == tenant_id)
+    if prescription_id is not None:
+        query = query.filter(PharmacyDispense.prescription_id == prescription_id)
+    rows = query.order_by(PharmacyDispense.dispensed_at.desc()).limit(300).all()
+    accesses = []
+    result = []
+    for dispense in rows:
+        rx = db.query(PharmacyPrescription).filter_by(
+            id=dispense.prescription_id, tenant_id=tenant_id
+        ).first()
+        if not rx:
+            continue
+        accesses.append({"tenant_id": tenant_id, "patient_id": rx.patient_id, "resource_id": dispense.id})
+        lines = db.query(PharmacyDispenseLine).filter_by(
+            dispense_id=dispense.id, tenant_id=tenant_id
+        ).all()
+        batch_ids = [line.batch_id for line in lines]
+        batches = {b.id: b for b in db.query(PharmacyBatch).filter(
+            PharmacyBatch.tenant_id == tenant_id, PharmacyBatch.id.in_(batch_ids)
+        ).all()} if batch_ids else {}
+        result.append({
+            "id": dispense.id, "prescription_id": rx.id,
+            "prescription_number": rx.prescription_number, "patient_id": rx.patient_id,
+            "warehouse_id": dispense.warehouse_id, "dispensed_by": dispense.dispensed_by,
+            "status": dispense.status, "dispensed_at": dispense.dispensed_at,
+            "notes": dispense.notes,
+            "lines": [{"prescription_item_id": line.prescription_item_id,
+                       "batch_id": line.batch_id,
+                       "batch_number": batches[line.batch_id].batch_number if line.batch_id in batches else None,
+                       "quantity": str(line.quantity)} for line in lines],
+        })
+    log_phi_batch(db, user_id=user.id, accesses=accesses, action="view",
+                  resource="pharmacy_dispense_history", request=request)
+    return result
+
+
 @router.post("/dispenses", status_code=201, dependencies=[DISPENSE])
 def dispense_prescription(payload: DispenseIn, request: Request,
                           db: Session = Depends(get_db), user: User = Depends(get_current_active_user)):
