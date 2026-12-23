@@ -2,10 +2,34 @@ from datetime import date, timedelta
 from decimal import Decimal
 from uuid import uuid4
 
+import pytest
+
 from app.database.database import SessionLocal
 from app.models import (
     User, PharmacyProduct, PharmacyWarehouse, PharmacyBatch, PHIAccessLog,
 )
+
+
+@pytest.fixture
+def pharmacist_token(client, admin_token):
+    email = f"pharmacy-user-{uuid4().hex[:10]}@clinic.app"
+    created = client.post(
+        "/api/v1/staff",
+        headers={"Authorization": f"Bearer {admin_token}"},
+        json={
+            "email": email,
+            "full_name": "Pharmacy User",
+            "password": "Pharmacy!12345",
+            "role": "pharmacist",
+        },
+    )
+    assert created.status_code == 201, created.text
+    login = client.post(
+        "/api/v1/auth/login",
+        json={"email": email, "password": "Pharmacy!12345"},
+    )
+    assert login.status_code == 200, login.text
+    return login.json()["access_token"]
 
 
 def _headers(token):
