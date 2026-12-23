@@ -10,7 +10,7 @@ class PharmacyProduct(Base):
         UniqueConstraint("tenant_id", "barcode", name="uq_pharmacy_product_tenant_barcode"),
     )
     id = Column(Integer, primary_key=True)
-    tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False, index=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False, index=True)
     sku = Column(String(64), nullable=False)
     barcode = Column(String(64))
     name = Column(String(255), nullable=False)
