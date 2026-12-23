@@ -186,3 +186,24 @@ def test_patient_cannot_link_external_clinic_without_password_confirmation(clien
         json={"current_password": "WrongPassword!123"},
     )
     assert response.status_code == 401
+
+
+def test_country_scoped_identity_prevents_second_patient_account(client, admin_token):
+    identity = f"ID-{uuid4().hex[:10]}"
+    first = client.post("/api/v1/patients/", headers=_auth(admin_token), json={
+        "email": f"identity-a-{uuid4().hex[:8]}@test.invalid",
+        "full_name": "Identity Candidate",
+        "password": "PatientPass!123",
+        "dni": identity,
+        "country_code": "CU",
+    })
+    assert first.status_code == 201, first.text
+
+    duplicate = client.post("/api/v1/patients/", headers=_auth(admin_token), json={
+        "email": f"identity-b-{uuid4().hex[:8]}@test.invalid",
+        "full_name": "Possible Duplicate",
+        "password": "PatientPass!123",
+        "dni": identity.lower(),
+        "country_code": "cu",
+    })
+    assert duplicate.status_code == 409, duplicate.text
