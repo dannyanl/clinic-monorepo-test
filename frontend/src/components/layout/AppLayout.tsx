@@ -107,6 +107,7 @@ export default function AppLayout() {
     { to: "/inventory",       labelKey: "nav.inventory",      icon: Package,          roles: ["admin","receptionist","doctor","pharmacist"], resource: "inventory" },
     { to: "/pharmacy",        labelKey: "nav.pharmacy",       icon: Package,          roles: ["admin","pharmacist","doctor"], resource: "pharmacy_catalog" },
     { to: "/pharmacy/inventory", labelKey: "nav.pharmacy_inventory", icon: Package, roles: ["admin","pharmacist"], resource: "pharmacy_inventory" },
+    { to: "/pharmacy/prescriptions", labelKey: "nav.pharmacy_prescriptions", icon: FileText, roles: ["admin","doctor","pharmacist"], resource: "pharmacy_prescriptions" },
     { to: "/reports",         labelKey: "nav.reports",        icon: BarChart3,        roles: ["admin","receptionist"], resource: "reports" },
   ];
 
