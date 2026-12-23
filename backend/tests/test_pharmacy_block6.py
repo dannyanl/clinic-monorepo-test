@@ -76,7 +76,12 @@ def test_pharmacy_insights_stock_risk_is_tenant_scoped(client, admin_token):
             batch_number="LOT-" + uuid4().hex[:8], expires_on=date.today() + timedelta(days=10),
             quantity=Decimal("5"), unit_cost=Decimal("1"),
         )
-        db.add(batch)
+        expired_batch = PharmacyBatch(
+            tenant_id=user.tenant_id, product_id=product.id, warehouse_id=warehouse.id,
+            batch_number="OLD-" + uuid4().hex[:8], expires_on=date.today() - timedelta(days=2),
+            quantity=Decimal("2"), unit_cost=Decimal("1"),
+        )
+        db.add_all([batch, expired_batch])
         db.commit()
         product_name = product.name
     finally:
@@ -85,7 +90,11 @@ def test_pharmacy_insights_stock_risk_is_tenant_scoped(client, admin_token):
     response = client.get("/api/v1/pharmacy/insights/dashboard", headers=_headers(admin_token))
     assert response.status_code == 200, response.text
     risks = response.json()["stock"]["at_risk_products"]
-    assert any(item["name"] == product_name and item["expiring_30d_quantity"] == "5.000" for item in risks)
+    item = next(item for item in risks if item["name"] == product_name)
+    assert item["expiring_30d_quantity"] == "5.000"
+    assert item["expired_quantity"] == "2.000"
+    assert item["on_hand"] == "7.000"
+    assert item["next_expiry"] == (date.today() + timedelta(days=10)).isoformat()
 
 
 def test_pharmacy_insights_audit_is_admin_only_and_redacts_patient_data(client, admin_token, pharmacist_token):
@@ -95,7 +104,7 @@ def test_pharmacy_insights_audit_is_admin_only_and_redacts_patient_data(client, 
         db.add(PHIAccessLog(
             tenant_id=user.tenant_id, user_id=user.id, patient_id=987654,
             action="read", resource="pharmacy_sale", resource_id=12345,
-            purpose="Synthetic audit test",
+            purpose="PRIVATE CLINICAL NOTE — synthetic audit test",
         ))
         db.commit()
     finally:
@@ -107,6 +116,7 @@ def test_pharmacy_insights_audit_is_admin_only_and_redacts_patient_data(client, 
     assert payload["total"] >= 1
     assert "patient_id" not in str(payload)
     assert "987654" not in str(payload)
+    assert "PRIVATE CLINICAL NOTE" not in str(payload)
     denied = client.get("/api/v1/pharmacy/insights/audit", headers=_headers(pharmacist_token))
     assert denied.status_code == 403
 
@@ -177,3 +187,31 @@ def test_pharmacy_audit_does_not_expose_other_tenant_events(client, admin_token)
     response = client.get("/api/v1/pharmacy/insights/audit", headers=_headers(admin_token))
     assert response.status_code == 200, response.text
     assert marker not in {event["resource_id"] for event in response.json()["events"]}
+
+
+def test_pharmacy_insights_rejects_foreign_warehouse_filter(client, admin_token):
+    db = SessionLocal()
+    try:
+        foreign = Tenant(
+            slug="pharmacy-warehouse-" + uuid4().hex[:10],
+            name="Foreign warehouse clinic",
+            plan="starter",
+            status="active",
+        )
+        db.add(foreign)
+        db.flush()
+        warehouse = PharmacyWarehouse(
+            tenant_id=foreign.id, code="FOREIGN-" + uuid4().hex[:8],
+            name="Foreign warehouse",
+        )
+        db.add(warehouse)
+        db.commit()
+        warehouse_id = warehouse.id
+    finally:
+        db.close()
+
+    response = client.get(
+        f"/api/v1/pharmacy/insights/dashboard?warehouse_id={warehouse_id}",
+        headers=_headers(admin_token),
+    )
+    assert response.status_code == 404
