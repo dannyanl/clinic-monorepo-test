@@ -127,8 +127,11 @@ def test_pharmacy_prescription_review_and_fefo_dispensing(client, admin_token):
 
     db = SessionLocal()
     try:
-        batch = db.query(PharmacyBatch).filter_by(product_id=product_id, warehouse_id=warehouse_id).one()
-        assert Decimal(batch.quantity) == Decimal("6.000")
+        batches = db.query(PharmacyBatch).filter_by(
+            product_id=product_id, warehouse_id=warehouse_id
+        ).order_by(PharmacyBatch.expires_on).all()
+        assert Decimal(batches[0].quantity) == Decimal("0.000")
+        assert Decimal(batches[1].quantity) == Decimal("6.000")
     finally:
         db.close()
 
