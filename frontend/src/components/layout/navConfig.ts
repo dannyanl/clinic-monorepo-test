@@ -9,7 +9,7 @@ export const getNavItems = (role: string) => {
       { to: "/medical-records", label: "Medical Records", roles: ["admin","doctor","patient"] },
       { to: "/my-documents", label: "My Documents", roles: ["patient"] },
       { to: "/my-schedule", label: "My Schedule", roles: ["doctor"] },
-      { to: "/inventory", label: "Inventory", roles: ["admin","receptionist","doctor"] },
+      { to: "/inventory", label: "Inventory", roles: ["admin","receptionist","doctor"] },\n      { to: "/pharmacy", label: "Pharmacy catalogue", roles: ["admin","doctor","pharmacist"] },\n      { to: "/pharmacy/inventory", label: "Pharmacy inventory", roles: ["admin","pharmacist"] },\n      { to: "/pharmacy/prescriptions", label: "Prescriptions and dispensing", roles: ["admin","doctor","pharmacist"] },\n      { to: "/pharmacy/administrations", label: "Medication administration (MAR)", roles: ["admin","doctor","nurse","pharmacist"] },
       { to: "/insurance", label: "Insurance", roles: ["admin","receptionist","patient"] },
       { to: "/payments", label: "Payments", roles: ["admin","receptionist","patient"] },
       { to: "/reports", label: "Reports", roles: ["admin","receptionist"] },
