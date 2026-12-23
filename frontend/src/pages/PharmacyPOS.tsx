@@ -26,7 +26,7 @@ export default function PharmacyPOS() {
   const [error,setError]=useState(""); const [notice,setNotice]=useState("");
   const [priceDrafts,setPriceDrafts]=useState<Record<number,{price:string;currency:string;tax:string}>>({});
   const [returnDrafts,setReturnDrafts]=useState<Record<number,{quantity:string;reason:string;method:string}>>({});
-  const refresh=()=>{qc.invalidateQueries({queryKey:["pharmacy-cash-sessions"]});qc.invalidateQueries({queryKey:["pharmacy-pos-sales"]});qc.invalidateQueries({queryKey:["pharmacy-batches"]});qc.invalidateQueries({queryKey:["pharmacy-catalog"]});};
+  const refresh=()=>{qc.invalidateQueries({queryKey:["pharmacy-pos-jurisdiction"]});qc.invalidateQueries({queryKey:["pharmacy-cash-sessions"]});qc.invalidateQueries({queryKey:["pharmacy-pos-sales"]});qc.invalidateQueries({queryKey:["pharmacy-batches"]});qc.invalidateQueries({queryKey:["pharmacy-catalog"]});};
   const mutation=useMutation({mutationFn:(fn:()=>Promise<any>)=>fn(),onSuccess:(data)=>{setError("");setNotice(data?.sale_number?("Venta registrada: "+data.sale_number):"Operación completada.");refresh();},onError:(e:any)=>{setNotice("");setError(e?.response?.data?.detail??e?.message??"No se pudo completar la operación.");}});
   const active=useMemo(()=>sessions.data?.find(x=>x.id===Number(activeSession)&&x.status==="open")??sessions.data?.find(x=>x.status==="open"),[sessions.data,activeSession]);
   if(!allowed)return <div className="page-shell"><p role="alert">Acceso exclusivo para farmacia y administración.</p></div>;
