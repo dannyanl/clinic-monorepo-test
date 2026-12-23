@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func, true, false
 from app.database.database import Base
 
 
@@ -29,8 +29,8 @@ class PharmacyProduct(Base):
     jurisdiction_code = Column(String(8), nullable=False, server_default="GLOBAL")
     regulatory_code = Column(String(120))
     storage_conditions = Column(Text)
-    requires_prescription = Column(Boolean, nullable=False, server_default="true")
-    controlled_substance = Column(Boolean, nullable=False, server_default="false")
+    requires_prescription = Column(Boolean, nullable=False, default=True, server_default=true())
+    controlled_substance = Column(Boolean, nullable=False, default=False, server_default=false())
     antibiotic = Column(Boolean, nullable=False, server_default="false")
     biologic = Column(Boolean, nullable=False, server_default="false")
     medical_device_class = Column(String(40))
