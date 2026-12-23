@@ -73,7 +73,7 @@ def pharmacy_dashboard(
         stock_query = stock_query.filter(PharmacyBatch.warehouse_id == warehouse_id)
     stock_rows = stock_query.group_by(
         PharmacyProduct.id, PharmacyProduct.sku, PharmacyProduct.name
-    ).order_by(PharmacyProduct.name.asc()).limit(250).all()
+    ).order_by(PharmacyProduct.name.asc()).all()
 
     stock = []
     expired_units = Decimal("0")
