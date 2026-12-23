@@ -11,10 +11,12 @@ export default function PharmacyPrescriptions() {
   const canManageRules = user?.role === "admin";
   const canOperatePharmacy = user?.role === "admin" || user?.role === "pharmacist";
   const products = useQuery({ queryKey:["pharmacy-catalog"], queryFn:()=>listPharmacyProducts() });
-  const warehouses = useQuery({ queryKey:["pharmacy-warehouses"], queryFn:listPharmacyWarehouses });
+  // Doctors may issue and read prescriptions, but warehouse, review-rule and dispense
+  // data are pharmacist/admin workflows. Do not even request those endpoints for doctors.
+  const warehouses = useQuery({ queryKey:["pharmacy-warehouses"], queryFn:listPharmacyWarehouses, enabled:canOperatePharmacy });
   const prescriptions = useQuery({ queryKey:["pharmacy-prescriptions"], queryFn:listPharmacyPrescriptions });
-  const rules = useQuery({ queryKey:["pharmacy-interaction-rules"], queryFn:listPharmacyInteractionRules });
-  const dispenses = useQuery({ queryKey:["pharmacy-dispenses"], queryFn:listPharmacyDispenses });
+  const rules = useQuery({ queryKey:["pharmacy-interaction-rules"], queryFn:listPharmacyInteractionRules, enabled:canOperatePharmacy });
+  const dispenses = useQuery({ queryKey:["pharmacy-dispenses"], queryFn:listPharmacyDispenses, enabled:canOperatePharmacy });
   const [form,setForm]=useState({prescription_number:"",patient_id:"",doctor_id:"",medical_record_id:"",product_id:"",dosage:"",route:"oral",frequency:"",duration_days:"",quantity_prescribed:"1",refills_allowed:"0",valid_until:"",instructions:""});
   const [warehouseId,setWarehouseId]=useState("");
   const [quantities,setQuantities]=useState<Record<string,string>>({});
@@ -25,7 +27,7 @@ export default function PharmacyPrescriptions() {
   const refresh=()=>{qc.invalidateQueries({queryKey:["pharmacy-prescriptions"]});qc.invalidateQueries({queryKey:["pharmacy-batches"]});qc.invalidateQueries({queryKey:["pharmacy-expiry-alerts"]});qc.invalidateQueries({queryKey:["pharmacy-dispenses"]});};
   const mutation=useMutation({mutationFn:(fn:()=>Promise<any>)=>fn(),onSuccess:()=>{setError("");refresh();},onError:(e:any)=>setError(e?.response?.data?.detail??e?.message??"No se pudo completar la operación.")});
   const productMap=useMemo(()=>new Map((products.data??[]).map(p=>[p.id,p])),[products.data]);
-  if(products.isLoading||warehouses.isLoading||prescriptions.isLoading||rules.isLoading||dispenses.isLoading)return <div className="page-shell"><Spinner/></div>;
+  if(products.isLoading||prescriptions.isLoading||(canOperatePharmacy&&(warehouses.isLoading||rules.isLoading||dispenses.isLoading)))return <div className="page-shell"><Spinner/></div>;
   const create=()=>mutation.mutate(()=>createPharmacyPrescription({
     prescription_number:form.prescription_number,patient_id:Number(form.patient_id),
     ...(form.doctor_id?{doctor_id:Number(form.doctor_id)}:{}),
@@ -71,7 +73,7 @@ export default function PharmacyPrescriptions() {
     </section>}
     <section className="card p-4 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-bold text-lg">Recetas registradas</h2>
-        <select className="select max-w-xs" value={warehouseId} onChange={e=>setWarehouseId(e.target.value)}><option value="">Almacén para dispensar</option>{(warehouses.data??[]).map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select>
+        {canOperatePharmacy&&<select aria-label="Almacén para dispensar" className="select max-w-xs" value={warehouseId} onChange={e=>setWarehouseId(e.target.value)}><option value="">Almacén para dispensar</option>{(warehouses.data??[]).map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select>}
       </div>
       {(prescriptions.data??[]).length===0&&<p className="text-sm text-ink-500">No hay recetas registradas.</p>}
       {(prescriptions.data??[]).map(rx=>{const currentReview=reviewResults[rx.id]??rx.latest_review;return <article key={rx.id} className="border rounded-xl p-3 space-y-3">
@@ -94,14 +96,14 @@ export default function PharmacyPrescriptions() {
         </div>}
       </article>;})}
     </section>
-    <section className="card p-4 space-y-2">
+    {canOperatePharmacy&&<section className="card p-4 space-y-2">
       <h2 className="font-bold">Historial de dispensaciones</h2>
       {(dispenses.data??[]).length===0?<p className="text-sm text-ink-500">Todavía no hay dispensaciones.</p>:(dispenses.data??[]).map(d=><div key={d.id} className="border-t py-2 text-sm">
         <strong>{d.prescription_number}</strong> · Paciente #{d.patient_id} · {new Date(d.dispensed_at).toLocaleString()}
         {d.lines.map((line:any,i:number)=><p key={i} className="text-xs text-ink-500">{line.batch_number??("Lote #"+line.batch_id)} · {line.quantity} unidades</p>)}
       </div>)}
-    </section>
-    <section className="card p-4 space-y-2">
+    </section>}
+    {canOperatePharmacy&&<section className="card p-4 space-y-2">
       <h2 className="font-bold">Reglas de interacción configuradas</h2>
       <p className="text-xs text-ink-500">Solo se evalúan reglas clínicas documentadas y mantenidas por la clínica. Este módulo no sustituye una base farmacológica integral ni el juicio del profesional.</p>
       {(rules.data??[]).length===0?<p className="text-sm text-ink-500">No hay reglas locales configuradas.</p>:(rules.data??[]).map(rule=><p key={rule.id} className="text-sm border-t py-2">{rule.ingredient_a} + {rule.ingredient_b} · {rule.severity} · {rule.source_reference}</p>)}
@@ -113,6 +115,6 @@ export default function PharmacyPrescriptions() {
         <textarea className="input md:col-span-2" required minLength={5} placeholder="Nota clínica revisada" value={ruleForm.clinical_note} onChange={e=>setRuleForm({...ruleForm,clinical_note:e.target.value})}/>
         <button className="btn-primary md:col-span-2" disabled={mutation.isPending}>Añadir regla documentada</button>
       </form>}
-    </section>
+    </section>}
   </div>;
 }
