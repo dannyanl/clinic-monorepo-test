@@ -110,25 +110,48 @@ def link_clinic(
     now = datetime.now(timezone.utc)
     make_primary = patient.tenant_id is None
     if make_primary:
-        # A previously unassigned account adopts its first clinic as its
-        # demographic home; clinic activation remains a separate explicit step.
+        # A previously unassigned account adopts the selected clinic as its
+        # demographic home; activation remains a separate explicit step.
         patient.tenant_id = target.id
-    if membership:
-        membership.status = "active"
-        membership.source = "patient_opt_in"
-        membership.consented_at = now
-        membership.revoked_at = None
-        membership.is_primary = membership.is_primary or make_primary
+
+    # Linking one clinic in a network means linking the patient's basic
+    # demographic identity to every active clinic in that same network.
+    network_query = db.query(Tenant).filter(Tenant.status == "active")
+    if target.network_id is not None:
+        network_query = network_query.filter(Tenant.network_id == target.network_id)
     else:
-        membership = PatientClinicMembership(
-            patient_id=patient.id,
-            tenant_id=target.id,
-            status="active",
-            source="patient_opt_in",
-            is_primary=make_primary,
-            consented_at=now,
-        )
-        db.add(membership)
+        network_query = network_query.filter(Tenant.id == target.id)
+    network_tenants = network_query.all()
+    memberships_by_tenant = {
+        row.tenant_id: row
+        for row in db.query(PatientClinicMembership).filter(
+            PatientClinicMembership.patient_id == patient.id,
+            PatientClinicMembership.tenant_id.in_([item.id for item in network_tenants]),
+        ).with_for_update().all()
+    }
+    for clinic in network_tenants:
+        clinic_membership = memberships_by_tenant.get(clinic.id)
+        is_selected_clinic = clinic.id == target.id
+        source = "patient_opt_in" if is_selected_clinic else "network"
+        if clinic_membership:
+            clinic_membership.status = "active"
+            clinic_membership.source = source
+            clinic_membership.consented_at = now
+            clinic_membership.revoked_at = None
+            if is_selected_clinic and make_primary:
+                clinic_membership.is_primary = True
+        else:
+            clinic_membership = PatientClinicMembership(
+                patient_id=patient.id,
+                tenant_id=clinic.id,
+                status="active",
+                source=source,
+                is_primary=(is_selected_clinic and make_primary),
+                consented_at=now,
+            )
+            db.add(clinic_membership)
+        if is_selected_clinic:
+            membership = clinic_membership
 
     log_activity(
         db, user_id=me.id, action="patient.clinic_linked",
