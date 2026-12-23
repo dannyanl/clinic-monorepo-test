@@ -55,7 +55,7 @@ def test_pharmacy_catalog_create_search_and_archive(client, admin_token):
                 "stored_tenant_id": stored.tenant_id if stored else None,
                 "admin_tenant_id": owner.tenant_id,
                 "tenant_status": db.get(Tenant, owner.tenant_id).status if owner.tenant_id else None,
-                "direct_list_count": len(list_products(db=db, user=owner)),
+                "direct_list_count": len(list_products(q=None, db=db, user=owner)),
                 "direct_tenant_rows": db.query(PharmacyProduct).filter(PharmacyProduct.tenant_id == owner.tenant_id).count(),
             }
         finally:
