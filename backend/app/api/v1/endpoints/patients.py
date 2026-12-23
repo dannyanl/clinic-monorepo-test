@@ -163,27 +163,27 @@ def create_patient(payload: PatientCreate, request: Request, db: Session = Depen
             existing_patient = db.query(Patient).filter(
                 Patient.user_id == existing_user.id, Patient.deleted_at.is_(None)
             ).first()
-            home_tenant = db.get(Tenant, existing_user.tenant_id) if existing_user.tenant_id else None
+            home_tenant = db.get(Tenant, existing_patient.tenant_id) if existing_patient and existing_patient.tenant_id else None
             current_tenant = db.get(Tenant, me.tenant_id)
-            if (existing_patient and home_tenant and current_tenant
-                    and home_tenant.network_id is not None
-                    and home_tenant.network_id == current_tenant.network_id):
+            if existing_patient:
                 membership = db.query(PatientClinicMembership).filter(
                     PatientClinicMembership.patient_id == existing_patient.id,
                     PatientClinicMembership.tenant_id == me.tenant_id,
                 ).first()
                 if membership and membership.status == "active":
                     raise HTTPException(409, "Patient is already registered in this clinic")
-                if membership:
-                    membership.status, membership.revoked_at, membership.source = "active", None, "network"
-                else:
-                    db.add(PatientClinicMembership(
-                        patient_id=existing_patient.id, tenant_id=me.tenant_id,
-                        status="active", source="network", is_primary=False,
-                    ))
-                db.commit()
-                db.refresh(existing_patient)
-                return _to_out(existing_patient, include_clinical=False)
+                if (home_tenant and current_tenant and home_tenant.network_id is not None
+                        and home_tenant.network_id == current_tenant.network_id):
+                    if membership:
+                        membership.status, membership.revoked_at, membership.source = "active", None, "network"
+                    else:
+                        db.add(PatientClinicMembership(
+                            patient_id=existing_patient.id, tenant_id=me.tenant_id,
+                            status="active", source="network", is_primary=False,
+                        ))
+                    db.commit()
+                    db.refresh(existing_patient)
+                    return _to_out(existing_patient, include_clinical=False)
         raise HTTPException(409, "Email in use. If this is an existing patient, they must link the clinic from their profile.")
     user = User(
         email=payload.email, full_name=payload.full_name, phone=payload.phone,
@@ -202,7 +202,7 @@ def create_patient(payload: PatientCreate, request: Request, db: Session = Depen
     if home_tenant:
         ensure_patient_clinic_memberships(db, p, home_tenant)
     log_phi(db, user_id=me.id, patient_id=p.id, action="create",
-            resource="patient", resource_id=p.id, tenant_id=p.tenant_id, request=request)
+            resource="patient", resource_id=p.id, tenant_id=me.tenant_id, request=request)
     db.refresh(p)
     return _to_out(p)
 
