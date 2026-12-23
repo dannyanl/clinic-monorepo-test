@@ -239,10 +239,10 @@ def create_sale(payload:SaleIn,request:Request,db:Session=Depends(get_db),user:U
                 product_name=product.name,sku=product.sku,quantity=take,unit_price=product.retail_price,
                 tax_rate=product.retail_tax_rate,line_subtotal=_money(line_sub*take/total_qty),
                 line_tax=_money(line_tax*take/total_qty),line_total=_money((line_sub+line_tax)*take/total_qty)))
-    for tender in payload.payments:
+    for tender_index, tender in enumerate(payload.payments):
         db.add(PharmacySalePayment(tenant_id=tenant_id,sale_id=sale.id,cash_session_id=session.id,
             amount=tender.amount,currency=session.currency,method=tender.method,reference=tender.reference,
-            idempotency_key=f"{payload.client_request_id}:{len(payload.payments)}:{tender.method}:{tender.amount}",
+            idempotency_key=f"{payload.client_request_id}:{tender_index}",
             received_by_id=user.id))
     try:db.commit()
     except IntegrityError:db.rollback();raise HTTPException(409,"Sale request conflicted; verify the result before retrying")
