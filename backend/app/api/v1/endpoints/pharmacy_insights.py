@@ -125,9 +125,12 @@ def pharmacy_dashboard(
         )
         .group_by(PharmacySale.currency)
         .order_by(PharmacySale.currency.asc())
-        .all()
     )
-    refunds_rows = (
+    if warehouse_id is not None:
+        sales_query = sales_query.filter(PharmacySale.warehouse_id == warehouse_id)
+    sales_rows = sales_query.all()
+
+    refunds_query = (
         db.query(
             PharmacySale.currency,
             func.coalesce(func.sum(PharmacySaleReturn.refund_total), 0).label("refunds"),
