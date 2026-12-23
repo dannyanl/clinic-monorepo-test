@@ -242,7 +242,9 @@ def list_sales(request:Request,limit:int=Query(default=100,ge=1,le=300),db:Sessi
 def create_sale(payload:SaleIn,request:Request,db:Session=Depends(get_db),user:User=Depends(get_current_active_user)):
     tenant_id=_tenant(user)
     prior=db.query(PharmacySale).filter_by(tenant_id=tenant_id,client_request_id=payload.client_request_id).first()
-    if prior:\n        if not _sale_matches_request(prior,payload,db):raise HTTPException(409,"Idempotency key was already used with a different sale payload")\n        return _sale_out(prior,db)
+    if prior:
+        if not _sale_matches_request(prior,payload,db):raise HTTPException(409,"Idempotency key was already used with a different sale payload")
+        return _sale_out(prior,db)
     session=db.query(PharmacyCashSession).filter_by(id=payload.cash_session_id,tenant_id=tenant_id).with_for_update().first()
     if not session or session.status!="open":raise HTTPException(409,"An open cash session is required")
     if payload.patient_id is not None:
@@ -315,7 +317,9 @@ def create_sale(payload:SaleIn,request:Request,db:Session=Depends(get_db),user:U
     except IntegrityError:
         db.rollback()
         prior=db.query(PharmacySale).filter_by(tenant_id=tenant_id,client_request_id=payload.client_request_id).first()
-        if prior:return _sale_out(prior,db)
+        if prior:
+            if not _sale_matches_request(prior,payload,db):raise HTTPException(409,"Idempotency key was already used with a different sale payload")
+            return _sale_out(prior,db)
         raise HTTPException(409,"Sale request conflicted; verify the result before retrying")
     db.refresh(sale)
     if sale.patient_id:log_phi(db,user_id=user.id,patient_id=sale.patient_id,action="create",resource="pharmacy_sale",resource_id=sale.id,tenant_id=tenant_id,request=request)
