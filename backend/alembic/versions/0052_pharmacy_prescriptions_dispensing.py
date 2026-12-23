@@ -73,6 +73,7 @@ def upgrade():
         sa.Column("reviewer_id", sa.Integer(), sa.ForeignKey("users.id", ondelete="SET NULL")),
         sa.Column("status", sa.String(32), nullable=False),
         sa.Column("findings_json", sa.Text(), nullable=False),
+        sa.Column("review_context_hash", sa.String(64), nullable=False),
         sa.Column("acknowledged_warnings", sa.Integer(), nullable=False, server_default="0"),
         sa.Column("override_note", sa.Text()),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
