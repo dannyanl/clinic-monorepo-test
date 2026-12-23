@@ -86,13 +86,13 @@ def test_cash_refund_is_reconciled_to_receiving_session_not_original_sale_sessio
     import os
     import os
     from decimal import Decimal
-    from conftest import TestingSession
+    from app.database.database import SessionLocal
     from app.models import (
         User, PharmacyWarehouse, PharmacyCashSession, PharmacySale,
         PharmacySalePayment, PharmacySaleReturn,
     )
 
-    db = TestingSession()
+    db = SessionLocal()
     try:
         user = db.query(User).filter(User.email == os.environ["FIRST_ADMIN_EMAIL"]).one()
         warehouse = PharmacyWarehouse(
@@ -172,10 +172,10 @@ def test_pharmacy_pos_is_denied_to_receptionist_without_pos_permission(client, r
 def test_pharmacy_pos_cash_sessions_do_not_leak_other_tenants(client, admin_token):
     import os
     from decimal import Decimal
-    from conftest import TestingSession
+    from app.database.database import SessionLocal
     from app.models import User, Tenant, PharmacyWarehouse, PharmacyCashSession
 
-    db = TestingSession()
+    db = SessionLocal()
     try:
         user = db.query(User).filter(User.email == os.environ["FIRST_ADMIN_EMAIL"]).one()
         other_tenant = Tenant(
@@ -220,13 +220,13 @@ def test_pharmacy_pos_cash_sessions_do_not_leak_other_tenants(client, admin_toke
 def test_cash_returns_use_current_open_session_and_cumulative_rounding(client, admin_token):
     import os
     from decimal import Decimal
-    from conftest import TestingSession
+    from app.database.database import SessionLocal
     from app.models import (
         User, PharmacyProduct, PharmacyWarehouse, PharmacyBatch,
         PharmacyCashSession, PharmacySale, PharmacySaleLine,
     )
 
-    db = TestingSession()
+    db = SessionLocal()
     try:
         user = db.query(User).filter(User.email == os.environ["FIRST_ADMIN_EMAIL"]).one()
         warehouse = PharmacyWarehouse(
