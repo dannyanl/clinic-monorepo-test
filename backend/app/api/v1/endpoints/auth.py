@@ -150,9 +150,13 @@ def _issue_tokens(db: Session, user: User, request: Request,
         ip=(request.client.host if request and request.client else None),
     ))
     db.commit()
+    token_tenant_id = (
+        getattr(user, "active_tenant_id", None) or getattr(user, "tenant_id", None)
+        if user.role == Role.PATIENT else getattr(user, "tenant_id", None)
+    )
     return Token(
         access_token=create_access_token(
-            user.id, user.role, getattr(user, "tenant_id", None),
+            user.id, user.role, token_tenant_id,
             token_version=tv,
         ),
         refresh_token=refresh,
@@ -181,11 +185,18 @@ def register_patient(request: Request, payload: PatientRegisterRequest,
     user = User(
         email=payload.email, full_name=payload.full_name, phone=payload.phone,
         hashed_password=hash_password(payload.password), role="patient",
-        tenant_id=tenant_id,
+        tenant_id=tenant_id, active_tenant_id=tenant_id,
     )
     db.add(user)
     db.flush()
-    db.add(Patient(user_id=user.id, tenant_id=tenant_id))
+    patient = Patient(user_id=user.id, tenant_id=tenant_id)
+    db.add(patient)
+    db.flush()
+    if tenant_id is not None:
+        from app.services.patient_identity_service import ensure_patient_clinic_memberships
+        selected_tenant = db.get(Tenant, tenant_id)
+        if selected_tenant:
+            ensure_patient_clinic_memberships(db, patient, selected_tenant)
 
     token = new_random_token()
     db.add(EmailVerificationToken(
@@ -410,8 +421,12 @@ def login(request: Request, payload: LoginWith2FA, db: Session = Depends(get_db)
         raise invalid
     if not user.is_active:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Inactive user")
-    if user.role != Role.SUPERADMIN and user.tenant_id is not None:
-        tenant = db.get(Tenant, user.tenant_id)
+    login_tenant_id = (
+        getattr(user, "active_tenant_id", None) or user.tenant_id
+        if user.role == Role.PATIENT else user.tenant_id
+    )
+    if user.role != Role.SUPERADMIN and login_tenant_id is not None:
+        tenant = db.get(Tenant, login_tenant_id)
         if not tenant or tenant.status != "active":
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Clinic is not active")
 
@@ -468,8 +483,12 @@ def refresh(request: Request, payload: RefreshRequest, db: Session = Depends(get
         or user.is_blocked
     ):
         raise invalid
-    if user.role != Role.SUPERADMIN and user.tenant_id is not None:
-        tenant = db.get(Tenant, user.tenant_id)
+    refresh_tenant_id = (
+        getattr(user, "active_tenant_id", None) or user.tenant_id
+        if user.role == Role.PATIENT else user.tenant_id
+    )
+    if user.role != Role.SUPERADMIN and refresh_tenant_id is not None:
+        tenant = db.get(Tenant, refresh_tenant_id)
         if not tenant or tenant.status != "active":
             raise invalid
     iat_tv = data.get("tv", 0)
