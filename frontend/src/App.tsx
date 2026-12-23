@@ -187,7 +187,7 @@ export default function App() {
             <Route element={<RequirePermission resource="pharmacy_inventory" allow={["admin", "pharmacist"]} />}>
               <Route path="/pharmacy/inventory" element={<PharmacyInventory />} />
             </Route>
-            <Route element={<RequirePermission resource="pharmacy_prescriptions" allow={["admin", "doctor", "pharmacist"]} />}>
+            <Route element={<RequirePermission resource="pharmacy_prescriptions" allow={["admin", "doctor", "nurse", "pharmacist"]} />}>
               <Route path="/pharmacy/prescriptions" element={<PharmacyPrescriptions />} />
               <Route path="/pharmacy/administrations" element={<PharmacyAdministration />} />
             </Route>
