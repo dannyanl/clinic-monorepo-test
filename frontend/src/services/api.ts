@@ -21,15 +21,18 @@ function processQueue(error: unknown, token: string | null) {
   failedQueue = [];
 }
 
-function tenantSlugFromToken(token: string): string | null {
+function patientTenantContext(token: string): { isPatient: boolean; slug: string | null } {
   try {
     const encoded = token.split(".")[1]?.replace(/-/g, "+").replace(/_/g, "/");
-    if (!encoded) return null;
+    if (!encoded) return { isPatient: false, slug: null };
     const padded = encoded + "=".repeat((4 - (encoded.length % 4)) % 4);
     const payload = JSON.parse(atob(padded));
-    return payload.role === "patient" && typeof payload.ts === "string" ? payload.ts : null;
+    return {
+      isPatient: payload.role === "patient",
+      slug: payload.role === "patient" && typeof payload.ts === "string" ? payload.ts : null,
+    };
   } catch {
-    return null;
+    return { isPatient: false, slug: null };
   }
 }
 
@@ -37,7 +40,8 @@ api.interceptors.request.use((config) => {
   const { accessToken, activeTenantSlug } = useAuthStore.getState();
   if (accessToken) {
     config.headers.Authorization = `Bearer ${accessToken}`;
-    const tenantSlug = activeTenantSlug ?? tenantSlugFromToken(accessToken);
+    const context = patientTenantContext(accessToken);
+    const tenantSlug = context.isPatient ? activeTenantSlug ?? context.slug : null;
     if (tenantSlug) config.headers["X-Tenant-Slug"] = tenantSlug;
   }
   return config;
