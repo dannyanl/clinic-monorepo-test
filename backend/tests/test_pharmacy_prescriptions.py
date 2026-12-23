@@ -116,9 +116,9 @@ def test_pharmacy_prescription_review_and_fefo_dispensing(client, admin_token):
 
     history = client.get("/api/v1/pharmacy/dispenses", headers=headers(admin_token))
     assert history.status_code == 200, history.text
-    assert any(row["prescription_id"] == prescription_id for row in history.json())
-    assert len(history.json()[0]["lines"]) == 2
-    assert history.json()[0]["lines"][0]["batch_number"] == f"RX-BATCH-{suffix}"
+    history_row = next(row for row in history.json() if row["prescription_id"] == prescription_id)
+    assert len(history_row["lines"]) == 2
+    assert history_row["lines"][0]["batch_number"] == f"RX-BATCH-{suffix}"
 
     too_much = client.post("/api/v1/pharmacy/dispenses", headers=headers(admin_token), json={
         "warehouse_id": warehouse_id, "items": [{"prescription_item_id": item_id, "quantity": "7"}],
@@ -162,10 +162,10 @@ def test_pharmacy_review_blocks_possible_allergy_match(client, admin_token):
 
 def test_pharmacy_configured_interaction_requires_pharmacist_acknowledgement(client, admin_token):
     _tenant_id, doctor_id, patient_id, suffix = _clinical_fixture()
-    first = _product(client, admin_token, suffix, "INT-A", "Synthetic medicine A", "ingredient-a")
-    second = _product(client, admin_token, suffix, "INT-B", "Synthetic medicine B", "ingredient-b")
+    first = _product(client, admin_token, suffix, "INT-A", "Synthetic medicine A", f"ingredient-a-{suffix}")
+    second = _product(client, admin_token, suffix, "INT-B", "Synthetic medicine B", f"ingredient-b-{suffix}")
     rule = client.post("/api/v1/pharmacy/interaction-rules", headers=headers(admin_token), json={
-        "ingredient_a": "ingredient-a", "ingredient_b": "ingredient-b",
+        "ingredient_a": f"ingredient-a-{suffix}", "ingredient_b": f"ingredient-b-{suffix}",
         "severity": "moderate", "clinical_note": "Synthetic local review warning for test only.",
         "source_reference": "Synthetic clinic policy TEST-001",
     })
