@@ -148,13 +148,15 @@ def pharmacy_dashboard(
         refunds_query = refunds_query.filter(PharmacySale.warehouse_id == warehouse_id)
     refunds_rows = refunds_query.all()
     refunds = {row.currency: _decimal(row.refunds) for row in refunds_rows}
+    sales_by_currency = {row.currency: row for row in sales_rows}
     sales = []
-    for row in sales_rows:
-        gross = _decimal(row.gross_sales)
-        returned = refunds.get(row.currency, Decimal("0"))
+    for currency in sorted(set(sales_by_currency) | set(refunds)):
+        row = sales_by_currency.get(currency)
+        gross = _decimal(row.gross_sales) if row else Decimal("0")
+        returned = refunds.get(currency, Decimal("0"))
         sales.append({
-            "currency": row.currency,
-            "sale_count": int(row.sale_count),
+            "currency": currency,
+            "sale_count": int(row.sale_count) if row else 0,
             "gross_sales": str(gross),
             "refunds": str(returned),
             "net_sales": str(gross - returned),
@@ -228,5 +230,5 @@ def pharmacy_audit_summary(
             }
             for row in rows
         ],
-        "privacy": "Patient identifiers, IP addresses, user agents, and clinical content are intentionally omitted.",
+        "privacy": "Patient identifiers, free-text purpose, IP addresses, user agents, and clinical content are intentionally omitted.",
     }
