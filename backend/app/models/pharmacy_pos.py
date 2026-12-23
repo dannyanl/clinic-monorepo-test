@@ -108,6 +108,7 @@ class PharmacySaleReturn(Base):
     id = Column(Integer, primary_key=True)
     tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False, index=True)
     sale_id = Column(Integer, ForeignKey("pharmacy_sales.id", ondelete="RESTRICT"), nullable=False, index=True)
+    cash_session_id = Column(Integer, ForeignKey("pharmacy_cash_sessions.id", ondelete="RESTRICT"), nullable=True, index=True)
     return_number = Column(String(64), nullable=False)
     client_request_id = Column(String(80), nullable=False)
     refund_total = Column(Numeric(14, 2), nullable=False)
