@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Spinner } from "../components/ui/Spinner";
-import { listPharmacyProducts, listPharmacyWarehouses, listPharmacyPrescriptions, createPharmacyPrescription, reviewPharmacyPrescription, createPharmacyDispense, listPharmacyInteractionRules } from "../services/pharmacy";
+import { listPharmacyProducts, listPharmacyWarehouses, listPharmacyPrescriptions, createPharmacyPrescription, reviewPharmacyPrescription, createPharmacyDispense, listPharmacyInteractionRules, listPharmacyDispenses } from "../services/pharmacy";
 
 export default function PharmacyPrescriptions() {
   const qc = useQueryClient();
@@ -9,16 +9,17 @@ export default function PharmacyPrescriptions() {
   const warehouses = useQuery({ queryKey:["pharmacy-warehouses"], queryFn:listPharmacyWarehouses });
   const prescriptions = useQuery({ queryKey:["pharmacy-prescriptions"], queryFn:listPharmacyPrescriptions });
   const rules = useQuery({ queryKey:["pharmacy-interaction-rules"], queryFn:listPharmacyInteractionRules });
+  const dispenses = useQuery({ queryKey:["pharmacy-dispenses"], queryFn:listPharmacyDispenses });
   const [form,setForm]=useState({prescription_number:"",patient_id:"",doctor_id:"",product_id:"",dosage:"",route:"oral",frequency:"",duration_days:"",quantity_prescribed:"1",refills_allowed:"0",valid_until:"",instructions:""});
   const [warehouseId,setWarehouseId]=useState("");
   const [quantities,setQuantities]=useState<Record<string,string>>({});
   const [reviewNotes,setReviewNotes]=useState<Record<number,string>>({});
   const [reviewResults,setReviewResults]=useState<Record<number,any>>({});
   const [error,setError]=useState("");
-  const refresh=()=>{qc.invalidateQueries({queryKey:["pharmacy-prescriptions"]});qc.invalidateQueries({queryKey:["pharmacy-batches"]});qc.invalidateQueries({queryKey:["pharmacy-expiry-alerts"]});};
+  const refresh=()=>{qc.invalidateQueries({queryKey:["pharmacy-prescriptions"]});qc.invalidateQueries({queryKey:["pharmacy-batches"]});qc.invalidateQueries({queryKey:["pharmacy-expiry-alerts"]});qc.invalidateQueries({queryKey:["pharmacy-dispenses"]});};
   const mutation=useMutation({mutationFn:(fn:()=>Promise<any>)=>fn(),onSuccess:()=>{setError("");refresh();},onError:(e:any)=>setError(e?.response?.data?.detail??e?.message??"No se pudo completar la operación.")});
   const productMap=useMemo(()=>new Map((products.data??[]).map(p=>[p.id,p])),[products.data]);
-  if(products.isLoading||warehouses.isLoading||prescriptions.isLoading||rules.isLoading)return <div className="page-shell"><Spinner/></div>;
+  if(products.isLoading||warehouses.isLoading||prescriptions.isLoading||rules.isLoading||dispenses.isLoading)return <div className="page-shell"><Spinner/></div>;
   const create=()=>mutation.mutate(()=>createPharmacyPrescription({
     prescription_number:form.prescription_number,patient_id:Number(form.patient_id),
     ...(form.doctor_id?{doctor_id:Number(form.doctor_id)}:{}),
@@ -84,6 +85,13 @@ export default function PharmacyPrescriptions() {
           </div>}
         </div>}
       </article>;})}
+    </section>
+    <section className="card p-4 space-y-2">
+      <h2 className="font-bold">Historial de dispensaciones</h2>
+      {(dispenses.data??[]).length===0?<p className="text-sm text-ink-500">Todavía no hay dispensaciones.</p>:(dispenses.data??[]).map(d=><div key={d.id} className="border-t py-2 text-sm">
+        <strong>{d.prescription_number}</strong> · Paciente #{d.patient_id} · {new Date(d.dispensed_at).toLocaleString()}
+        {d.lines.map((line:any,i:number)=><p key={i} className="text-xs text-ink-500">{line.batch_number??("Lote #"+line.batch_id)} · {line.quantity} unidades</p>)}
+      </div>)}
     </section>
     <section className="card p-4 space-y-2">
       <h2 className="font-bold">Reglas de interacción configuradas</h2>
