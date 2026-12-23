@@ -35,6 +35,13 @@ def _money(value: Decimal) -> Decimal:
     return value.quantize(CENT, rounding=ROUND_HALF_UP)
 
 
+def _return_line_refund_amount(line_total: Decimal, quantity: Decimal, already_returned: Decimal, returning: Decimal) -> Decimal:
+    """Allocate cents cumulatively so successive partial returns equal line_total."""
+    cumulative = _money(line_total * (already_returned + returning) / quantity)
+    previous = _money(line_total * already_returned / quantity)
+    return _money(cumulative - previous)
+
+
 def _session_out(row: PharmacyCashSession, db: Session) -> dict:
     payments = db.query(func.coalesce(func.sum(PharmacySalePayment.amount), 0)).filter(
         PharmacySalePayment.tenant_id == row.tenant_id,
@@ -124,7 +131,7 @@ def _sale_out(sale: PharmacySale, db: Session) -> dict:
           "unit_price":str(x.unit_price),"unit_cost":str(x.unit_cost),"line_cost":str(x.line_cost),"gross_profit":str(_money(x.line_subtotal-x.line_cost)),"tax_rate":str(x.tax_rate),"line_total":str(x.line_total)} for x in lines],
         "payments":[{"id":p.id,"amount":str(p.amount),"method":p.method,"reference":p.reference} for p in tenders],
         "returns":[{"id":r.id,"return_number":r.return_number,"refund_total":str(r.refund_total),
-          "refund_method":r.refund_method,"reason":r.reason,"created_at":r.created_at} for r in returns]}
+          "refund_method":r.refund_method,"cash_session_id":r.cash_session_id,"reason":r.reason,"created_at":r.created_at} for r in returns]}
 
 
 def _sale_matches_request(sale: PharmacySale, payload: SaleIn, db: Session) -> bool:
@@ -336,7 +343,7 @@ def return_sale(sale_id:int,payload:ReturnIn,request:Request,db:Session=Depends(
         prior_sale=db.query(PharmacySale).filter_by(id=prior.sale_id,tenant_id=tenant_id).first()
         if prior_sale and prior_sale.patient_id:
             log_phi(db,user_id=user.id,patient_id=prior_sale.patient_id,action="view",resource="pharmacy_sale_return",resource_id=prior.id,tenant_id=tenant_id,request=request)
-        return {"id":prior.id,"return_number":prior.return_number,"sale_id":prior.sale_id,"refund_total":str(prior.refund_total),"refund_method":prior.refund_method,"restocked":False,"reason":prior.reason,"created_at":prior.created_at}
+        return {"id":prior.id,"return_number":prior.return_number,"sale_id":prior.sale_id,"refund_total":str(prior.refund_total),"refund_method":prior.refund_method,"cash_session_id":prior.cash_session_id,"restocked":False,"reason":prior.reason,"created_at":prior.created_at}
     sale=db.query(PharmacySale).filter_by(id=sale_id,tenant_id=tenant_id).with_for_update().first()
     if not sale or sale.status in {"void","refunded"}:raise HTTPException(404 if not sale else 409,"Sale is unavailable for returns")
     refund_session=None
@@ -358,13 +365,16 @@ def return_sale(sale_id:int,payload:ReturnIn,request:Request,db:Session=Depends(
         new_returned=already_returned+entry.quantity
         # Difference-of-cumulative rounding guarantees that repeated partial
         # returns sum exactly to the original line total.
-        amount=_money(Decimal(str(line.line_total))*new_returned/Decimal(str(line.quantity))) - _money(
-            Decimal(str(line.line_total))*already_returned/Decimal(str(line.quantity))
+        amount=_return_line_refund_amount(
+            Decimal(str(line.line_total)), Decimal(str(line.quantity)), already_returned, entry.quantity
         )
-        amount=_money(amount)
         total_refund+=amount;prepared.append((line,entry.quantity,amount))
     total_refund=_money(total_refund)
     if total_refund<=0:raise HTTPException(422,"Refund amount must be positive")
+    if refund_session is not None:
+        available_cash=Decimal(_session_out(refund_session,db)["expected_cash"])
+        if total_refund>available_cash:
+            raise HTTPException(409,"Cash session does not have enough available cash for this refund")
     prior_refunds=db.query(func.coalesce(func.sum(PharmacySaleReturn.refund_total),0)).filter_by(tenant_id=tenant_id,sale_id=sale.id).scalar() or Decimal("0")
     if Decimal(str(prior_refunds))+total_refund>Decimal(str(sale.total)):raise HTTPException(409,"Refund exceeds captured sale amount")
     ret=PharmacySaleReturn(tenant_id=tenant_id,sale_id=sale.id,return_number="RET-"+uuid4().hex[:12].upper(),
@@ -394,7 +404,7 @@ def return_sale(sale_id:int,payload:ReturnIn,request:Request,db:Session=Depends(
     log_activity(db,user_id=user.id,action="pharmacy.pos.sale.return",entity="pharmacy_sale_return",entity_id=ret.id,
         metadata={"sale_id":sale.id,"refund_total":str(total_refund),"restocked":False},request=request)
     return {"id":ret.id,"return_number":ret.return_number,"sale_id":sale.id,"refund_total":str(ret.refund_total),
-        "refund_method":ret.refund_method,"restocked":False,"reason":ret.reason,"created_at":ret.created_at}
+        "refund_method":ret.refund_method,"cash_session_id":ret.cash_session_id,"restocked":False,"reason":ret.reason,"created_at":ret.created_at}
 
 @router.get("/reports/profitability",dependencies=[READ])
 def profitability_report(
