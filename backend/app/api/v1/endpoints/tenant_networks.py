@@ -11,7 +11,7 @@ from app.core.audit import log_activity
 from app.core.permissions import Role
 from app.core.tenant_guard import block_superadmin_phi
 from app.database.database import get_db
-from app.models import Tenant, TenantNetwork, User
+from app.models import PatientClinicMembership, Tenant, TenantNetwork, User
 
 router = APIRouter()
 
@@ -192,7 +192,40 @@ def assign_to_network(nid: int, tid: int, request: Request,
     tenant = db.get(Tenant, tid)
     if not tenant:
         raise HTTPException(404, "Tenant not found")
+    from datetime import datetime, timezone
+    # Remove only memberships that existed solely because of the previous
+    # network assignment. Home and patient-opt-in links remain intact.
+    db.query(PatientClinicMembership).filter(
+        PatientClinicMembership.tenant_id == tenant.id,
+        PatientClinicMembership.source == "network",
+        PatientClinicMembership.status == "active",
+    ).update({
+        "status": "revoked",
+        "revoked_at": datetime.now(timezone.utc),
+    }, synchronize_session=False)
     tenant.network_id = nid
+    db.flush()
+    network_patient_ids = db.query(PatientClinicMembership.patient_id).join(
+        Tenant, Tenant.id == PatientClinicMembership.tenant_id
+    ).filter(
+        Tenant.network_id == nid,
+        Tenant.status == "active",
+        PatientClinicMembership.status == "active",
+    ).distinct().all()
+    patient_ids = {row[0] for row in network_patient_ids}
+    for patient_id in patient_ids:
+        existing = db.query(PatientClinicMembership).filter(
+            PatientClinicMembership.patient_id == patient_id,
+            PatientClinicMembership.tenant_id == tenant.id,
+        ).first()
+        if existing is None:
+            db.add(PatientClinicMembership(
+                patient_id=patient_id,
+                tenant_id=tenant.id,
+                status="active",
+                source="network",
+                is_primary=False,
+            ))
     db.commit()
     log_activity(db, user_id=user.id, action="network.assign_tenant",
                  entity="tenant", entity_id=tid,
@@ -208,7 +241,16 @@ def remove_from_network(nid: int, tid: int, request: Request,
     tenant = db.query(Tenant).filter(Tenant.id == tid, Tenant.network_id == nid).first()
     if not tenant:
         raise HTTPException(404, "Tenant not found in this network")
+    from datetime import datetime, timezone
     tenant.network_id = None
+    db.query(PatientClinicMembership).filter(
+        PatientClinicMembership.tenant_id == tenant.id,
+        PatientClinicMembership.source == "network",
+        PatientClinicMembership.status == "active",
+    ).update({
+        "status": "revoked",
+        "revoked_at": datetime.now(timezone.utc),
+    }, synchronize_session=False)
     db.commit()
     log_activity(db, user_id=user.id, action="network.remove_tenant",
                  entity="tenant", entity_id=tid,
