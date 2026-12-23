@@ -1,11 +1,12 @@
 """Medication Administration Record (MAR/eMAR) with tenant-scoped clinical context."""
-from sqlalchemy import CheckConstraint, Column, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import CheckConstraint, Column, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint, func
 from app.database.database import Base
 
 
 class PharmacyMedicationAdministration(Base):
     __tablename__ = "pharmacy_medication_administrations"
     __table_args__ = (
+        CheckConstraint("quantity > 0", name="ck_pharmacy_mar_quantity_positive"),
         CheckConstraint("status IN ('administered','held','refused','omitted','not_given')", name="ck_pharmacy_mar_status"),
         CheckConstraint("(inpatient_admission_id IS NOT NULL)::int + (emergency_visit_id IS NOT NULL)::int + (surgical_case_id IS NOT NULL)::int <= 1", name="ck_pharmacy_mar_single_context"),
         Index("ix_pharmacy_mar_tenant_patient_time", "tenant_id", "patient_id", "scheduled_for"),
@@ -24,6 +25,7 @@ class PharmacyMedicationAdministration(Base):
     administered_at = Column(DateTime(timezone=True))
     status = Column(String(24), nullable=False)
     dose = Column(String(160), nullable=False)
+    quantity = Column(Numeric(14, 3), nullable=False)
     route = Column(String(80))
     administration_site = Column(String(120))
     reason = Column(Text)
