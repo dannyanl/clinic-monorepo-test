@@ -179,7 +179,12 @@ def pharmacy_audit_summary(
     tenant_id = _tenant_id(user)
     resources = (
         "pharmacy_sale",
+        "pharmacy_sale_return",
         "pharmacy_prescription",
+        "pharmacy_prescription_review",
+        "pharmacy_prescription_reviews",
+        "pharmacy_dispense",
+        "pharmacy_dispense_history",
         "pharmacy_medication_administration",
     )
     query = db.query(PHIAccessLog).filter(
