@@ -44,12 +44,7 @@ def _session_out(row: PharmacyCashSession, db: Session) -> dict:
     refunds = db.query(func.coalesce(func.sum(PharmacySaleReturn.refund_total), 0)).filter(
         PharmacySaleReturn.tenant_id == row.tenant_id,
         PharmacySaleReturn.refund_method == "cash",
-        PharmacySaleReturn.sale_id.in_(
-            db.query(PharmacySale.id).filter(
-                PharmacySale.tenant_id == row.tenant_id,
-                PharmacySale.cash_session_id == row.id,
-            )
-        ),
+        PharmacySaleReturn.cash_session_id == row.id,
     ).scalar() or Decimal("0")
     expected = _money(Decimal(str(row.opening_amount)) + Decimal(str(payments)) - Decimal(str(refunds)))
     return {"id":row.id,"session_number":row.session_number,"warehouse_id":row.warehouse_id,
@@ -260,7 +255,7 @@ def create_sale(payload:SaleIn,request:Request,db:Session=Depends(get_db),user:U
     jurisdiction=(tenant.pharmacy_jurisdiction_code or "").upper() if tenant else ""
     if not jurisdiction:
         raise HTTPException(409,"Clinic pharmacy jurisdiction must be configured by an administrator before OTC sales")
-    if any(p.jurisdiction_code.upper()!=jurisdiction for p in products.values()):
+    if any((p.jurisdiction_code or "").upper()!=jurisdiction for p in products.values()):
         raise HTTPException(409,"Product jurisdiction does not match the clinic pharmacy jurisdiction")
     if any(p.sale_condition!="otc" or p.requires_prescription or p.controlled_substance for p in products.values()):
         raise HTTPException(409,"POS checkout is restricted to products explicitly classified as OTC and not prescription-controlled")
@@ -338,9 +333,19 @@ def return_sale(sale_id:int,payload:ReturnIn,request:Request,db:Session=Depends(
     if prior:
         if prior.sale_id != sale_id or not _return_matches_request(prior, payload, db):
             raise HTTPException(409,"Idempotency key was already used with a different return payload")
+        prior_sale=db.query(PharmacySale).filter_by(id=prior.sale_id,tenant_id=tenant_id).first()
+        if prior_sale and prior_sale.patient_id:
+            log_phi(db,user_id=user.id,patient_id=prior_sale.patient_id,action="view",resource="pharmacy_sale_return",resource_id=prior.id,tenant_id=tenant_id,request=request)
         return {"id":prior.id,"return_number":prior.return_number,"sale_id":prior.sale_id,"refund_total":str(prior.refund_total),"refund_method":prior.refund_method,"restocked":False,"reason":prior.reason,"created_at":prior.created_at}
     sale=db.query(PharmacySale).filter_by(id=sale_id,tenant_id=tenant_id).with_for_update().first()
     if not sale or sale.status in {"void","refunded"}:raise HTTPException(404 if not sale else 409,"Sale is unavailable for returns")
+    refund_session=None
+    if payload.refund_method=="cash":
+        refund_session=db.query(PharmacyCashSession).filter_by(
+            tenant_id=tenant_id,warehouse_id=sale.warehouse_id,currency=sale.currency,status="open"
+        ).with_for_update().first()
+        if not refund_session:
+            raise HTTPException(409,"An open cash session in the sale warehouse and currency is required for cash refunds")
     seen=set();total_refund=Decimal("0");prepared=[]
     for entry in payload.lines:
         if entry.sale_line_id in seen:raise HTTPException(422,"Duplicate return line")
@@ -349,14 +354,21 @@ def return_sale(sale_id:int,payload:ReturnIn,request:Request,db:Session=Depends(
         if not line:raise HTTPException(404,"Sale line not found")
         available=Decimal(str(line.quantity))-Decimal(str(line.returned_quantity))
         if entry.quantity>available:raise HTTPException(409,"Return quantity exceeds the unreturned quantity")
-        unit_refund=Decimal(str(line.line_total))/Decimal(str(line.quantity))
-        amount=_money(unit_refund*entry.quantity)
+        already_returned=Decimal(str(line.returned_quantity))
+        new_returned=already_returned+entry.quantity
+        # Difference-of-cumulative rounding guarantees that repeated partial
+        # returns sum exactly to the original line total.
+        amount=_money(Decimal(str(line.line_total))*new_returned/Decimal(str(line.quantity))) - _money(
+            Decimal(str(line.line_total))*already_returned/Decimal(str(line.quantity))
+        )
+        amount=_money(amount)
         total_refund+=amount;prepared.append((line,entry.quantity,amount))
     total_refund=_money(total_refund)
     if total_refund<=0:raise HTTPException(422,"Refund amount must be positive")
     prior_refunds=db.query(func.coalesce(func.sum(PharmacySaleReturn.refund_total),0)).filter_by(tenant_id=tenant_id,sale_id=sale.id).scalar() or Decimal("0")
     if Decimal(str(prior_refunds))+total_refund>Decimal(str(sale.total)):raise HTTPException(409,"Refund exceeds captured sale amount")
     ret=PharmacySaleReturn(tenant_id=tenant_id,sale_id=sale.id,return_number="RET-"+uuid4().hex[:12].upper(),
+        cash_session_id=refund_session.id if refund_session else None,
         refund_total=total_refund,client_request_id=payload.client_request_id,reason=payload.reason.strip(),refund_method=payload.refund_method,restocked=0,processed_by_id=user.id)
     db.add(ret);db.flush()
     for line,quantity,amount in prepared:
@@ -372,6 +384,9 @@ def return_sale(sale_id:int,payload:ReturnIn,request:Request,db:Session=Depends(
         if prior and prior.sale_id==sale_id:
             if not _return_matches_request(prior, payload, db):
                 raise HTTPException(409,"Idempotency key was already used with a different return payload")
+            prior_sale=db.query(PharmacySale).filter_by(id=prior.sale_id,tenant_id=tenant_id).first()
+            if prior_sale and prior_sale.patient_id:
+                log_phi(db,user_id=user.id,patient_id=prior_sale.patient_id,action="view",resource="pharmacy_sale_return",resource_id=prior.id,tenant_id=tenant_id,request=request)
             return {"id":prior.id,"return_number":prior.return_number,"sale_id":prior.sale_id,"refund_total":str(prior.refund_total),"refund_method":prior.refund_method,"restocked":False,"reason":prior.reason,"created_at":prior.created_at}
         raise HTTPException(409,"Return request conflicted; verify the result before retrying")
     db.refresh(ret)
@@ -419,7 +434,7 @@ def profitability_report(
         current=totals.setdefault(currency,{"revenue_before_returns":Decimal("0"),"cost_of_goods_sold":Decimal("0")})
         current["revenue_before_returns"]+=revenue;current["cost_of_goods_sold"]+=cost
         items.append({"currency":currency,"product_id":row.product_id,"product_name":row.product_name,
-            "quantity_sold":str(row.quantity),"revenue_before_returns":str(_money(revenue)),
+            "quantity_gross_before_returns":str(row.quantity),"revenue_before_returns":str(_money(revenue)),
             "cost_of_goods_sold":str(_money(cost)),
             "gross_profit_before_returns":str(_money(revenue-cost))})
     for currency,values in totals.items():
