@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, BarChart3, RefreshCw, ShieldCheck } from "lucide-react";
 import api from "../services/api";
+import { useAuth } from "../hooks/useAuth";
+
+type AuditEvent = { id: number; user_id: number | null; action: string; resource: string; resource_id: number | null; purpose: string | null; created_at: string };
 
 type Dashboard = {
   period_days: number;
@@ -29,6 +32,8 @@ export default function PharmacyInsights() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [days, setDays] = useState(30);
+  const { user } = useAuth();
+  const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
 
   const load = async () => {
     setLoading(true);
@@ -36,6 +41,12 @@ export default function PharmacyInsights() {
     try {
       const response = await api.get<Dashboard>("/pharmacy/insights/dashboard", { params: { days } });
       setData(response.data);
+      if (user?.role === "admin") {
+        const auditResponse = await api.get<{ events: AuditEvent[] }>("/pharmacy/insights/audit", { params: { limit: 50 } });
+        setAuditEvents(auditResponse.data.events);
+      } else {
+        setAuditEvents([]);
+      }
     } catch (err: any) {
       setError(err?.response?.data?.detail || "No se pudo cargar el panel de inteligencia farmacéutica.");
     } finally {
@@ -43,7 +54,7 @@ export default function PharmacyInsights() {
     }
   };
 
-  useEffect(() => { void load(); }, [days]);
+  useEffect(() => { void load(); }, [days, user?.role]);
 
   const metric = (label: string, value: string, detail: string, danger = false) => (
     <div className="rounded-2xl border border-ink-200 bg-white p-4">
@@ -99,6 +110,13 @@ export default function PharmacyInsights() {
               <tbody>{data.sales_by_currency.map(row => <tr key={row.currency} className="border-t border-ink-100"><td className="p-3 font-semibold">{row.currency}</td><td className="p-3">{row.sale_count}</td><td className="p-3">{row.gross_sales}</td><td className="p-3">{row.refunds}</td><td className="p-3 font-semibold">{row.net_sales}</td></tr>)}</tbody>
             </table></div>}
         </section>
+
+        {user?.role === "admin" && <section className="rounded-2xl border border-ink-200 bg-white overflow-hidden">
+          <div className="p-4 border-b border-ink-100"><h2 className="font-semibold">Auditoría de accesos farmacéuticos</h2><p className="text-xs text-ink-500">Solo eventos de acceso a información clínica; los identificadores de pacientes y datos de red están ocultos.</p></div>
+          {auditEvents.length === 0 ? <p className="p-4 text-sm text-ink-500">No hay eventos de acceso farmacéutico registrados.</p> :
+            <div className="overflow-x-auto"><table className="w-full text-sm"><thead className="bg-ink-50 text-left text-ink-500"><tr><th className="p-3">Fecha</th><th className="p-3">Usuario</th><th className="p-3">Acción</th><th className="p-3">Recurso</th><th className="p-3">Referencia</th></tr></thead>
+              <tbody>{auditEvents.map(event => <tr key={event.id} className="border-t border-ink-100"><td className="p-3">{new Date(event.created_at).toLocaleString()}</td><td className="p-3">{event.user_id ?? "—"}</td><td className="p-3">{event.action}</td><td className="p-3">{event.resource}</td><td className="p-3">{event.resource_id ?? "—"}</td></tr>)}</tbody></table></div>}
+        </section>}
 
         <section className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
           <div className="flex items-center gap-2 font-semibold text-amber-900"><ShieldCheck className="w-4 h-4" /> Alcance y limitaciones</div>
