@@ -5,7 +5,7 @@ This block adds operational intelligence, a privacy-minimized pharmacy PHI acces
 ## Intelligence
 - Tenant-scoped stock visibility from recorded batches.
 - Expired and 30-day expiry risk quantities, with product-level drill-down.
-- OTC receipt totals, returns, and net sales grouped by currency.
+- OTC receipt totals, returns, and net sales grouped by currency; refunds are included by return date even when the original sale predates the selected period.
 - Explicit reporting limitations: no implicit reorder threshold, no certified fiscal invoice claims, and products without batch records are excluded.
 
 ## Security and audit
