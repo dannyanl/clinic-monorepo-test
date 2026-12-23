@@ -188,7 +188,9 @@ def create_patient(payload: PatientCreate, request: Request, db: Session = Depen
                 if (home_tenant and current_tenant and home_tenant.network_id is not None
                         and home_tenant.network_id == current_tenant.network_id):
                     if membership:
-                        membership.status, membership.revoked_at, membership.source = "active", None, "network"
+                        membership.status, membership.revoked_at, membership.source = "active", None, ("home" if existing_patient.tenant_id == me.tenant_id else "network")
+                    if existing_patient.tenant_id == me.tenant_id:
+                        membership.is_primary = True
                     else:
                         db.add(PatientClinicMembership(
                             patient_id=existing_patient.id, tenant_id=me.tenant_id,
