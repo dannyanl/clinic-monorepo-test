@@ -88,6 +88,7 @@ class PatientRegisterRequest(BaseModel):
     tenant_id: int | None = None   # chosen clinic; can be left blank and assigned later
     dni: str | None = Field(default=None, max_length=40)
     country_code: str | None = Field(default=None, min_length=2, max_length=2)
+    identity_country_code: str | None = Field(default=None, min_length=2, max_length=2)
     birth_date: date | None = None
 
 
@@ -174,10 +175,10 @@ def register_patient(request: Request, payload: PatientRegisterRequest,
                      background: BackgroundTasks, db: Session = Depends(get_db)):
     """Patient self-registration — can choose a clinic at signup."""
     _ensure_public_registration_enabled(db)
-    if payload.dni and payload.country_code:
+    if payload.dni and payload.identity_country_code:
         possible_duplicate = db.query(Patient).join(User).filter(
             func.lower(Patient.dni) == payload.dni.strip().lower(),
-            func.upper(Patient.country_code) == payload.country_code.strip().upper(),
+            func.upper(Patient.identity_country_code) == payload.identity_country_code.strip().upper(),
             Patient.deleted_at.is_(None),
             User.deleted_at.is_(None),
         ).first()
@@ -209,6 +210,7 @@ def register_patient(request: Request, payload: PatientRegisterRequest,
     patient = Patient(
         user_id=user.id, tenant_id=tenant_id, dni=payload.dni,
         country_code=payload.country_code.strip().upper() if payload.country_code else None,
+        identity_country_code=payload.identity_country_code.strip().upper() if payload.identity_country_code else None,
         birth_date=payload.birth_date,
     )
     db.add(patient)
