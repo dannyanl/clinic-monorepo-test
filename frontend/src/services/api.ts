@@ -21,10 +21,24 @@ function processQueue(error: unknown, token: string | null) {
   failedQueue = [];
 }
 
+function tenantSlugFromToken(token: string): string | null {
+  try {
+    const encoded = token.split(".")[1]?.replace(/-/g, "+").replace(/_/g, "/");
+    if (!encoded) return null;
+    const payload = JSON.parse(atob(encoded));
+    return typeof payload.ts === "string" ? payload.ts : null;
+  } catch {
+    return null;
+  }
+}
+
 api.interceptors.request.use((config) => {
   const { accessToken, activeTenantSlug } = useAuthStore.getState();
-  if (accessToken) config.headers.Authorization = `Bearer ${accessToken}`;
-  if (activeTenantSlug) config.headers["X-Tenant-Slug"] = activeTenantSlug;
+  if (accessToken) {
+    config.headers.Authorization = `Bearer ${accessToken}`;
+    const tenantSlug = activeTenantSlug ?? tenantSlugFromToken(accessToken);
+    if (tenantSlug) config.headers["X-Tenant-Slug"] = tenantSlug;
+  }
   return config;
 });
 
