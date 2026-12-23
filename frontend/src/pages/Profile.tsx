@@ -2,13 +2,12 @@ import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { User, Lock, Phone, Mail, CheckCircle, Building2, ArrowRightLeft } from "lucide-react";
 
-import { updateMe, changePassword } from "../services/auth";
+import { updateMe, changePassword, getMe } from "../services/auth";
 import { useAuthStore } from "../store/authStore";
 import { getAllClinics } from "../services/clinics";
 import {
   activatePatientClinic, getMyPatientClinics, linkPatientClinic,
 } from "../services/patientClinics";
-import { getMe } from "../services/auth";
 
 export default function Profile() {
   const user = useAuthStore((s) => s.user);
