@@ -70,6 +70,11 @@ def pharmacy_dashboard(
             func.min(case((PharmacyBatch.expires_on >= today, PharmacyBatch.expires_on), else_=None)).label("next_expiry"),
         )
         .join(PharmacyBatch, PharmacyBatch.product_id == PharmacyProduct.id)
+        .join(
+            PharmacyWarehouse,
+            (PharmacyBatch.warehouse_id == PharmacyWarehouse.id)
+            & (PharmacyWarehouse.tenant_id == tenant_id),
+        )
         .filter(
             PharmacyProduct.tenant_id == tenant_id,
             PharmacyBatch.tenant_id == tenant_id,
@@ -106,7 +111,7 @@ def pharmacy_dashboard(
             })
 
     date_from = today - timedelta(days=days - 1)
-    sales_rows = (
+    sales_query = (
         db.query(
             PharmacySale.currency,
             func.count(PharmacySale.id).label("sale_count"),
@@ -135,8 +140,10 @@ def pharmacy_dashboard(
             func.date(PharmacySaleReturn.created_at) <= today,
         )
         .group_by(PharmacySale.currency)
-        .all()
     )
+    if warehouse_id is not None:
+        refunds_query = refunds_query.filter(PharmacySale.warehouse_id == warehouse_id)
+    refunds_rows = refunds_query.all()
     refunds = {row.currency: _decimal(row.refunds) for row in refunds_rows}
     sales = []
     for row in sales_rows:
