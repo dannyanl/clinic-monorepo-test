@@ -1,5 +1,6 @@
 """Tenant-scoped pharmacy catalogue; inventory and dispensing are separate workflows."""
 from typing import Literal
+from decimal import Decimal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import false, or_
@@ -91,6 +92,9 @@ class ProductOut(BaseModel):
     antibiotic: bool
     biologic: bool
     medical_device_class: str | None
+    retail_price: Decimal
+    retail_currency: str
+    retail_tax_rate: Decimal
     is_active: bool
     model_config = ConfigDict(from_attributes=True)
 

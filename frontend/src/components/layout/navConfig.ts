@@ -14,6 +14,7 @@ export const getNavItems = (role: string) => {
       { to: "/pharmacy/inventory", label: "Pharmacy inventory", roles: ["admin","pharmacist"] },
       { to: "/pharmacy/prescriptions", label: "Prescriptions and dispensing", roles: ["admin","doctor","pharmacist"] },
       { to: "/pharmacy/administrations", label: "Medication administration (MAR)", roles: ["admin","doctor","nurse","pharmacist"] },
+      { to: "/pharmacy/pos", label: "Pharmacy point of sale", roles: ["admin","pharmacist"] },
       { to: "/insurance", label: "Insurance", roles: ["admin","receptionist","patient"] },
       { to: "/payments", label: "Payments", roles: ["admin","receptionist","patient"] },
       { to: "/reports", label: "Reports", roles: ["admin","receptionist"] },

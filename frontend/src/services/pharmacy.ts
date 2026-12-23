@@ -6,9 +6,9 @@ export interface PharmacyProduct {
  marketing_authorization_holder?:string|null; therapeutic_class?:string|null; product_kind:string;
  sale_condition:string; jurisdiction_code:string; regulatory_code?:string|null;
  storage_conditions?:string|null; requires_prescription:boolean; controlled_substance:boolean;
- antibiotic:boolean; biologic:boolean; medical_device_class?:string|null; is_active:boolean;
+ antibiotic:boolean; biologic:boolean; medical_device_class?:string|null; retail_price:string; retail_currency:string; retail_tax_rate:string; is_active:boolean;
 }
-export type PharmacyProductInput = Omit<PharmacyProduct,"id"|"is_active">;
+export type PharmacyProductInput = Omit<PharmacyProduct,"id"|"is_active"|"retail_price"|"retail_currency"|"retail_tax_rate">;
 export const listPharmacyProducts=(q?:string)=>api.get<PharmacyProduct[]>("/pharmacy/catalog",{params:q?{q}:{}}).then(r=>r.data);
 export const createPharmacyProduct=(data:PharmacyProductInput)=>api.post<PharmacyProduct>("/pharmacy/catalog",data).then(r=>r.data);
 
@@ -57,3 +57,34 @@ export const createPharmacyAdministration=(data:{
  reason?:string; notes?:string; inpatient_admission_id?:number; emergency_visit_id?:number;
  surgical_case_id?:number; witness_id?:number; client_request_id?:string;
 })=>api.post<PharmacyAdministration>("/pharmacy/administrations",data).then(r=>r.data);
+
+export interface PharmacyCashSession {
+ id:number; session_number:string; warehouse_id:number; currency:string; status:string;
+ opening_amount:string; closing_amount:string; expected_cash:string; cash_received:string;
+ cash_refunded:string; opened_at:string; closed_at?:string|null;
+}
+export interface PharmacySaleLine {
+ id:number; product_id:number; product_name:string; sku:string; batch_id:number;
+ quantity:string; returned_quantity:string; unit_price:string; tax_rate:string; line_total:string;
+}
+export interface PharmacySale {
+ id:number; sale_number:string; status:string; currency:string; patient_id?:number|null;
+ customer_name?:string|null; subtotal:string; tax_total:string; total:string; amount_paid:string;
+ created_at:string; lines:PharmacySaleLine[]; payments:any[]; returns:any[];
+}
+export const listPharmacyCashSessions=(status?:string)=>
+ api.get<PharmacyCashSession[]>("/pharmacy/pos/cash-sessions",{params:status?{status}:{}}).then(r=>r.data);
+export const openPharmacyCashSession=(data:{session_number:string;warehouse_id:number;currency:string;opening_amount:string})=>
+ api.post<PharmacyCashSession>("/pharmacy/pos/cash-sessions",data).then(r=>r.data);
+export const closePharmacyCashSession=(id:number,data:{closing_amount:string;closing_notes?:string})=>
+ api.post<PharmacyCashSession>("/pharmacy/pos/cash-sessions/"+id+"/close",data).then(r=>r.data);
+export const setPharmacyRetailPrice=(id:number,data:{retail_price:string;retail_currency:string;retail_tax_rate:string})=>
+ api.post("/pharmacy/pos/prices/"+id,data).then(r=>r.data);
+export const listPharmacySales=()=>api.get<PharmacySale[]>("/pharmacy/pos/sales").then(r=>r.data);
+export const createPharmacySale=(data:any)=>api.post<PharmacySale>("/pharmacy/pos/sales",data).then(r=>r.data);
+export const returnPharmacySale=(id:number,data:any)=>api.post("/pharmacy/pos/sales/"+id+"/returns",data).then(r=>r.data);
+
+export const getPharmacyProfitability=(params?:{date_from?:string;date_to?:string})=>api.get<any>("/pharmacy/pos/reports/profitability",{params}).then(r=>r.data);
+
+export const getPharmacyJurisdiction=()=>api.get<{jurisdiction_code:string|null}>("/pharmacy/pos/jurisdiction").then(r=>r.data);
+export const setPharmacyJurisdiction=(jurisdiction_code:string)=>api.put("/pharmacy/pos/jurisdiction",{jurisdiction_code}).then(r=>r.data);

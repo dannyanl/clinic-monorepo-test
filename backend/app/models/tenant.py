@@ -24,6 +24,7 @@ class Tenant(Base):
     # Internationalization per tenant
     timezone = Column(String(64), nullable=False, server_default="UTC")
     default_currency = Column(String(8), nullable=False, server_default="USD")
+    pharmacy_jurisdiction_code = Column(String(8))
     default_lang = Column(String(8), nullable=False, server_default="en")
 
     # Branding

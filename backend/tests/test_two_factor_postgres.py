@@ -57,7 +57,7 @@ def test_postgres_migrations_reach_current_head():
         revision = db.execute(
             text("SELECT version_num FROM alembic_version")
         ).scalar_one()
-        assert revision == "0053_pharmacy_mar"
+        assert revision == "0055_pharm_return_cash"
 
         pharmacy_columns = {
             column["name"]
@@ -96,6 +96,19 @@ def test_postgres_migrations_reach_current_head():
             for column in inspect(db.get_bind()).get_columns("tenants")
         }
         assert "ai_phi_enabled" in tenant_columns
+
+        assert "pharmacy_jurisdiction_code" in tenant_columns
+        for table, required in {
+            "pharmacy_cash_sessions": {"tenant_id", "warehouse_id", "status", "currency", "opening_amount", "closing_amount"},
+            "pharmacy_sales": {"tenant_id", "cash_session_id", "sale_number", "currency", "total", "client_request_id"},
+            "pharmacy_sale_lines": {"tenant_id", "sale_id", "batch_id", "quantity", "unit_cost", "line_cost"},
+            "pharmacy_sale_payments": {"tenant_id", "sale_id", "amount", "method"},
+            "pharmacy_sale_returns": {"tenant_id", "sale_id", "cash_session_id", "return_number", "refund_total", "client_request_id"},
+            "pharmacy_sale_return_lines": {"tenant_id", "return_id", "sale_line_id", "quantity", "refund_amount"},
+        }.items():
+            actual = {column["name"] for column in inspect(db.get_bind()).get_columns(table)}
+            assert required <= actual
+
 
         pathology_case_columns = {
             column["name"]
