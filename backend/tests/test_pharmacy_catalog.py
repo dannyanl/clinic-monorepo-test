@@ -2,7 +2,7 @@ import os
 from uuid import uuid4
 
 from app.database.database import SessionLocal
-from app.models import Tenant, User
+from app.models import PharmacyProduct, Tenant, User
 
 
 def headers(token):
@@ -46,9 +46,20 @@ def test_pharmacy_catalog_create_search_and_archive(client, admin_token):
         assert created.status_code == 201, created.text
         product = created.json()
         assert product["generic_name"] == "Paracetamol"
+        db = SessionLocal()
+        try:
+            stored = db.get(PharmacyProduct, product["id"])
+            owner = db.query(User).filter(User.email == os.environ["FIRST_ADMIN_EMAIL"]).one()
+            diagnostics = {
+                "stored_tenant_id": stored.tenant_id if stored else None,
+                "admin_tenant_id": owner.tenant_id,
+                "tenant_status": db.get(Tenant, owner.tenant_id).status if owner.tenant_id else None,
+            }
+        finally:
+            db.close()
         baseline = client.get("/api/v1/pharmacy/catalog", headers=headers(admin_token))
         assert baseline.status_code == 200
-        assert any(row["id"] == product["id"] for row in baseline.json()), f"Unfiltered list returned {baseline.json()}; created product={product}"
+        assert any(row["id"] == product["id"] for row in baseline.json()), f"Unfiltered list returned {baseline.json()}; created product={product}; context={diagnostics}"
         found = client.get("/api/v1/pharmacy/catalog", headers=headers(admin_token), params={"q": "Paracetamol"})
         assert found.status_code == 200
         assert any(row["id"] == product["id"] for row in found.json()), f"Search returned {found.json()}; created product={product}"
