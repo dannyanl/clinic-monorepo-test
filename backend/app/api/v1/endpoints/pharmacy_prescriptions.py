@@ -5,12 +5,13 @@ not a comprehensive drug-interaction database and never replace clinical review.
 """
 import json
 import re
-from datetime import date, datetime, timezone
+from datetime import date
 from decimal import Decimal
 from itertools import combinations
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.v1.dependencies.auth import get_current_active_user, require_permission
@@ -113,33 +114,40 @@ class DispenseIn(BaseModel):
 
 
 @router.get("/prescriptions", dependencies=[RX_READ])
-def list_prescriptions(status: str | None = None, patient_id: int | None = None,
+def list_prescriptions(request: Request, status: str | None = None, patient_id: int | None = None,
                        db: Session = Depends(get_db), user: User = Depends(get_current_active_user)):
     block_superadmin_phi(user)
-    q = db.query(PharmacyPrescription).filter(PharmacyPrescription.tenant_id == _tenant(user))
+    tenant_id = _tenant(user)
+    q = db.query(PharmacyPrescription).filter(PharmacyPrescription.tenant_id == tenant_id)
     if status:
         q = q.filter(PharmacyPrescription.status == status)
     if patient_id is not None:
         q = q.filter(PharmacyPrescription.patient_id == patient_id)
     rows = q.order_by(PharmacyPrescription.created_at.desc()).limit(300).all()
-    log_phi_batch(db, user_id=user.id, accesses=[{"tenant_id": tenant_id, "patient_id": rx.patient_id, "resource_id": rx.id} for rx in rows], action="view", resource="pharmacy_prescription", request=None)
+    log_phi_batch(db, user_id=user.id, accesses=[
+        {"tenant_id": tenant_id, "patient_id": rx.patient_id, "resource_id": rx.id} for rx in rows
+    ], action="view", resource="pharmacy_prescription", request=request)
     return [_rx_payload(rx, db) for rx in rows]
 
 
 @router.get("/prescriptions/{prescription_id}", dependencies=[RX_READ])
-def get_prescription(prescription_id: int, db: Session = Depends(get_db),
+def get_prescription(prescription_id: int, request: Request, db: Session = Depends(get_db),
                      user: User = Depends(get_current_active_user)):
+    block_superadmin_phi(user)
     rx = db.query(PharmacyPrescription).filter_by(
         id=prescription_id, tenant_id=_tenant(user)
     ).first()
     if not rx:
         raise HTTPException(404, "Prescription not found")
+    log_phi(db, user_id=user.id, patient_id=rx.patient_id, action="view",
+            resource="pharmacy_prescription", resource_id=rx.id, tenant_id=rx.tenant_id, request=request)
     return _rx_payload(rx, db)
 
 
 @router.post("/prescriptions", status_code=201, dependencies=[RX_WRITE])
 def create_prescription(payload: PrescriptionIn, request: Request,
                         db: Session = Depends(get_db), user: User = Depends(get_current_active_user)):
+    block_superadmin_phi(user)
     tenant_id = _tenant(user)
     patient = db.query(Patient).filter(
         Patient.id == payload.patient_id, Patient.tenant_id == tenant_id,
@@ -187,12 +195,12 @@ def create_prescription(payload: PrescriptionIn, request: Request,
         ))
     try:
         db.commit()
-    except Exception as exc:
+    except IntegrityError:
         db.rollback()
-        if "uq_pharmacy_rx_tenant_number" in str(exc):
-            raise HTTPException(409, "Prescription number already exists in this clinic")
-        raise
+        raise HTTPException(409, "Prescription number already exists in this clinic")
     db.refresh(rx)
+    log_phi(db, user_id=user.id, patient_id=rx.patient_id, action="edit",
+            resource="pharmacy_prescription", resource_id=rx.id, tenant_id=tenant_id, request=request)
     _audit(db, user, request, "pharmacy.prescription.issue", "pharmacy_prescription", rx.id)
     return _rx_payload(rx, db)
 
@@ -208,6 +216,7 @@ def list_interaction_rules(db: Session = Depends(get_db), user: User = Depends(g
              dependencies=[Depends(require_permission("pharmacy_prescriptions", "write", "admin"))])
 def create_interaction_rule(payload: InteractionRuleIn, request: Request,
                             db: Session = Depends(get_db), user: User = Depends(get_current_active_user)):
+    block_superadmin_phi(user)
     severity = payload.severity.strip().lower()
     if severity not in {"low", "moderate", "high", "contraindicated"}:
         raise HTTPException(422, "Unsupported interaction severity")
@@ -223,7 +232,7 @@ def create_interaction_rule(payload: InteractionRuleIn, request: Request,
     db.add(obj)
     try:
         db.commit()
-    except Exception:
+    except IntegrityError:
         db.rollback()
         raise HTTPException(409, "This interaction rule already exists")
     db.refresh(obj)
@@ -234,6 +243,7 @@ def create_interaction_rule(payload: InteractionRuleIn, request: Request,
 @router.post("/prescriptions/{prescription_id}/review", dependencies=[REVIEW])
 def review_prescription(prescription_id: int, payload: ReviewIn, request: Request,
                         db: Session = Depends(get_db), user: User = Depends(get_current_active_user)):
+    block_superadmin_phi(user)
     tenant_id = _tenant(user)
     rx = db.query(PharmacyPrescription).filter_by(
         id=prescription_id, tenant_id=tenant_id
@@ -257,15 +267,16 @@ def review_prescription(prescription_id: int, payload: ReviewIn, request: Reques
         if not product:
             continue
         ingredient = product.active_ingredient or product.generic_name or product.name
-        ingredients.append((item, product, _normal(ingredient)))
-        if any(token in _normal(ingredient) or _normal(ingredient) in token for token in allergy_tokens):
+        normalized = _normal(ingredient)
+        ingredients.append((item, product, normalized))
+        if any(token == normalized or token in normalized or normalized in token for token in allergy_tokens):
             findings.append({"type": "possible_allergy_match", "severity": "contraindicated",
                 "product_id": product.id, "ingredient": ingredient,
-                "detail": "Possible match against the patient's recorded allergy text; clinician confirmation required."})
+                "detail": "Possible match against the patient's recorded allergy text; prescriber confirmation is required."})
     rules = db.query(PharmacyInteractionRule).filter_by(tenant_id=tenant_id, is_active=1).all()
-    for (left, lp, li), (right, rp, ri) in combinations(ingredients, 2):
-        pair = "|".join(sorted([li, ri]))
-        rule = next((r for r in rules if r.ingredient_pair == pair), None)
+    rule_map = {r.ingredient_pair: r for r in rules}
+    for (_left, lp, li), (_right, rp, ri) in combinations(ingredients, 2):
+        rule = rule_map.get("|".join(sorted([li, ri])))
         if rule:
             findings.append({"type": "configured_interaction", "severity": rule.severity,
                 "product_ids": [lp.id, rp.id], "ingredients": [rule.ingredient_a, rule.ingredient_b],
@@ -273,40 +284,48 @@ def review_prescription(prescription_id: int, payload: ReviewIn, request: Reques
     hard = any(f["severity"] in {"high", "contraindicated"} for f in findings)
     warnings = bool(findings)
     if hard:
-        status = "blocked"
+        review_status = "blocked"
     elif warnings and not payload.acknowledge_warnings:
-        status = "needs_acknowledgement"
+        review_status = "needs_acknowledgement"
     elif warnings:
         if not payload.override_note or len(payload.override_note.strip()) < 8:
             raise HTTPException(422, "A pharmacist note is required to acknowledge warnings")
-        status = "reviewed_with_warnings"
+        review_status = "reviewed_with_warnings"
     else:
-        status = "cleared"
+        review_status = "cleared"
     review = PharmacyPrescriptionReview(
         tenant_id=tenant_id, prescription_id=rx.id, reviewer_id=user.id,
-        status=status, findings_json=json.dumps(findings, ensure_ascii=False),
+        status=review_status, findings_json=json.dumps(findings, ensure_ascii=False),
         acknowledged_warnings=int(bool(warnings and payload.acknowledge_warnings and not hard)),
         override_note=payload.override_note.strip() if payload.override_note else None,
     )
     db.add(review)
     db.commit()
+    log_phi(db, user_id=user.id, patient_id=rx.patient_id, action="edit",
+            resource="pharmacy_prescription_review", resource_id=review.id,
+            tenant_id=tenant_id, request=request)
     _audit(db, user, request, "pharmacy.prescription.review", "pharmacy_prescription", rx.id,
-           {"review_status": status, "finding_count": len(findings)})
-    return {"id": review.id, "prescription_id": rx.id, "status": status,
+           {"review_status": review_status, "finding_count": len(findings)})
+    return {"id": review.id, "prescription_id": rx.id, "status": review_status,
             "findings": findings, "acknowledged_warnings": bool(review.acknowledged_warnings),
             "reviewed_at": review.created_at}
 
 
 @router.get("/prescriptions/{prescription_id}/reviews", dependencies=[REVIEW])
-def list_prescription_reviews(prescription_id: int, db: Session = Depends(get_db),
+def list_prescription_reviews(prescription_id: int, request: Request, db: Session = Depends(get_db),
                               user: User = Depends(get_current_active_user)):
+    block_superadmin_phi(user)
     tenant_id = _tenant(user)
-    if not db.query(PharmacyPrescription.id).filter_by(id=prescription_id, tenant_id=tenant_id).first():
+    rx = db.query(PharmacyPrescription).filter_by(id=prescription_id, tenant_id=tenant_id).first()
+    if not rx:
         raise HTTPException(404, "Prescription not found")
     rows = db.query(PharmacyPrescriptionReview).filter_by(
         prescription_id=prescription_id, tenant_id=tenant_id
     ).order_by(PharmacyPrescriptionReview.created_at.desc()).all()
-    log_phi(db, user_id=user.id, patient_id=rx.patient_id, action="view", resource="pharmacy_prescription_reviews", resource_id=prescription_id, tenant_id=tenant_id)\n    return [{"id": r.id, "status": r.status, "findings": json.loads(r.findings_json),
+    log_phi(db, user_id=user.id, patient_id=rx.patient_id, action="view",
+            resource="pharmacy_prescription_reviews", resource_id=prescription_id,
+            tenant_id=tenant_id, request=request)
+    return [{"id": r.id, "status": r.status, "findings": json.loads(r.findings_json),
              "acknowledged_warnings": bool(r.acknowledged_warnings),
              "override_note": r.override_note, "reviewer_id": r.reviewer_id,
              "created_at": r.created_at} for r in rows]
@@ -315,14 +334,21 @@ def list_prescription_reviews(prescription_id: int, db: Session = Depends(get_db
 @router.post("/dispenses", status_code=201, dependencies=[DISPENSE])
 def dispense_prescription(payload: DispenseIn, request: Request,
                           db: Session = Depends(get_db), user: User = Depends(get_current_active_user)):
+    block_superadmin_phi(user)
     tenant_id = _tenant(user)
-    first_item = db.query(PharmacyPrescriptionItem).filter_by(
-        id=payload.items[0].prescription_item_id, tenant_id=tenant_id
-    ).first()
-    if not first_item:
+    item_ids = [line.prescription_item_id for line in payload.items]
+    if len(item_ids) != len(set(item_ids)):
+        raise HTTPException(422, "Duplicate prescription item lines are not allowed")
+    items = {i.id: i for i in db.query(PharmacyPrescriptionItem).filter(
+        PharmacyPrescriptionItem.id.in_(item_ids), PharmacyPrescriptionItem.tenant_id == tenant_id
+    ).with_for_update().all()}
+    if len(items) != len(item_ids):
         raise HTTPException(404, "Prescription item not found")
+    prescription_ids = {i.prescription_id for i in items.values()}
+    if len(prescription_ids) != 1:
+        raise HTTPException(422, "A dispense operation can only contain one prescription")
     rx = db.query(PharmacyPrescription).filter_by(
-        id=first_item.prescription_id, tenant_id=tenant_id
+        id=next(iter(prescription_ids)), tenant_id=tenant_id
     ).with_for_update().first()
     if not rx or rx.status not in {"issued", "partially_dispensed"}:
         raise HTTPException(404, "Active prescription not found")
@@ -338,16 +364,6 @@ def dispense_prescription(payload: DispenseIn, request: Request,
     ).first()
     if not warehouse:
         raise HTTPException(404, "Warehouse not found")
-    item_ids = [line.prescription_item_id for line in payload.items]
-    if len(item_ids) != len(set(item_ids)):
-        raise HTTPException(422, "Duplicate prescription item lines are not allowed")
-    items = {i.id: i for i in db.query(PharmacyPrescriptionItem).filter(
-        PharmacyPrescriptionItem.id.in_(item_ids),
-        PharmacyPrescriptionItem.prescription_id == rx.id,
-        PharmacyPrescriptionItem.tenant_id == tenant_id,
-    ).with_for_update().all()}
-    if len(items) != len(item_ids):
-        raise HTTPException(404, "Prescription item not found")
     dispense = PharmacyDispense(tenant_id=tenant_id, prescription_id=rx.id,
         warehouse_id=warehouse.id, dispensed_by=user.id, notes=payload.notes)
     db.add(dispense)
@@ -357,6 +373,7 @@ def dispense_prescription(payload: DispenseIn, request: Request,
         max_total = Decimal(item.quantity_prescribed) * (item.refills_allowed + 1)
         remaining = max_total - Decimal(item.quantity_dispensed)
         if requested.quantity > remaining:
+            db.rollback()
             raise HTTPException(409, "Requested quantity exceeds the remaining prescription allowance")
         batches = db.query(PharmacyBatch).filter(
             PharmacyBatch.tenant_id == tenant_id,
@@ -367,6 +384,7 @@ def dispense_prescription(payload: DispenseIn, request: Request,
         ).order_by(PharmacyBatch.expires_on.asc(), PharmacyBatch.id.asc()).with_for_update().all()
         available = sum((Decimal(b.quantity) for b in batches), Decimal("0"))
         if available < requested.quantity:
+            db.rollback()
             raise HTTPException(409, "Insufficient unexpired stock for one or more products")
         remaining_to_allocate = requested.quantity
         for batch in batches:
@@ -400,9 +418,13 @@ def dispense_prescription(payload: DispenseIn, request: Request,
         db.rollback()
         raise HTTPException(409, "Dispensing could not be committed; inventory was not changed")
     db.refresh(dispense)
-    log_phi(db, user_id=user.id, patient_id=rx.patient_id, action="edit", resource="pharmacy_dispense", resource_id=dispense.id, tenant_id=tenant_id, request=request)\n    _audit(db, user, request, "pharmacy.prescription.dispense", "pharmacy_dispense", dispense.id,
+    log_phi(db, user_id=user.id, patient_id=rx.patient_id, action="edit",
+            resource="pharmacy_dispense", resource_id=dispense.id,
+            tenant_id=tenant_id, request=request)
+    _audit(db, user, request, "pharmacy.prescription.dispense", "pharmacy_dispense", dispense.id,
            {"prescription_id": rx.id, "line_count": len(payload.items)})
+    lines = db.query(PharmacyDispenseLine).filter_by(dispense_id=dispense.id).all()
     return {"id": dispense.id, "prescription_id": rx.id, "status": dispense.status,
             "dispensed_at": dispense.dispensed_at, "prescription_status": rx.status,
-            "lines": [{"prescription_item_id": l.prescription_item_id, "batch_id": l.batch_id,
-                       "quantity": str(l.quantity)} for l in db.query(PharmacyDispenseLine).filter_by(dispense_id=dispense.id).all()]}
+            "lines": [{"prescription_item_id": line.prescription_item_id, "batch_id": line.batch_id,
+                       "quantity": str(line.quantity)} for line in lines]}
