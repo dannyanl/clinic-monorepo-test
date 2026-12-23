@@ -77,12 +77,26 @@ def get_current_user(
             patient = db.query(Patient).filter(
                 Patient.user_id == user.id, Patient.deleted_at.is_(None)
             ).first()
-            membership = db.query(PatientClinicMembership.id).filter(
+            membership = db.query(PatientClinicMembership).filter(
                 PatientClinicMembership.patient_id == patient.id if patient else False,
                 PatientClinicMembership.tenant_id == expected_tenant_id,
-                PatientClinicMembership.status == "active",
             ).first()
-            if not selected_tenant or selected_tenant.status != "active" or not membership:
+            if (not membership and patient and patient.tenant_id == expected_tenant_id
+                    and selected_tenant and selected_tenant.status == "active"):
+                # Compatibility for legacy/imported patient rows created before
+                # membership records existed. This only restores the exact home
+                # clinic link; it never grants access to another tenant.
+                membership = PatientClinicMembership(
+                    patient_id=patient.id,
+                    tenant_id=expected_tenant_id,
+                    status="active",
+                    source="home",
+                    is_primary=True,
+                )
+                db.add(membership)
+                db.commit()
+            if (not selected_tenant or selected_tenant.status != "active"
+                    or not membership or membership.status != "active"):
                 raise HTTPException(status.HTTP_403_FORBIDDEN, "No active patient membership in selected clinic")
             set_committed_value(user, "tenant_id", expected_tenant_id)
         request.state.tenant_id = expected_tenant_id
