@@ -7,6 +7,7 @@ import pytest
 from app.database.database import SessionLocal
 from app.models import (
     User, Tenant, PharmacyProduct, PharmacyWarehouse, PharmacyBatch, PHIAccessLog,
+    PharmacyCashSession, PharmacySale, PharmacySaleReturn,
 )
 
 
@@ -215,3 +216,54 @@ def test_pharmacy_insights_rejects_foreign_warehouse_filter(client, admin_token)
         headers=_headers(admin_token),
     )
     assert response.status_code == 404
+
+
+def test_pharmacy_insights_includes_refunds_without_sales_in_period(client, admin_token):
+    db = SessionLocal()
+    try:
+        user = db.query(User).filter(User.email == __import__("os").environ["FIRST_ADMIN_EMAIL"]).one()
+        warehouse = PharmacyWarehouse(
+            tenant_id=user.tenant_id, code="REF-" + uuid4().hex[:8],
+            name="Synthetic returns warehouse",
+        )
+        db.add(warehouse)
+        db.flush()
+        session = PharmacyCashSession(
+            tenant_id=user.tenant_id, warehouse_id=warehouse.id,
+            session_number="REF-" + uuid4().hex[:8], currency="USD",
+            opening_amount=Decimal("0"), closing_amount=Decimal("0"),
+            opened_by_id=user.id, status="closed",
+        )
+        db.add(session)
+        db.flush()
+        sale = PharmacySale(
+            tenant_id=user.tenant_id, warehouse_id=warehouse.id,
+            cash_session_id=session.id, sale_number="OLD-" + uuid4().hex[:8],
+            currency="USD", status="partially_refunded",
+            subtotal=Decimal("20"), tax_total=Decimal("0"), discount_total=Decimal("0"),
+            total=Decimal("20"), amount_paid=Decimal("20"), cashier_id=user.id,
+            created_at=__import__("datetime").datetime.now() - timedelta(days=40),
+        )
+        db.add(sale)
+        db.flush()
+        db.add(PharmacySaleReturn(
+            tenant_id=user.tenant_id, sale_id=sale.id,
+            return_number="RET-" + uuid4().hex[:8],
+            client_request_id="req-" + uuid4().hex[:12],
+            refund_total=Decimal("5"), reason="Synthetic refund after period sale",
+            refund_method="other", processed_by_id=user.id,
+        ))
+        db.commit()
+    finally:
+        db.close()
+
+    response = client.get(
+        "/api/v1/pharmacy/insights/dashboard?days=30",
+        headers=_headers(admin_token),
+    )
+    assert response.status_code == 200, response.text
+    usd = next(row for row in response.json()["sales_by_currency"] if row["currency"] == "USD")
+    assert usd["sale_count"] == 0
+    assert usd["gross_sales"] == "0"
+    assert usd["refunds"] == "5.00"
+    assert usd["net_sales"] == "-5.00"
