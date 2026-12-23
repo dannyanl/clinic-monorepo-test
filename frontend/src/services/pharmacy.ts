@@ -38,3 +38,5 @@ export const listPharmacyPrescriptionReviews=(id:number)=>api.get<any[]>("/pharm
 export const createPharmacyDispense=(data:any)=>api.post("/pharmacy/dispenses",data).then(r=>r.data);
 export const listPharmacyInteractionRules=()=>api.get<any[]>("/pharmacy/interaction-rules").then(r=>r.data);
 export const createPharmacyInteractionRule=(data:any)=>api.post("/pharmacy/interaction-rules",data).then(r=>r.data);
+
+export const listPharmacyDispenses=()=>api.get<any[]>("/pharmacy/dispenses").then(r=>r.data);
