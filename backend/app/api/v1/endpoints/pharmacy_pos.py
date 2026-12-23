@@ -336,7 +336,8 @@ def return_sale(sale_id:int,payload:ReturnIn,request:Request,db:Session=Depends(
     if payload.refund_method not in {"cash","card","bank_transfer","online","other"}:raise HTTPException(422,"Unsupported refund method")
     prior=db.query(PharmacySaleReturn).filter_by(tenant_id=_tenant(user),client_request_id=payload.client_request_id).first()
     if prior:
-        if prior.sale_id != sale_id:raise HTTPException(409,"Idempotency key was already used for a different return")
+        if prior.sale_id != sale_id or not _return_matches_request(prior, payload, db):
+            raise HTTPException(409,"Idempotency key was already used with a different return payload")
         return {"id":prior.id,"return_number":prior.return_number,"sale_id":prior.sale_id,"refund_total":str(prior.refund_total),"refund_method":prior.refund_method,"restocked":False,"reason":prior.reason,"created_at":prior.created_at}
     sale=db.query(PharmacySale).filter_by(id=sale_id,tenant_id=tenant_id).with_for_update().first()
     if not sale or sale.status in {"void","refunded"}:raise HTTPException(404 if not sale else 409,"Sale is unavailable for returns")
@@ -369,6 +370,8 @@ def return_sale(sale_id:int,payload:ReturnIn,request:Request,db:Session=Depends(
         db.rollback()
         prior=db.query(PharmacySaleReturn).filter_by(tenant_id=tenant_id,client_request_id=payload.client_request_id).first()
         if prior and prior.sale_id==sale_id:
+            if not _return_matches_request(prior, payload, db):
+                raise HTTPException(409,"Idempotency key was already used with a different return payload")
             return {"id":prior.id,"return_number":prior.return_number,"sale_id":prior.sale_id,"refund_total":str(prior.refund_total),"refund_method":prior.refund_method,"restocked":False,"reason":prior.reason,"created_at":prior.created_at}
         raise HTTPException(409,"Return request conflicted; verify the result before retrying")
     db.refresh(ret)
