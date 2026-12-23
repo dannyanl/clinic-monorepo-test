@@ -52,6 +52,7 @@ export default {
   'nav.payments': 'Paiements',
   'nav.insurance': 'Assurances',
   'nav.pharmacy': 'Pharmacie clinique',
+  'nav.pharmacy_inventory': 'Stock pharmaceutique',
   'nav.inventory': 'Inventaire',
   'nav.reports': 'Rapports',
   'nav.admin': 'Administration',
