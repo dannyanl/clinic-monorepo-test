@@ -66,6 +66,7 @@ def pharmacy_dashboard(
         .filter(
             PharmacyProduct.tenant_id == tenant_id,
             PharmacyBatch.tenant_id == tenant_id,
+            PharmacyBatch.quantity > 0,
         )
     )
     if warehouse_id is not None:
