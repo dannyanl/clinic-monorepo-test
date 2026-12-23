@@ -92,7 +92,7 @@ def test_cash_refund_is_reconciled_to_receiving_session_not_original_sale_sessio
 
     db = TestingSession()
     try:
-        user = db.query(User).filter(User.email == "admin@clinic.app").one()
+        user = db.query(User).filter(User.role == "admin").first()
         warehouse = PharmacyWarehouse(
             tenant_id=user.tenant_id,
             code="POS-" + uuid4().hex[:8],
@@ -174,7 +174,7 @@ def test_pharmacy_pos_cash_sessions_do_not_leak_other_tenants(client, admin_toke
 
     db = TestingSession()
     try:
-        user = db.query(User).filter(User.email == "admin@clinic.app").one()
+        user = db.query(User).filter(User.role == "admin").first()
         other_tenant = Tenant(
             slug="pos-isolation-" + uuid4().hex[:10],
             name="POS isolation test clinic",
@@ -224,7 +224,7 @@ def test_cash_returns_use_current_open_session_and_cumulative_rounding(client, a
 
     db = TestingSession()
     try:
-        user = db.query(User).filter(User.email == "admin@clinic.app").one()
+        user = db.query(User).filter(User.role == "admin").first()
         warehouse = PharmacyWarehouse(
             tenant_id=user.tenant_id, code="RET-" + uuid4().hex[:8],
             name="Cash return integration warehouse",
