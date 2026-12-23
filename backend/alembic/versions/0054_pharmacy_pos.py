@@ -9,6 +9,8 @@ depends_on = None
 
 
 def upgrade():
+    with op.batch_alter_table("tenants") as batch_op:
+        batch_op.add_column(sa.Column("pharmacy_jurisdiction_code", sa.String(8), nullable=True))
     with op.batch_alter_table("pharmacy_products") as batch_op:
         batch_op.add_column(sa.Column("retail_price", sa.Numeric(14, 4), nullable=False, server_default="0"))
         batch_op.add_column(sa.Column("retail_currency", sa.String(3), nullable=False, server_default="USD"))
@@ -149,6 +151,8 @@ def upgrade():
 
 def downgrade():
     op.execute(sa.text("DELETE FROM role_permissions WHERE resource = 'pharmacy_pos'"))
+    with op.batch_alter_table("tenants") as batch_op:
+        batch_op.drop_column("pharmacy_jurisdiction_code")
     op.drop_index("ix_pharmacy_sale_return_lines_return_id", table_name="pharmacy_sale_return_lines")
     op.drop_index("ix_pharmacy_sale_return_lines_tenant_id", table_name="pharmacy_sale_return_lines")
     op.drop_table("pharmacy_sale_return_lines")
