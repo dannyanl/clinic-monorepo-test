@@ -46,7 +46,8 @@ def test_same_network_patient_identity_is_visible_in_every_network_clinic(client
     db = SessionLocal()
     try:
         owner = db.query(User).filter(User.email == "admin@clinic.app").one()
-        home = db.get(Tenant, owner.tenant_id)
+        home_tenant_id = owner.tenant_id
+        home = db.get(Tenant, home_tenant_id)
         original_network_id = home.network_id
         network = TenantNetwork(name=f"Network {uuid4().hex[:8]}")
         db.add(network)
@@ -104,7 +105,7 @@ def test_same_network_patient_identity_is_visible_in_every_network_clinic(client
     # test cases that use the session-scoped database.
     cleanup = SessionLocal()
     try:
-        bootstrap = cleanup.get(Tenant, owner.tenant_id)
+        bootstrap = cleanup.get(Tenant, home_tenant_id)
         if bootstrap:
             bootstrap.network_id = original_network_id
         cleanup.query(PatientClinicMembership).filter(
