@@ -132,6 +132,33 @@ def _sale_out(sale: PharmacySale, db: Session) -> dict:
           "refund_method":r.refund_method,"reason":r.reason,"created_at":r.created_at} for r in returns]}
 
 
+def _sale_matches_request(sale: PharmacySale, payload: SaleIn, db: Session) -> bool:
+    if (sale.cash_session_id != payload.cash_session_id or sale.patient_id != payload.patient_id
+        or sale.customer_name != payload.customer_name or sale.customer_reference != payload.customer_reference
+        or sale.notes != payload.notes):
+        return False
+    stored_lines = db.query(PharmacySaleLine).filter_by(tenant_id=sale.tenant_id, sale_id=sale.id).all()
+    stored_qty = {}
+    for line in stored_lines:
+        stored_qty[line.product_id] = stored_qty.get(line.product_id, Decimal("0")) + Decimal(str(line.quantity))
+    requested_qty = {line.product_id: line.quantity for line in payload.lines}
+    if stored_qty != requested_qty:
+        return False
+    stored_payments = db.query(PharmacySalePayment).filter_by(tenant_id=sale.tenant_id, sale_id=sale.id).order_by(PharmacySalePayment.id).all()
+    requested_payments = [(x.amount, x.method, x.reference) for x in payload.payments]
+    actual_payments = [(Decimal(str(x.amount)), x.method, x.reference) for x in stored_payments]
+    return actual_payments == requested_payments
+
+
+def _return_matches_request(ret: PharmacySaleReturn, payload: ReturnIn, db: Session) -> bool:
+    if ret.reason != payload.reason.strip() or ret.refund_method != payload.refund_method:
+        return False
+    stored = db.query(PharmacySaleReturnLine).filter_by(tenant_id=ret.tenant_id, return_id=ret.id).all()
+    actual = {(x.sale_line_id, Decimal(str(x.quantity))) for x in stored}
+    requested = {(x.sale_line_id, x.quantity) for x in payload.lines}
+    return actual == requested and len(actual) == len(payload.lines)
+
+
 @router.get("/jurisdiction",dependencies=[READ])
 def get_jurisdiction(db:Session=Depends(get_db),user:User=Depends(get_current_active_user)):
     tenant=db.get(Tenant,_tenant(user))
@@ -215,7 +242,7 @@ def list_sales(request:Request,limit:int=Query(default=100,ge=1,le=300),db:Sessi
 def create_sale(payload:SaleIn,request:Request,db:Session=Depends(get_db),user:User=Depends(get_current_active_user)):
     tenant_id=_tenant(user)
     prior=db.query(PharmacySale).filter_by(tenant_id=tenant_id,client_request_id=payload.client_request_id).first()
-    if prior:return _sale_out(prior,db)
+    if prior:\n        if not _sale_matches_request(prior,payload,db):raise HTTPException(409,"Idempotency key was already used with a different sale payload")\n        return _sale_out(prior,db)
     session=db.query(PharmacyCashSession).filter_by(id=payload.cash_session_id,tenant_id=tenant_id).with_for_update().first()
     if not session or session.status!="open":raise HTTPException(409,"An open cash session is required")
     if payload.patient_id is not None:
