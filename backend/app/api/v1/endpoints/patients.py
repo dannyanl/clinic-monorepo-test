@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session, joinedload
 
 from app.api.v1.dependencies.auth import get_current_active_user, require_permission
@@ -8,35 +8,43 @@ from app.core.security import hash_password
 from app.core.phi_audit import log_phi, log_phi_batch
 from app.core.tenant_guard import assert_own_tenant, block_superadmin_phi, tenant_scope_ids
 from app.database.database import get_db
-from app.models import Appointment, Doctor, MedicalRecord, Patient, RefreshToken, User
+from app.models import Appointment, Doctor, MedicalRecord, Patient, PatientClinicMembership, RefreshToken, Tenant, User
+from app.services.patient_identity_service import ensure_patient_clinic_memberships
 from app.schemas import AppointmentOut, PatientCreate, PatientOut, PatientUpdate
 from app.services.saas_billing_service import assert_plan_limit
 
 router = APIRouter()
 
 
-def _to_out(p: Patient) -> PatientOut:
+def _to_out(p: Patient, *, include_clinical: bool = True) -> PatientOut:
     return PatientOut(
-        id=p.id, user_id=p.user_id, dni=p.dni, birth_date=p.birth_date,
-        blood_type=p.blood_type, allergies=p.allergies, notes=p.notes,
+        id=p.id, user_id=p.user_id, dni=p.dni if include_clinical else None,
+        birth_date=p.birth_date,
+        blood_type=p.blood_type if include_clinical else None,
+        allergies=p.allergies if include_clinical else None,
+        notes=p.notes if include_clinical else None,
         full_name=p.user.full_name, email=p.user.email, phone=p.user.phone,
     )
 
 
 def _guard_patient(p: Patient, user: User, db: Session) -> None:
     """Raise 403 if patient doesn't belong to user's clinic chain or to the patient themselves."""
-    if (p.deleted_at is not None or not p.user
-            or p.user.deleted_at is not None
-            or p.user.tenant_id != p.tenant_id):
+    if (p.deleted_at is not None or not p.user or p.user.deleted_at is not None):
         raise HTTPException(404, "Patient not found")
     if user.role == Role.SUPERADMIN:
         block_superadmin_phi(user)
+    membership = db.query(PatientClinicMembership.id).filter(
+        PatientClinicMembership.patient_id == p.id,
+        PatientClinicMembership.tenant_id == user.tenant_id,
+        PatientClinicMembership.status == "active",
+    ).first()
     if user.role == Role.PATIENT:
-        if p.user_id != user.id or p.tenant_id != user.tenant_id:
+        if p.user_id != user.id or not membership:
             raise HTTPException(403, "Forbidden")
     else:
-        # Staff must be in same clinic chain.
-        assert_own_tenant(user, p.tenant_id, db)
+        assert_own_tenant(user, user.tenant_id, db)
+        if not membership:
+            raise HTTPException(404, "Patient not found")
         if user.role == Role.DOCTOR:
             doctor = db.query(Doctor).filter(
                 Doctor.user_id == user.id, Doctor.tenant_id == user.tenant_id
@@ -72,10 +80,14 @@ def list_patients(
         .filter(Patient.deleted_at.is_(None))
     )
     # Always apply the scope, including empty scope for unassigned staff.
-    query = query.filter(
-        Patient.tenant_id.in_(tenant_scope_ids(me, db)),
-        Patient.user.has(User.deleted_at.is_(None) & (User.tenant_id == Patient.tenant_id)),
-    )
+    query = query.join(
+        PatientClinicMembership,
+        PatientClinicMembership.patient_id == Patient.id,
+    ).filter(
+        PatientClinicMembership.tenant_id.in_(tenant_scope_ids(me, db)),
+        PatientClinicMembership.status == "active",
+        Patient.user.has(User.deleted_at.is_(None)),
+    ).distinct()
     if me.role == Role.DOCTOR:
         doctor = db.query(Doctor).filter(
             Doctor.user_id == me.id, Doctor.tenant_id == me.tenant_id
@@ -112,7 +124,6 @@ def get_me_patient(request: Request, db: Session = Depends(get_db), me: User = D
     block_superadmin_phi(me)
     p = db.query(Patient).options(joinedload(Patient.user)).filter(
         Patient.user_id == me.id,
-        Patient.tenant_id == me.tenant_id,
         Patient.deleted_at.is_(None),
     ).first()
     if not p:
@@ -146,12 +157,38 @@ def create_patient(payload: PatientCreate, request: Request, db: Session = Depen
     if me.tenant_id is None:
         raise HTTPException(403, "Clinic membership required")
     assert_plan_limit(db, me.tenant_id, "patients")
-    if db.query(User).filter(User.email == payload.email).first():
-        raise HTTPException(409, "Email in use")
+    existing_user = db.query(User).filter(func.lower(User.email) == str(payload.email).lower()).first()
+    if existing_user:
+        if existing_user.role == Role.PATIENT and existing_user.deleted_at is None:
+            existing_patient = db.query(Patient).filter(
+                Patient.user_id == existing_user.id, Patient.deleted_at.is_(None)
+            ).first()
+            home_tenant = db.get(Tenant, existing_user.tenant_id) if existing_user.tenant_id else None
+            current_tenant = db.get(Tenant, me.tenant_id)
+            if (existing_patient and home_tenant and current_tenant
+                    and home_tenant.network_id is not None
+                    and home_tenant.network_id == current_tenant.network_id):
+                membership = db.query(PatientClinicMembership).filter(
+                    PatientClinicMembership.patient_id == existing_patient.id,
+                    PatientClinicMembership.tenant_id == me.tenant_id,
+                ).first()
+                if membership and membership.status == "active":
+                    raise HTTPException(409, "Patient is already registered in this clinic")
+                if membership:
+                    membership.status, membership.revoked_at, membership.source = "active", None, "network"
+                else:
+                    db.add(PatientClinicMembership(
+                        patient_id=existing_patient.id, tenant_id=me.tenant_id,
+                        status="active", source="network", is_primary=False,
+                    ))
+                db.commit()
+                db.refresh(existing_patient)
+                return _to_out(existing_patient, include_clinical=False)
+        raise HTTPException(409, "Email in use. If this is an existing patient, they must link the clinic from their profile.")
     user = User(
         email=payload.email, full_name=payload.full_name, phone=payload.phone,
         hashed_password=hash_password(payload.password), role=Role.PATIENT,
-        tenant_id=me.tenant_id,  # inherit tenant from staff who creates
+        tenant_id=me.tenant_id, active_tenant_id=me.tenant_id,
     )
     db.add(user); db.flush()
     p = Patient(
@@ -161,6 +198,9 @@ def create_patient(payload: PatientCreate, request: Request, db: Session = Depen
     )
     db.add(p)
     db.flush()
+    home_tenant = db.get(Tenant, me.tenant_id)
+    if home_tenant:
+        ensure_patient_clinic_memberships(db, p, home_tenant)
     log_phi(db, user_id=me.id, patient_id=p.id, action="create",
             resource="patient", resource_id=p.id, tenant_id=p.tenant_id, request=request)
     db.refresh(p)
@@ -183,6 +223,8 @@ def update_patient(patient_id: int, payload: PatientUpdate, request: Request, db
     for k in ("full_name", "phone"):
         if k in data:
             setattr(p.user, k, data.pop(k))
+    if me.role != Role.PATIENT and p.tenant_id != me.tenant_id:
+        raise HTTPException(403, "Shared patient demographics can only be changed by the patient or home clinic")
     for k, v in data.items():
         setattr(p, k, v)
     log_phi(db, user_id=me.id, patient_id=p.id, action="update",
@@ -221,7 +263,7 @@ def patient_history(patient_id: int, request: Request, db: Session = Depends(get
     out = []
     log_phi(
         db, user_id=me.id, patient_id=p.id, action="read",
-        resource="patient_history", resource_id=p.id, tenant_id=p.tenant_id, request=request,
+        resource="patient_history", resource_id=p.id, tenant_id=me.tenant_id, request=request,
     )
     log_phi_batch(
         db, user_id=me.id, action="read", resource="appointment",
@@ -253,8 +295,22 @@ def delete_patient(patient_id: int, request: Request, db: Session = Depends(get_
     assert_own_tenant(me, p.tenant_id, db)
     from datetime import datetime, timezone
     now = datetime.now(timezone.utc)
-    p.deleted_at = now
-    if p.user:
+    membership = db.query(PatientClinicMembership).filter(
+        PatientClinicMembership.patient_id == p.id,
+        PatientClinicMembership.tenant_id == me.tenant_id,
+        PatientClinicMembership.status == "active",
+    ).with_for_update().first()
+    if not membership:
+        raise HTTPException(404, "Patient membership not found")
+    membership.status = "revoked"
+    membership.revoked_at = now
+    remaining = db.query(PatientClinicMembership.id).filter(
+        PatientClinicMembership.patient_id == p.id,
+        PatientClinicMembership.status == "active",
+        PatientClinicMembership.tenant_id != me.tenant_id,
+    ).first()
+    if not remaining and p.user:
+        p.deleted_at = now
         p.user.deleted_at = now
         p.user.is_active = False
         p.user.token_version = (p.user.token_version or 0) + 1
@@ -262,4 +318,4 @@ def delete_patient(patient_id: int, request: Request, db: Session = Depends(get_
             RefreshToken.user_id == p.user.id, RefreshToken.revoked.is_(False)
         ).update({"revoked": True}, synchronize_session=False)
     log_phi(db, user_id=me.id, patient_id=p.id, action="delete",
-            resource="patient", resource_id=p.id, tenant_id=p.tenant_id, request=request)
+            resource="patient", resource_id=p.id, tenant_id=me.tenant_id, request=request)
