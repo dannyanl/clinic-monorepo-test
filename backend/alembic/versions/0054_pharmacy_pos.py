@@ -137,15 +137,15 @@ def upgrade():
     )
     op.create_index("ix_pharmacy_sale_return_lines_tenant_id", "pharmacy_sale_return_lines", ["tenant_id"])
     op.create_index("ix_pharmacy_sale_return_lines_return_id", "pharmacy_sale_return_lines", ["return_id"])
-    # Record only permission rows created by this migration so downgrade never
-    # deletes tenant-customized or pre-existing permissions.
+    # Snapshot only pharmacist roles that lack an override before seeding.
+    # Downgrade removes rows for these roles only; pre-existing/custom rows survive.
     op.create_table(
         "migration_0054_pharmacy_pos_permissions",
-        sa.Column("role_permission_id", sa.Integer(), primary_key=True),
+        sa.Column("role_id", sa.Integer(), primary_key=True),
     )
     op.execute(sa.text("""
-        INSERT INTO role_permissions (role_id, resource, can_read, can_write, can_delete, can_export)
-        SELECT cr.id, 'pharmacy_pos', TRUE, TRUE, FALSE, FALSE
+        INSERT INTO migration_0054_pharmacy_pos_permissions (role_id)
+        SELECT cr.id
         FROM clinic_roles cr
         WHERE cr.role_key = 'pharmacist'
           AND NOT EXISTS (
@@ -154,25 +154,17 @@ def upgrade():
           )
     """))
     op.execute(sa.text("""
-        INSERT INTO migration_0054_pharmacy_pos_permissions (role_permission_id)
-        SELECT rp.id
-        FROM role_permissions rp
-        JOIN clinic_roles cr ON cr.id = rp.role_id
-        WHERE rp.resource = 'pharmacy_pos'
-          AND cr.role_key = 'pharmacist'
-          AND rp.can_read = TRUE AND rp.can_write = TRUE
-          AND rp.can_delete = FALSE AND rp.can_export = FALSE
-          AND NOT EXISTS (
-              SELECT 1 FROM migration_0054_pharmacy_pos_permissions tracked
-              WHERE tracked.role_permission_id = rp.id
-          )
+        INSERT INTO role_permissions (role_id, resource, can_read, can_write, can_delete, can_export)
+        SELECT tracked.role_id, 'pharmacy_pos', TRUE, TRUE, FALSE, FALSE
+        FROM migration_0054_pharmacy_pos_permissions tracked
     """))
 
 
 def downgrade():
     op.execute(sa.text("""
         DELETE FROM role_permissions
-        WHERE id IN (SELECT role_permission_id FROM migration_0054_pharmacy_pos_permissions)
+        WHERE resource = 'pharmacy_pos'
+          AND role_id IN (SELECT role_id FROM migration_0054_pharmacy_pos_permissions)
     """))
     op.drop_table("migration_0054_pharmacy_pos_permissions")
     with op.batch_alter_table("tenants") as batch_op:
