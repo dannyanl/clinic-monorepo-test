@@ -69,6 +69,8 @@ def get_current_user(
     # where an active PatientClinicMembership exists. This never grants access
     # to clinical records in another tenant; each clinical resource stays scoped.
     if user.role == Role.PATIENT:
+        if _tenant is not None and _tenant.id != expected_tenant_id:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Selected clinic does not match the patient session")
         if expected_tenant_id is not None:
             from app.models import Patient, PatientClinicMembership
             selected_tenant = db.get(Tenant, expected_tenant_id)
