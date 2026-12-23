@@ -14,6 +14,7 @@ class Patient(Base):
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), unique=True, nullable=False)
     tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
     dni = Column(String(40))
+    identity_country_code = Column(String(2))
     birth_date = Column(Date)
     blood_type = Column(String(8))
     allergies = Column(Text)
