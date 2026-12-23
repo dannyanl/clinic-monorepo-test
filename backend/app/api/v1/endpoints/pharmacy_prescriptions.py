@@ -160,7 +160,7 @@ def create_prescription(payload: PrescriptionIn, request: Request,
         Patient.id == payload.patient_id, Patient.tenant_id == tenant_id,
         Patient.deleted_at.is_(None),
     ).first()
-    if not patient or not patient.user or patient.user.deleted_at is not None:
+    if (not patient or not patient.user or patient.user.deleted_at is not None\n            or patient.user.tenant_id != tenant_id):
         raise HTTPException(404, "Patient not found")
     if user.role == "doctor":
         doctor = db.query(Doctor).filter_by(user_id=user.id, tenant_id=tenant_id).first()
