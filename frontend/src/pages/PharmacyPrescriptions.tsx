@@ -47,7 +47,7 @@ export default function PharmacyPrescriptions() {
     <header><h1 className="text-3xl font-extrabold">Recetas y dispensación</h1>
       <p className="text-sm text-ink-500">Emisión médica, revisión farmacéutica, trazabilidad por lote y dispensación FEFO.</p></header>
     {error&&<p role="alert" className="rounded-xl bg-rose-50 text-rose-700 p-3">{error}</p>}
-    <section className="card p-4 space-y-3">
+    {canIssue&&<section className="card p-4 space-y-3">
       <h2 className="font-bold text-lg">Emitir receta electrónica</h2>
       <p className="text-xs text-ink-500">El médico emisor debe pertenecer a la misma clínica del paciente. Los identificadores se obtienen desde sus fichas.</p>
       <form className="grid md:grid-cols-3 gap-2" onSubmit={e=>{e.preventDefault();create();}}>
@@ -65,7 +65,7 @@ export default function PharmacyPrescriptions() {
         <input className="input" placeholder="Instrucciones adicionales" value={form.instructions} onChange={e=>setForm({...form,instructions:e.target.value})}/>
         <button className="btn-primary md:col-span-3" disabled={mutation.isPending||!form.patient_id||!form.product_id}>Emitir receta</button>
       </form>
-    </section>
+    </section>}
     <section className="card p-4 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-bold text-lg">Recetas registradas</h2>
         <select className="select max-w-xs" value={warehouseId} onChange={e=>setWarehouseId(e.target.value)}><option value="">Almacén para dispensar</option>{(warehouses.data??[]).map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select>
