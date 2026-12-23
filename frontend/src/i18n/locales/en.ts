@@ -52,6 +52,7 @@ export default {
   'nav.payments': 'Payments',
   'nav.insurance': 'Insurance',
   'nav.pharmacy': 'Clinical Pharmacy',
+  'nav.pharmacy_inventory': 'Pharmacy inventory',
   'nav.inventory': 'Inventory',
   'nav.reports': 'Reports',
   'nav.admin': 'Administration',
