@@ -22,8 +22,9 @@ function processQueue(error: unknown, token: string | null) {
 }
 
 api.interceptors.request.use((config) => {
-  const token = useAuthStore.getState().accessToken;
-  if (token) config.headers.Authorization = `Bearer ${token}`;
+  const { accessToken, activeTenantSlug } = useAuthStore.getState();
+  if (accessToken) config.headers.Authorization = `Bearer ${accessToken}`;
+  if (activeTenantSlug) config.headers["X-Tenant-Slug"] = activeTenantSlug;
   return config;
 });
 
