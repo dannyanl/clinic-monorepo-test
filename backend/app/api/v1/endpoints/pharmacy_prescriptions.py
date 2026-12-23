@@ -224,6 +224,8 @@ def list_interaction_rules(db: Session = Depends(get_db), user: User = Depends(g
 def create_interaction_rule(payload: InteractionRuleIn, request: Request,
                             db: Session = Depends(get_db), user: User = Depends(get_current_active_user)):
     block_superadmin_phi(user)
+    if user.role != "admin":
+        raise HTTPException(403, "Only clinic administrators can maintain interaction rules")
     severity = payload.severity.strip().lower()
     if severity not in {"low", "moderate", "high", "contraindicated"}:
         raise HTTPException(422, "Unsupported interaction severity")
