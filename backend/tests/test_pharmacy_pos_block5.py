@@ -84,6 +84,7 @@ def test_partial_refund_rounding_never_overpays_line_total():
 
 def test_cash_refund_is_reconciled_to_receiving_session_not_original_sale_session(client, admin_token):
     import os
+    import os
     from decimal import Decimal
     from conftest import TestingSession
     from app.models import (
@@ -169,13 +170,14 @@ def test_pharmacy_pos_is_denied_to_receptionist_without_pos_permission(client, r
 
 
 def test_pharmacy_pos_cash_sessions_do_not_leak_other_tenants(client, admin_token):
+    import os
     from decimal import Decimal
     from conftest import TestingSession
     from app.models import User, Tenant, PharmacyWarehouse, PharmacyCashSession
 
     db = TestingSession()
     try:
-        user = db.query(User).filter(User.role == "admin").first()
+        user = db.query(User).filter(User.email == os.environ["FIRST_ADMIN_EMAIL"]).one()
         other_tenant = Tenant(
             slug="pos-isolation-" + uuid4().hex[:10],
             name="POS isolation test clinic",
@@ -216,6 +218,7 @@ def test_pharmacy_pos_cash_sessions_do_not_leak_other_tenants(client, admin_toke
 
 
 def test_cash_returns_use_current_open_session_and_cumulative_rounding(client, admin_token):
+    import os
     from decimal import Decimal
     from conftest import TestingSession
     from app.models import (
@@ -225,7 +228,7 @@ def test_cash_returns_use_current_open_session_and_cumulative_rounding(client, a
 
     db = TestingSession()
     try:
-        user = db.query(User).filter(User.role == "admin").first()
+        user = db.query(User).filter(User.email == os.environ["FIRST_ADMIN_EMAIL"]).one()
         warehouse = PharmacyWarehouse(
             tenant_id=user.tenant_id, code="RET-" + uuid4().hex[:8],
             name="Cash return integration warehouse",
