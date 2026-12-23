@@ -212,3 +212,97 @@ def test_pharmacy_pos_cash_sessions_do_not_leak_other_tenants(client, admin_toke
     )
     assert response.status_code == 200, response.text
     assert foreign_session_id not in {item["id"] for item in response.json()}
+
+
+def test_cash_returns_use_current_open_session_and_cumulative_rounding(client, admin_token):
+    from decimal import Decimal
+    from conftest import TestingSession
+    from app.models import (
+        User, PharmacyProduct, PharmacyWarehouse, PharmacyBatch,
+        PharmacyCashSession, PharmacySale, PharmacySaleLine,
+    )
+
+    db = TestingSession()
+    try:
+        user = db.query(User).filter(User.email == "admin@clinic.app").one()
+        warehouse = PharmacyWarehouse(
+            tenant_id=user.tenant_id, code="RET-" + uuid4().hex[:8],
+            name="Cash return integration warehouse",
+        )
+        db.add(warehouse)
+        db.flush()
+        original = PharmacyCashSession(
+            tenant_id=user.tenant_id, warehouse_id=warehouse.id,
+            session_number="CLOSED-" + uuid4().hex[:8], status="closed",
+            currency="USD", opening_amount=Decimal("0.00"),
+            closing_amount=Decimal("0.05"), opened_by_id=user.id,
+            closed_by_id=user.id,
+        )
+        db.add(original)
+        db.flush()
+        receiving = PharmacyCashSession(
+            tenant_id=user.tenant_id, warehouse_id=warehouse.id,
+            session_number="OPEN-" + uuid4().hex[:8], status="open",
+            currency="USD", opening_amount=Decimal("1.00"),
+            closing_amount=Decimal("0.00"), opened_by_id=user.id,
+        )
+        db.add(receiving)
+        db.flush()
+        product = PharmacyProduct(
+            tenant_id=user.tenant_id, sku="RET-" + uuid4().hex[:8],
+            name="Synthetic OTC return test product",
+            sale_condition="otc", requires_prescription=False,
+            controlled_substance=False, jurisdiction_code="GLOBAL",
+        )
+        db.add(product)
+        db.flush()
+        batch = PharmacyBatch(
+            tenant_id=user.tenant_id, product_id=product.id,
+            warehouse_id=warehouse.id, batch_number="B-" + uuid4().hex[:8],
+            expires_on=__import__("datetime").date.today(),
+            quantity=Decimal("0.000"), unit_cost=Decimal("0.0000"),
+        )
+        db.add(batch)
+        db.flush()
+        sale = PharmacySale(
+            tenant_id=user.tenant_id, warehouse_id=warehouse.id,
+            cash_session_id=original.id, sale_number="SALE-" + uuid4().hex[:8],
+            currency="USD", status="paid", subtotal=Decimal("0.05"),
+            tax_total=Decimal("0.00"), discount_total=Decimal("0.00"),
+            total=Decimal("0.05"), amount_paid=Decimal("0.05"),
+            cashier_id=user.id,
+        )
+        db.add(sale)
+        db.flush()
+        line = PharmacySaleLine(
+            tenant_id=user.tenant_id, sale_id=sale.id, product_id=product.id,
+            batch_id=batch.id, product_name=product.name, sku=product.sku,
+            quantity=Decimal("3.000"), returned_quantity=Decimal("0.000"),
+            unit_price=Decimal("0.0167"), unit_cost=Decimal("0.0000"),
+            tax_rate=Decimal("0.00"), line_subtotal=Decimal("0.05"),
+            line_cost=Decimal("0.00"), line_tax=Decimal("0.00"),
+            line_total=Decimal("0.05"),
+        )
+        db.add(line)
+        db.commit()
+        sale_id, line_id, receiving_id = sale.id, line.id, receiving.id
+    finally:
+        db.close()
+
+    refunds = []
+    for index in range(3):
+        response = client.post(
+            f"/api/v1/pharmacy/pos/sales/{sale_id}/returns",
+            headers=_headers(admin_token),
+            json={
+                "client_request_id": f"partial-return-{uuid4().hex}",
+                "reason": "Synthetic partial return",
+                "refund_method": "cash",
+                "lines": [{"sale_line_id": line_id, "quantity": "1"}],
+            },
+        )
+        assert response.status_code == 201, response.text
+        assert response.json()["cash_session_id"] == receiving_id
+        refunds.append(Decimal(response.json()["refund_total"]))
+
+    assert refunds == [Decimal("0.02"), Decimal("0.01"), Decimal("0.02")]
