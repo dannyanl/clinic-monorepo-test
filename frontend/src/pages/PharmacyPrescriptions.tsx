@@ -9,6 +9,7 @@ export default function PharmacyPrescriptions() {
   const { user } = useAuth();
   const canIssue = user?.role === "admin" || user?.role === "doctor";
   const canManageRules = user?.role === "admin";
+  const canOperatePharmacy = user?.role === "admin" || user?.role === "pharmacist";
   const products = useQuery({ queryKey:["pharmacy-catalog"], queryFn:()=>listPharmacyProducts() });
   const warehouses = useQuery({ queryKey:["pharmacy-warehouses"], queryFn:listPharmacyWarehouses });
   const prescriptions = useQuery({ queryKey:["pharmacy-prescriptions"], queryFn:listPharmacyPrescriptions });
@@ -77,10 +78,10 @@ export default function PharmacyPrescriptions() {
           <div className="text-sm"><strong>{product?.name??("Producto #"+item.product_id)}</strong><p>{item.dosage} · {item.frequency} · {item.route??"Vía no indicada"}</p><p className="text-xs text-ink-500">Dispensado {item.quantity_dispensed} · Disponible {Math.max(0,max)}</p></div>
           <input className="input" type="number" min="0" max={Math.max(0,max)} step="0.001" value={quantities[rx.id+":"+item.id]??String(Math.max(0,max))} onChange={e=>setQuantities(prev=>({...prev,[rx.id+":"+item.id]:e.target.value}))} aria-label="Cantidad a dispensar"/>
         </div>;})}
-        <div className="flex flex-wrap gap-2">
+        {canOperatePharmacy&&<div className="flex flex-wrap gap-2">
           <button className="btn-secondary" disabled={mutation.isPending||rx.status==="dispensed"} onClick={()=>review(rx)}>Revisar receta</button>
           <button className="btn-primary" disabled={mutation.isPending||!warehouseId||rx.status==="dispensed"||!["cleared","reviewed_with_warnings"].includes(currentReview?.status)} onClick={()=>dispense(rx)}>Dispensar FEFO</button>
-        </div>
+        </div>}
         {currentReview&&<div className="rounded-lg bg-ink-50 p-3 text-sm">
           <strong>Resultado farmacéutico: {currentReview.status}</strong>
           {(currentReview.findings??[]).map((f:any,i:number)=><p key={i} className="mt-1">{f.severity}: {f.detail}</p>)}
