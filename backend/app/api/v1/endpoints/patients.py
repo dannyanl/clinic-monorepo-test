@@ -19,7 +19,7 @@ router = APIRouter()
 def _to_out(p: Patient, *, include_clinical: bool = True) -> PatientOut:
     return PatientOut(
         id=p.id, user_id=p.user_id, dni=p.dni if include_clinical else None,
-        birth_date=p.birth_date,
+        country_code=p.country_code, birth_date=p.birth_date,
         blood_type=p.blood_type if include_clinical else None,
         allergies=p.allergies if include_clinical else None,
         notes=p.notes if include_clinical else None,
