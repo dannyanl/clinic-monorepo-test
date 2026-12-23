@@ -3,7 +3,7 @@ import { AlertTriangle, BarChart3, RefreshCw, ShieldCheck } from "lucide-react";
 import api from "../services/api";
 import { useAuth } from "../hooks/useAuth";
 
-type AuditEvent = { id: number; user_id: number | null; action: string; resource: string; resource_id: number | null; purpose: string | null; created_at: string };
+type AuditEvent = { id: number; user_id: number | null; action: string; resource: string; resource_id: number | null; created_at: string };
 
 type Dashboard = {
   period_days: number;
@@ -84,7 +84,7 @@ export default function PharmacyInsights() {
       {loading && <div className="text-sm text-ink-500">Cargando indicadores...</div>}
       {data && !loading && <>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          {metric("Unidades registradas", data.stock.on_hand_units, `${data.stock.products_with_batches} productos con lotes`)}
+          {metric("Unidades en lotes (incluye vencidas)", data.stock.on_hand_units, `${data.stock.products_with_batches} productos con lotes`)}
           {metric("Unidades vencidas", data.stock.expired_units, "Requieren bloqueo y disposición", Number(data.stock.expired_units) > 0)}
           {metric("Vencen en 30 días", data.stock.expiring_30d_units, "Priorizar revisión FEFO", Number(data.stock.expiring_30d_units) > 0)}
           {metric("Productos en riesgo", String(data.stock.at_risk_products.length), "Vencidos o próximos a vencer", data.stock.at_risk_products.length > 0)}
