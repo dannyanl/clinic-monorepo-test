@@ -16,6 +16,7 @@ depends_on = None
 
 def upgrade():
     op.add_column("patients", sa.Column("global_id", sa.String(length=36), nullable=True))
+    op.add_column("patients", sa.Column("identity_country_code", sa.String(length=2), nullable=True))
     connection = op.get_bind()
     patient_ids = connection.execute(sa.text("SELECT id FROM patients")).scalars().all()
     for patient_id in patient_ids:
@@ -92,4 +93,5 @@ def downgrade():
     op.drop_column("users", "active_tenant_id")
     op.drop_index("ix_patients_global_id", table_name="patients")
     with op.batch_alter_table("patients") as batch_op:
+        batch_op.drop_column("identity_country_code")
         batch_op.drop_column("global_id")
