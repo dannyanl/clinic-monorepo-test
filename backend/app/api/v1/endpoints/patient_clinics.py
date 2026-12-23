@@ -132,7 +132,7 @@ def link_clinic(
     for clinic in network_tenants:
         clinic_membership = memberships_by_tenant.get(clinic.id)
         is_selected_clinic = clinic.id == target.id
-        source = "patient_opt_in" if is_selected_clinic else "network"
+        source = "home" if clinic.id == patient.tenant_id else ("patient_opt_in" if is_selected_clinic else "network")
         if clinic_membership:
             clinic_membership.status = "active"
             clinic_membership.source = source
