@@ -15,7 +15,7 @@ export default function PharmacyPrescriptions() {
   const prescriptions = useQuery({ queryKey:["pharmacy-prescriptions"], queryFn:listPharmacyPrescriptions });
   const rules = useQuery({ queryKey:["pharmacy-interaction-rules"], queryFn:listPharmacyInteractionRules });
   const dispenses = useQuery({ queryKey:["pharmacy-dispenses"], queryFn:listPharmacyDispenses });
-  const [form,setForm]=useState({prescription_number:"",patient_id:"",doctor_id:"",product_id:"",dosage:"",route:"oral",frequency:"",duration_days:"",quantity_prescribed:"1",refills_allowed:"0",valid_until:"",instructions:""});
+  const [form,setForm]=useState({prescription_number:"",patient_id:"",doctor_id:"",medical_record_id:"",product_id:"",dosage:"",route:"oral",frequency:"",duration_days:"",quantity_prescribed:"1",refills_allowed:"0",valid_until:"",instructions:""});
   const [warehouseId,setWarehouseId]=useState("");
   const [quantities,setQuantities]=useState<Record<string,string>>({});
   const [reviewNotes,setReviewNotes]=useState<Record<number,string>>({});
@@ -28,7 +28,7 @@ export default function PharmacyPrescriptions() {
   if(products.isLoading||warehouses.isLoading||prescriptions.isLoading||rules.isLoading||dispenses.isLoading)return <div className="page-shell"><Spinner/></div>;
   const create=()=>mutation.mutate(()=>createPharmacyPrescription({
     prescription_number:form.prescription_number,patient_id:Number(form.patient_id),
-    ...(form.doctor_id?{doctor_id:Number(form.doctor_id)}:{}),
+    ...(form.doctor_id?{doctor_id:Number(form.doctor_id)}:{}),\n    ...(form.medical_record_id?{medical_record_id:Number(form.medical_record_id)}:{}) ,
     ...(form.valid_until?{valid_until:form.valid_until}:{}),
     items:[{product_id:Number(form.product_id),dosage:form.dosage,route:form.route||null,
       frequency:form.frequency,duration_days:form.duration_days?Number(form.duration_days):null,
@@ -54,7 +54,7 @@ export default function PharmacyPrescriptions() {
       <form className="grid md:grid-cols-3 gap-2" onSubmit={e=>{e.preventDefault();create();}}>
         <input className="input" required placeholder="Número de receta" value={form.prescription_number} onChange={e=>setForm({...form,prescription_number:e.target.value})}/>
         <input className="input" required type="number" min="1" placeholder="ID del paciente" value={form.patient_id} onChange={e=>setForm({...form,patient_id:e.target.value})}/>
-        <input className="input" type="number" min="1" placeholder="ID del médico (solo admin)" value={form.doctor_id} onChange={e=>setForm({...form,doctor_id:e.target.value})}/>
+        <input className="input" type="number" min="1" placeholder="ID del médico (solo admin)" value={form.doctor_id} onChange={e=>setForm({...form,doctor_id:e.target.value})}/>\n        <input className="input" type="number" min="1" placeholder="ID de consulta / historia clínica (opcional)" value={form.medical_record_id} onChange={e=>setForm({...form,medical_record_id:e.target.value})}/>
         <select className="select" required value={form.product_id} onChange={e=>setForm({...form,product_id:e.target.value})}><option value="">Medicamento</option>{(products.data??[]).filter(p=>p.product_kind==="medication"&&p.is_active).map(p=><option key={p.id} value={p.id}>{p.name} · {p.strength??p.sku}</option>)}</select>
         <input className="input" required placeholder="Dosis (ej. 1 tableta)" value={form.dosage} onChange={e=>setForm({...form,dosage:e.target.value})}/>
         <input className="input" required placeholder="Frecuencia (ej. cada 8 h)" value={form.frequency} onChange={e=>setForm({...form,frequency:e.target.value})}/>
