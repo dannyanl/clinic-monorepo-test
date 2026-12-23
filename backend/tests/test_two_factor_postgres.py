@@ -59,7 +59,19 @@ def test_postgres_migrations_reach_current_head():
         ).scalar_one()
         assert revision == "0050_pharmacy_product_catalog"
 
-        pharmacy_columns = {column["name"] for column in inspect(db.get_bind()).get_columns("pharmacy_products")}\n        assert {"tenant_id", "sku", "barcode", "active_ingredient", "sale_condition", "jurisdiction_code", "is_active"} <= pharmacy_columns\n\n        tenant_columns = {column["name"] for column in inspect(db.get_bind()).get_columns("tenants")}
+        pharmacy_columns = {
+            column["name"]
+            for column in inspect(db.get_bind()).get_columns("pharmacy_products")
+        }
+        assert {
+            "tenant_id", "sku", "barcode", "active_ingredient",
+            "sale_condition", "jurisdiction_code", "is_active",
+        } <= pharmacy_columns
+
+        tenant_columns = {
+            column["name"]
+            for column in inspect(db.get_bind()).get_columns("tenants")
+        }
         assert "ai_phi_enabled" in tenant_columns
 
         pathology_case_columns = {
