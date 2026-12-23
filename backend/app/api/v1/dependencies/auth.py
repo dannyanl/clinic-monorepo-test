@@ -58,8 +58,34 @@ def get_current_user(
         normalized_token_tid = int(token_tid) if token_tid is not None else None
     except (TypeError, ValueError):
         raise cred_exc
-    if normalized_token_tid != user.tenant_id:
+    expected_tenant_id = (
+        getattr(user, "active_tenant_id", None) or user.tenant_id
+        if user.role == Role.PATIENT else user.tenant_id
+    )
+    if normalized_token_tid != expected_tenant_id:
         raise cred_exc
+
+    # Patient accounts have one global identity and may select only clinics
+    # where an active PatientClinicMembership exists. This never grants access
+    # to clinical records in another tenant; each clinical resource stays scoped.
+    if user.role == Role.PATIENT:
+        if expected_tenant_id is not None:
+            from app.models import Patient, PatientClinicMembership
+            selected_tenant = db.get(Tenant, expected_tenant_id)
+            patient = db.query(Patient).filter(
+                Patient.user_id == user.id, Patient.deleted_at.is_(None)
+            ).first()
+            membership = db.query(PatientClinicMembership.id).filter(
+                PatientClinicMembership.patient_id == patient.id if patient else False,
+                PatientClinicMembership.tenant_id == expected_tenant_id,
+                PatientClinicMembership.status == "active",
+            ).first()
+            if not selected_tenant or selected_tenant.status != "active" or not membership:
+                raise HTTPException(status.HTTP_403_FORBIDDEN, "No active patient membership in selected clinic")
+            set_committed_value(user, "tenant_id", expected_tenant_id)
+        request.state.tenant_id = expected_tenant_id
+        request.state.effective_role = str(user.role)
+        return user
 
     if user.role != Role.SUPERADMIN and user.tenant_id is not None:
         home_tenant = db.get(Tenant, user.tenant_id)
