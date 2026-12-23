@@ -157,10 +157,12 @@ def _issue_tokens(db: Session, user: User, request: Request,
         getattr(user, "active_tenant_id", None) or getattr(user, "tenant_id", None)
         if user.role == Role.PATIENT else getattr(user, "tenant_id", None)
     )
+    selected_tenant = db.get(Tenant, token_tenant_id) if token_tenant_id is not None else None
     return Token(
         access_token=create_access_token(
             user.id, user.role, token_tenant_id,
             token_version=tv,
+            tenant_slug=selected_tenant.slug if selected_tenant else None,
         ),
         refresh_token=refresh,
     )
