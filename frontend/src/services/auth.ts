@@ -36,6 +36,9 @@ export async function registerPatient(payload: {
   full_name: string;
   phone?: string;
   tenant_id?: number;
+  dni?: string;
+  country_code?: string;
+  birth_date?: string;
 }): Promise<AuthTokens> {
   const { data } = await api.post<AuthTokens>("/auth/register/patient", payload);
   return data;
