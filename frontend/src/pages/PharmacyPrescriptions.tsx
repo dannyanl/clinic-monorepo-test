@@ -1,10 +1,14 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Spinner } from "../components/ui/Spinner";
-import { listPharmacyProducts, listPharmacyWarehouses, listPharmacyPrescriptions, createPharmacyPrescription, reviewPharmacyPrescription, createPharmacyDispense, listPharmacyInteractionRules, listPharmacyDispenses } from "../services/pharmacy";
+import { useAuth } from "../hooks/useAuth";
+import { listPharmacyProducts, listPharmacyWarehouses, listPharmacyPrescriptions, createPharmacyPrescription, reviewPharmacyPrescription, createPharmacyDispense, listPharmacyInteractionRules, listPharmacyDispenses, createPharmacyInteractionRule } from "../services/pharmacy";
 
 export default function PharmacyPrescriptions() {
   const qc = useQueryClient();
+  const { user } = useAuth();
+  const canIssue = user?.role === "admin" || user?.role === "doctor";
+  const canManageRules = user?.role === "admin";
   const products = useQuery({ queryKey:["pharmacy-catalog"], queryFn:()=>listPharmacyProducts() });
   const warehouses = useQuery({ queryKey:["pharmacy-warehouses"], queryFn:listPharmacyWarehouses });
   const prescriptions = useQuery({ queryKey:["pharmacy-prescriptions"], queryFn:listPharmacyPrescriptions });
@@ -16,6 +20,7 @@ export default function PharmacyPrescriptions() {
   const [reviewNotes,setReviewNotes]=useState<Record<number,string>>({});
   const [reviewResults,setReviewResults]=useState<Record<number,any>>({});
   const [error,setError]=useState("");
+  const [ruleForm,setRuleForm]=useState({ingredient_a:"",ingredient_b:"",severity:"moderate",clinical_note:"",source_reference:""});
   const refresh=()=>{qc.invalidateQueries({queryKey:["pharmacy-prescriptions"]});qc.invalidateQueries({queryKey:["pharmacy-batches"]});qc.invalidateQueries({queryKey:["pharmacy-expiry-alerts"]});qc.invalidateQueries({queryKey:["pharmacy-dispenses"]});};
   const mutation=useMutation({mutationFn:(fn:()=>Promise<any>)=>fn(),onSuccess:()=>{setError("");refresh();},onError:(e:any)=>setError(e?.response?.data?.detail??e?.message??"No se pudo completar la operación.")});
   const productMap=useMemo(()=>new Map((products.data??[]).map(p=>[p.id,p])),[products.data]);
@@ -97,6 +102,14 @@ export default function PharmacyPrescriptions() {
       <h2 className="font-bold">Reglas de interacción configuradas</h2>
       <p className="text-xs text-ink-500">Solo se evalúan reglas clínicas documentadas y mantenidas por la clínica. Este módulo no sustituye una base farmacológica integral ni el juicio del profesional.</p>
       {(rules.data??[]).length===0?<p className="text-sm text-ink-500">No hay reglas locales configuradas.</p>:(rules.data??[]).map(rule=><p key={rule.id} className="text-sm border-t py-2">{rule.ingredient_a} + {rule.ingredient_b} · {rule.severity} · {rule.source_reference}</p>)}
+      {canManageRules&&<form className="grid md:grid-cols-2 gap-2 border-t pt-3" onSubmit={e=>{e.preventDefault();mutation.mutate(()=>createPharmacyInteractionRule(ruleForm).then(()=>setRuleForm({ingredient_a:"",ingredient_b:"",severity:"moderate",clinical_note:"",source_reference:""})).then(()=>qc.invalidateQueries({queryKey:["pharmacy-interaction-rules"]})));}}>
+        <input className="input" required minLength={2} placeholder="Principio activo A" value={ruleForm.ingredient_a} onChange={e=>setRuleForm({...ruleForm,ingredient_a:e.target.value})}/>
+        <input className="input" required minLength={2} placeholder="Principio activo B" value={ruleForm.ingredient_b} onChange={e=>setRuleForm({...ruleForm,ingredient_b:e.target.value})}/>
+        <select className="select" value={ruleForm.severity} onChange={e=>setRuleForm({...ruleForm,severity:e.target.value})}><option value="low">Baja</option><option value="moderate">Moderada</option><option value="high">Alta (bloquea)</option><option value="contraindicated">Contraindicada (bloquea)</option></select>
+        <input className="input" required minLength={5} placeholder="Referencia de fuente" value={ruleForm.source_reference} onChange={e=>setRuleForm({...ruleForm,source_reference:e.target.value})}/>
+        <textarea className="input md:col-span-2" required minLength={5} placeholder="Nota clínica revisada" value={ruleForm.clinical_note} onChange={e=>setRuleForm({...ruleForm,clinical_note:e.target.value})}/>
+        <button className="btn-primary md:col-span-2" disabled={mutation.isPending}>Añadir regla documentada</button>
+      </form>}
     </section>
   </div>;
 }
