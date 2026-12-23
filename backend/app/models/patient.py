@@ -1,5 +1,6 @@
 from sqlalchemy import Column, Date, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import relationship
+from uuid import uuid4
 
 from app.database.database import Base
 
@@ -8,6 +9,8 @@ class Patient(Base):
     __tablename__ = "patients"
 
     id = Column(Integer, primary_key=True)
+    # Stable non-sequential identifier for the patient's global identity.
+    global_id = Column(String(36), nullable=False, unique=True, index=True, default=lambda: str(uuid4()))
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), unique=True, nullable=False)
     tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
     dni = Column(String(40))
@@ -29,3 +32,4 @@ class Patient(Base):
     insurances = relationship("PatientInsurance", back_populates="patient", cascade="all, delete-orphan")
     medical_records = relationship("MedicalRecord", back_populates="patient")
     documents = relationship("PatientDocument", back_populates="patient", cascade="all, delete-orphan")
+    clinic_memberships = relationship("PatientClinicMembership", back_populates="patient", cascade="all, delete-orphan")
