@@ -28,6 +28,9 @@ def test_pharmacy_catalog_create_search_and_archive(client, admin_token):
     assert created.status_code == 201, created.text
     product = created.json()
     assert product["generic_name"] == "Paracetamol"
+    baseline = client.get("/api/v1/pharmacy/catalog", headers=headers(admin_token))
+    assert baseline.status_code == 200
+    assert any(row["id"] == product["id"] for row in baseline.json()), f"Unfiltered list returned {baseline.json()}; created product={product}"
     found = client.get("/api/v1/pharmacy/catalog", headers=headers(admin_token), params={"q": "Paracetamol"})
     assert found.status_code == 200
     assert any(row["id"] == product["id"] for row in found.json()), f"Search returned {found.json()}; created product={product}"
