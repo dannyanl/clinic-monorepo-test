@@ -61,6 +61,7 @@ class PharmacyPrescriptionReview(Base):
     reviewer_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"))
     status = Column(String(32), nullable=False)
     findings_json = Column(Text, nullable=False)
+    review_context_hash = Column(String(64), nullable=False)
     acknowledged_warnings = Column(Integer, nullable=False, default=0, server_default="0")
     override_note = Column(Text)
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
