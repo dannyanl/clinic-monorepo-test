@@ -157,7 +157,20 @@ def create_patient(payload: PatientCreate, request: Request, db: Session = Depen
     if me.tenant_id is None:
         raise HTTPException(403, "Clinic membership required")
     assert_plan_limit(db, me.tenant_id, "patients")
-    existing_user = db.query(User).filter(func.lower(User.email) == str(payload.email).lower()).first()
+    normalized_email = str(payload.email).strip().lower()
+    if payload.dni and payload.country_code:
+        possible_duplicate = db.query(Patient).join(User).filter(
+            func.lower(Patient.dni) == payload.dni.strip().lower(),
+            func.upper(Patient.country_code) == payload.country_code.strip().upper(),
+            Patient.deleted_at.is_(None),
+            User.deleted_at.is_(None),
+        ).first()
+        if possible_duplicate and possible_duplicate.user.email.lower() != normalized_email:
+            raise HTTPException(
+                409,
+                "Possible existing patient identity. The patient must recover and use the existing account instead of creating another one.",
+            )
+    existing_user = db.query(User).filter(func.lower(User.email) == normalized_email).first()
     if existing_user:
         if existing_user.role == Role.PATIENT and existing_user.deleted_at is None:
             existing_patient = db.query(Patient).filter(
@@ -193,7 +206,8 @@ def create_patient(payload: PatientCreate, request: Request, db: Session = Depen
     db.add(user); db.flush()
     p = Patient(
         user_id=user.id, tenant_id=me.tenant_id,
-        dni=payload.dni, birth_date=payload.birth_date,
+        dni=payload.dni, country_code=payload.country_code.strip().upper() if payload.country_code else None,
+        birth_date=payload.birth_date,
         blood_type=payload.blood_type, allergies=payload.allergies, notes=payload.notes,
     )
     db.add(p)
@@ -220,15 +234,15 @@ def update_patient(patient_id: int, payload: PatientUpdate, request: Request, db
     data = payload.model_dump(exclude_unset=True)
     if me.role == Role.PATIENT and set(data) - {"full_name", "phone"}:
         raise HTTPException(403, "Patients may only update their contact details")
+    if me.role != Role.PATIENT and p.tenant_id != me.tenant_id:
+        raise HTTPException(403, "Shared patient demographics can only be changed by the patient or home clinic")
     for k in ("full_name", "phone"):
         if k in data:
             setattr(p.user, k, data.pop(k))
-    if me.role != Role.PATIENT and p.tenant_id != me.tenant_id:
-        raise HTTPException(403, "Shared patient demographics can only be changed by the patient or home clinic")
     for k, v in data.items():
         setattr(p, k, v)
     log_phi(db, user_id=me.id, patient_id=p.id, action="update",
-            resource="patient", resource_id=p.id, tenant_id=p.tenant_id, request=request)
+            resource="patient", resource_id=p.id, tenant_id=me.tenant_id, request=request)
     db.refresh(p)
     return _to_out(p)
 
