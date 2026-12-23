@@ -15,7 +15,7 @@ from app.core.audit import log_activity
 from app.database.database import get_db
 from app.models import (
     PharmacyBatch, PharmacyProduct, PharmacySale,
-    PharmacySaleReturn, PHIAccessLog, User,
+    PharmacySaleReturn, PharmacyWarehouse, PHIAccessLog, User,
 )
 
 router = APIRouter()
@@ -45,6 +45,13 @@ def pharmacy_dashboard(
     tenant_id = _tenant_id(user)
     today = date.today()
     expiry_30 = today + timedelta(days=30)
+    if warehouse_id is not None:
+        warehouse = db.query(PharmacyWarehouse.id).filter(
+            PharmacyWarehouse.id == warehouse_id,
+            PharmacyWarehouse.tenant_id == tenant_id,
+        ).first()
+        if warehouse is None:
+            raise HTTPException(404, "Warehouse not found")
     stock_query = (
         db.query(
             PharmacyProduct.id.label("product_id"),
@@ -60,7 +67,7 @@ def pharmacy_dashboard(
                     PharmacyBatch.quantity,
                 ), else_=0)), 0
             ).label("expiring_30d"),
-            func.min(PharmacyBatch.expires_on).label("next_expiry"),
+            func.min(case((PharmacyBatch.expires_on >= today, PharmacyBatch.expires_on), else_=None)).label("next_expiry"),
         )
         .join(PharmacyBatch, PharmacyBatch.product_id == PharmacyProduct.id)
         .filter(
@@ -207,7 +214,6 @@ def pharmacy_audit_summary(
                 "action": row.action,
                 "resource": row.resource,
                 "resource_id": row.resource_id,
-                "purpose": row.purpose,
                 "created_at": row.created_at,
             }
             for row in rows
