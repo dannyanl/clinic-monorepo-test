@@ -30,7 +30,7 @@ export const receivePharmacyPurchaseOrder=(id:number,data:any)=>api.post("/pharm
 export const createPharmacyTransfer=(data:any)=>api.post("/pharmacy/operations/transfers",data).then(r=>r.data);
 
 export interface PharmacyPrescriptionItem { id:number; product_id:number; dosage:string; route?:string|null; frequency:string; duration_days?:number|null; quantity_prescribed:string; quantity_dispensed:string; refills_allowed:number; refills_used:number; instructions?:string|null }
-export interface PharmacyPrescription { id:number; prescription_number:string; patient_id:number; medical_record_id?:number|null; prescriber_id:number; status:string; valid_until?:string|null; items:PharmacyPrescriptionItem[] }
+export interface PharmacyPrescription { id:number; prescription_number:string; patient_id:number; medical_record_id?:number|null; prescriber_id:number; status:string; valid_until?:string|null; latest_review?:{id:number;status:string;findings:any[];acknowledged_warnings:boolean;override_note?:string|null}|null; items:PharmacyPrescriptionItem[] }
 export const listPharmacyPrescriptions=()=>api.get<PharmacyPrescription[]>("/pharmacy/prescriptions").then(r=>r.data);
 export const createPharmacyPrescription=(data:any)=>api.post<PharmacyPrescription>("/pharmacy/prescriptions",data).then(r=>r.data);
 export const reviewPharmacyPrescription=(id:number,data:{acknowledge_warnings?:boolean;override_note?:string})=>api.post("/pharmacy/prescriptions/"+id+"/review",data).then(r=>r.data);
