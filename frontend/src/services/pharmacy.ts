@@ -85,3 +85,6 @@ export const createPharmacySale=(data:any)=>api.post<PharmacySale>("/pharmacy/po
 export const returnPharmacySale=(id:number,data:any)=>api.post("/pharmacy/pos/sales/"+id+"/returns",data).then(r=>r.data);
 
 export const getPharmacyProfitability=(params?:{date_from?:string;date_to?:string})=>api.get<any>("/pharmacy/pos/reports/profitability",{params}).then(r=>r.data);
+
+export const getPharmacyJurisdiction=()=>api.get<{jurisdiction_code:string|null}>("/pharmacy/pos/jurisdiction").then(r=>r.data);
+export const setPharmacyJurisdiction=(jurisdiction_code:string)=>api.put("/pharmacy/pos/jurisdiction",{jurisdiction_code}).then(r=>r.data);
