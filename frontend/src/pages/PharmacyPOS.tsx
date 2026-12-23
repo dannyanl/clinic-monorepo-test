@@ -15,7 +15,8 @@ export default function PharmacyPOS() {
   const warehouses=useQuery({queryKey:["pharmacy-warehouses"],queryFn:listPharmacyWarehouses,enabled:allowed});
   const sessions=useQuery({queryKey:["pharmacy-cash-sessions"],queryFn:()=>listPharmacyCashSessions(),enabled:allowed});
   const sales=useQuery({queryKey:["pharmacy-pos-sales"],queryFn:listPharmacySales,enabled:allowed});
-  const profitability=useQuery({queryKey:["pharmacy-pos-profitability"],queryFn:()=>getPharmacyProfitability(),enabled:allowed});\n  const jurisdiction=useQuery({queryKey:["pharmacy-pos-jurisdiction"],queryFn:getPharmacyJurisdiction,enabled:allowed});
+  const profitability=useQuery({queryKey:["pharmacy-pos-profitability"],queryFn:()=>getPharmacyProfitability(),enabled:allowed});
+  const jurisdiction=useQuery({queryKey:["pharmacy-pos-jurisdiction"],queryFn:getPharmacyJurisdiction,enabled:allowed});
   const [warehouseId,setWarehouseId]=useState(""); const [currency,setCurrency]=useState("USD"); const [jurisdictionCode,setJurisdictionCode]=useState("");
   const [sessionNumber,setSessionNumber]=useState(""); const [opening,setOpening]=useState("0");
   const [activeSession,setActiveSession]=useState(""); const [counted,setCounted]=useState("");
