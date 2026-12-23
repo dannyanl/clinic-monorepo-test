@@ -19,7 +19,9 @@ router = APIRouter()
 def _to_out(p: Patient, *, include_clinical: bool = True) -> PatientOut:
     return PatientOut(
         id=p.id, user_id=p.user_id, dni=p.dni if include_clinical else None,
-        country_code=p.country_code, birth_date=p.birth_date,
+        country_code=p.country_code,
+        identity_country_code=p.identity_country_code if include_clinical else None,
+        birth_date=p.birth_date,
         blood_type=p.blood_type if include_clinical else None,
         allergies=p.allergies if include_clinical else None,
         notes=p.notes if include_clinical else None,
@@ -158,10 +160,10 @@ def create_patient(payload: PatientCreate, request: Request, db: Session = Depen
         raise HTTPException(403, "Clinic membership required")
     assert_plan_limit(db, me.tenant_id, "patients")
     normalized_email = str(payload.email).strip().lower()
-    if payload.dni and payload.country_code:
+    if payload.dni and payload.identity_country_code:
         possible_duplicate = db.query(Patient).join(User).filter(
             func.lower(Patient.dni) == payload.dni.strip().lower(),
-            func.upper(Patient.country_code) == payload.country_code.strip().upper(),
+            func.upper(Patient.identity_country_code) == payload.identity_country_code.strip().upper(),
             Patient.deleted_at.is_(None),
             User.deleted_at.is_(None),
         ).first()
@@ -208,7 +210,9 @@ def create_patient(payload: PatientCreate, request: Request, db: Session = Depen
     db.add(user); db.flush()
     p = Patient(
         user_id=user.id, tenant_id=me.tenant_id,
-        dni=payload.dni, country_code=payload.country_code.strip().upper() if payload.country_code else None,
+        dni=payload.dni,
+        country_code=payload.country_code.strip().upper() if payload.country_code else None,
+        identity_country_code=payload.identity_country_code.strip().upper() if payload.identity_country_code else None,
         birth_date=payload.birth_date,
         blood_type=payload.blood_type, allergies=payload.allergies, notes=payload.notes,
     )
