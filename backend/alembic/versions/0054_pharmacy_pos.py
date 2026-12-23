@@ -135,9 +135,20 @@ def upgrade():
     )
     op.create_index("ix_pharmacy_sale_return_lines_tenant_id", "pharmacy_sale_return_lines", ["tenant_id"])
     op.create_index("ix_pharmacy_sale_return_lines_return_id", "pharmacy_sale_return_lines", ["return_id"])
+    op.execute(sa.text("""
+        INSERT INTO role_permissions (role_id, resource, can_read, can_write, can_delete, can_export)
+        SELECT cr.id, 'pharmacy_pos', TRUE, TRUE, FALSE, FALSE
+        FROM clinic_roles cr
+        WHERE cr.role_key = 'pharmacist'
+          AND NOT EXISTS (
+              SELECT 1 FROM role_permissions rp
+              WHERE rp.role_id = cr.id AND rp.resource = 'pharmacy_pos'
+          )
+    """))
 
 
 def downgrade():
+    op.execute(sa.text("DELETE FROM role_permissions WHERE resource = 'pharmacy_pos'"))
     op.drop_index("ix_pharmacy_sale_return_lines_return_id", table_name="pharmacy_sale_return_lines")
     op.drop_index("ix_pharmacy_sale_return_lines_tenant_id", table_name="pharmacy_sale_return_lines")
     op.drop_table("pharmacy_sale_return_lines")
