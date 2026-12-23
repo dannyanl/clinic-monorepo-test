@@ -36,7 +36,7 @@ export default function PatientsList() {
   const save = useMutation({
     mutationFn: () => editing
       ? updatePatient(editing.id, { full_name: form.full_name, phone: form.phone||undefined, dni: form.dni||undefined, identity_country_code: form.identity_country_code||undefined, birth_date: form.birth_date||undefined, blood_type: form.blood_type||undefined, allergies: form.allergies||undefined, notes: form.notes||undefined })
-      : createPatient({ email: form.email, full_name: form.full_name, phone: form.phone||undefined, password: form.password, dni: form.dni||undefined, birth_date: form.birth_date||undefined, blood_type: form.blood_type||undefined, allergies: form.allergies||undefined, notes: form.notes||undefined }),
+      : createPatient({ email: form.email, full_name: form.full_name, phone: form.phone||undefined, password: form.password, dni: form.dni||undefined, identity_country_code: form.identity_country_code||undefined, birth_date: form.birth_date||undefined, blood_type: form.blood_type||undefined, allergies: form.allergies||undefined, notes: form.notes||undefined }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["patients"] }); setModalOpen(false); setEditing(null); setForm(blank); },
     onError: (e: any) => setErr(e?.response?.data?.detail ?? t("common.error")),
   });
