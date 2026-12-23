@@ -100,12 +100,14 @@ class PharmacySaleReturn(Base):
     __tablename__ = "pharmacy_sale_returns"
     __table_args__ = (
         UniqueConstraint("tenant_id", "return_number", name="uq_pharmacy_sale_return_number"),
+        UniqueConstraint("tenant_id", "client_request_id", name="uq_pharmacy_sale_return_idempotency"),
         CheckConstraint("refund_total > 0", name="ck_pharmacy_sale_return_positive"),
     )
     id = Column(Integer, primary_key=True)
     tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False, index=True)
     sale_id = Column(Integer, ForeignKey("pharmacy_sales.id", ondelete="RESTRICT"), nullable=False, index=True)
     return_number = Column(String(64), nullable=False)
+    client_request_id = Column(String(80), nullable=False)
     refund_total = Column(Numeric(14, 2), nullable=False)
     reason = Column(Text, nullable=False)
     restocked = Column(Integer, nullable=False, default=0, server_default="0")
