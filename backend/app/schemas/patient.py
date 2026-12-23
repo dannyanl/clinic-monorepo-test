@@ -4,6 +4,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 class PatientBase(BaseModel):
     dni: str | None = None
+    country_code: str | None = None
     birth_date: date | None = None
     blood_type: str | None = None
     allergies: str | None = None
@@ -29,3 +30,4 @@ class PatientOut(PatientBase):
     full_name: str
     email: EmailStr
     phone: str | None = None
+    country_code: str | None = None
