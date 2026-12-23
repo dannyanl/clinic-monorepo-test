@@ -109,7 +109,7 @@ def upgrade():
         sa.Column("return_number", sa.String(64), nullable=False),
         sa.Column("refund_total", sa.Numeric(14,2), nullable=False),
         sa.Column("reason", sa.Text(), nullable=False),
-        sa.Column("restocked", sa.Integer(), nullable=False, server_default="0"),
+        sa.Column("restocked", sa.Integer(), nullable=False, server_default="0"),\n        sa.Column("refund_method", sa.String(24), nullable=False, server_default="cash"),
         sa.Column("processed_by_id", sa.Integer(), sa.ForeignKey("users.id", ondelete="RESTRICT"), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
         sa.UniqueConstraint("tenant_id", "return_number", name="uq_pharmacy_sale_return_number"),
