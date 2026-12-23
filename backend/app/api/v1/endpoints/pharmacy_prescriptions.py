@@ -15,6 +15,8 @@ from sqlalchemy.orm import Session
 
 from app.api.v1.dependencies.auth import get_current_active_user, require_permission
 from app.core.audit import log_activity
+from app.core.phi_audit import log_phi, log_phi_batch
+from app.core.tenant_guard import block_superadmin_phi
 from app.database.database import get_db
 from app.models import Doctor, MedicalRecord, Patient, PharmacyProduct, User
 from app.models.pharmacy_inventory import PharmacyBatch, PharmacyStockMovement, PharmacyWarehouse
@@ -113,12 +115,15 @@ class DispenseIn(BaseModel):
 @router.get("/prescriptions", dependencies=[RX_READ])
 def list_prescriptions(status: str | None = None, patient_id: int | None = None,
                        db: Session = Depends(get_db), user: User = Depends(get_current_active_user)):
+    block_superadmin_phi(user)
     q = db.query(PharmacyPrescription).filter(PharmacyPrescription.tenant_id == _tenant(user))
     if status:
         q = q.filter(PharmacyPrescription.status == status)
     if patient_id is not None:
         q = q.filter(PharmacyPrescription.patient_id == patient_id)
-    return [_rx_payload(rx, db) for rx in q.order_by(PharmacyPrescription.created_at.desc()).limit(300).all()]
+    rows = q.order_by(PharmacyPrescription.created_at.desc()).limit(300).all()
+    log_phi_batch(db, user_id=user.id, accesses=[{"tenant_id": tenant_id, "patient_id": rx.patient_id, "resource_id": rx.id} for rx in rows], action="view", resource="pharmacy_prescription", request=None)
+    return [_rx_payload(rx, db) for rx in rows]
 
 
 @router.get("/prescriptions/{prescription_id}", dependencies=[RX_READ])
@@ -301,7 +306,7 @@ def list_prescription_reviews(prescription_id: int, db: Session = Depends(get_db
     rows = db.query(PharmacyPrescriptionReview).filter_by(
         prescription_id=prescription_id, tenant_id=tenant_id
     ).order_by(PharmacyPrescriptionReview.created_at.desc()).all()
-    return [{"id": r.id, "status": r.status, "findings": json.loads(r.findings_json),
+    log_phi(db, user_id=user.id, patient_id=rx.patient_id, action="view", resource="pharmacy_prescription_reviews", resource_id=prescription_id, tenant_id=tenant_id)\n    return [{"id": r.id, "status": r.status, "findings": json.loads(r.findings_json),
              "acknowledged_warnings": bool(r.acknowledged_warnings),
              "override_note": r.override_note, "reviewer_id": r.reviewer_id,
              "created_at": r.created_at} for r in rows]
@@ -395,7 +400,7 @@ def dispense_prescription(payload: DispenseIn, request: Request,
         db.rollback()
         raise HTTPException(409, "Dispensing could not be committed; inventory was not changed")
     db.refresh(dispense)
-    _audit(db, user, request, "pharmacy.prescription.dispense", "pharmacy_dispense", dispense.id,
+    log_phi(db, user_id=user.id, patient_id=rx.patient_id, action="edit", resource="pharmacy_dispense", resource_id=dispense.id, tenant_id=tenant_id, request=request)\n    _audit(db, user, request, "pharmacy.prescription.dispense", "pharmacy_dispense", dispense.id,
            {"prescription_id": rx.id, "line_count": len(payload.items)})
     return {"id": dispense.id, "prescription_id": rx.id, "status": dispense.status,
             "dispensed_at": dispense.dispensed_at, "prescription_status": rx.status,
