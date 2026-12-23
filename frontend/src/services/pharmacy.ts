@@ -40,3 +40,20 @@ export const listPharmacyInteractionRules=()=>api.get<any[]>("/pharmacy/interact
 export const createPharmacyInteractionRule=(data:any)=>api.post("/pharmacy/interaction-rules",data).then(r=>r.data);
 
 export const listPharmacyDispenses=()=>api.get<any[]>("/pharmacy/dispenses").then(r=>r.data);
+
+export interface PharmacyAdministration {
+ id:number; prescription_id:number; prescription_item_id:number; patient_id:number;
+ product_id?:number|null; product_name?:string|null; dispense_line_id:number; batch_id?:number|null;
+ inpatient_admission_id?:number|null; emergency_visit_id?:number|null; surgical_case_id?:number|null;
+ scheduled_for:string; administered_at?:string|null; status:string; dose:string; quantity:string;
+ route?:string|null; administration_site?:string|null; reason?:string|null; notes?:string|null;
+ recorded_by_id:number; witness_id?:number|null; created_at:string;
+}
+export const listPharmacyAdministrations=(params?:Record<string,number>)=>
+ api.get<PharmacyAdministration[]>("/pharmacy/administrations",{params}).then(r=>r.data);
+export const createPharmacyAdministration=(data:{
+ prescription_item_id:number; dispense_line_id:number; quantity:string; scheduled_for:string;
+ status:string; dose:string; route?:string; administration_site?:string; administered_at?:string;
+ reason?:string; notes?:string; inpatient_admission_id?:number; emergency_visit_id?:number;
+ surgical_case_id?:number; witness_id?:number; client_request_id?:string;
+})=>api.post<PharmacyAdministration>("/pharmacy/administrations",data).then(r=>r.data);
