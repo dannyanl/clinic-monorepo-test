@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.api.v1.dependencies.auth import get_current_active_user, require_permission
 from app.core.audit import log_activity
+from app.core.phi_audit import log_phi, log_phi_batch
 from app.database.database import get_db
 from app.models import (
     PharmacyProduct, PharmacyWarehouse, PharmacyBatch, PharmacyStockMovement,
@@ -203,8 +204,10 @@ def set_retail_price(product_id:int,payload:PriceIn,request:Request,db:Session=D
 
 
 @router.get("/sales",dependencies=[READ])
-def list_sales(limit:int=Query(default=100,ge=1,le=300),db:Session=Depends(get_db),user:User=Depends(get_current_active_user)):
+def list_sales(request:Request,limit:int=Query(default=100,ge=1,le=300),db:Session=Depends(get_db),user:User=Depends(get_current_active_user)):
     rows=db.query(PharmacySale).filter_by(tenant_id=_tenant(user)).order_by(PharmacySale.created_at.desc()).limit(limit).all()
+    accesses=[{"patient_id":x.patient_id,"tenant_id":x.tenant_id,"resource_id":x.id} for x in rows if x.patient_id is not None]
+    log_phi_batch(db,user_id=user.id,action="read",resource="pharmacy_sale",request=request,accesses=accesses)
     return [_sale_out(x,db) for x in rows]
 
 
@@ -284,6 +287,7 @@ def create_sale(payload:SaleIn,request:Request,db:Session=Depends(get_db),user:U
     try:db.commit()
     except IntegrityError:db.rollback();raise HTTPException(409,"Sale request conflicted; verify the result before retrying")
     db.refresh(sale)
+    if sale.patient_id:log_phi(db,user_id=user.id,patient_id=sale.patient_id,action="create",resource="pharmacy_sale",resource_id=sale.id,tenant_id=tenant_id,request=request)
     log_activity(db,user_id=user.id,action="pharmacy.pos.sale.create",entity="pharmacy_sale",entity_id=sale.id,
         metadata={"sale_number":sale.sale_number,"total":str(sale.total),"currency":sale.currency},request=request)
     return _sale_out(sale,db)
@@ -323,6 +327,7 @@ def return_sale(sale_id:int,payload:ReturnIn,request:Request,db:Session=Depends(
     if Decimal(str(prior_refunds))+total_refund>=Decimal(str(sale.total)):sale.status="refunded"
     else:sale.status="partially_refunded"
     db.commit();db.refresh(ret)
+    if sale.patient_id:log_phi(db,user_id=user.id,patient_id=sale.patient_id,action="update",resource="pharmacy_sale_return",resource_id=ret.id,tenant_id=tenant_id,request=request)
     log_activity(db,user_id=user.id,action="pharmacy.pos.sale.return",entity="pharmacy_sale_return",entity_id=ret.id,
         metadata={"sale_id":sale.id,"refund_total":str(total_refund),"restocked":False},request=request)
     return {"id":ret.id,"return_number":ret.return_number,"sale_id":sale.id,"refund_total":str(ret.refund_total),
@@ -384,7 +389,8 @@ def profitability_report(
 
 
 @router.get("/sales/{sale_id}",dependencies=[READ])
-def get_sale(sale_id:int,db:Session=Depends(get_db),user:User=Depends(get_current_active_user)):
+def get_sale(sale_id:int,request:Request,db:Session=Depends(get_db),user:User=Depends(get_current_active_user)):
     sale=db.query(PharmacySale).filter_by(id=sale_id,tenant_id=_tenant(user)).first()
     if not sale:raise HTTPException(404,"Sale not found")
+    if sale.patient_id:log_phi(db,user_id=user.id,patient_id=sale.patient_id,action="view",resource="pharmacy_sale",resource_id=sale.id,tenant_id=sale.tenant_id,request=request)
     return _sale_out(sale,db)
