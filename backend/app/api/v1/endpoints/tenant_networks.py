@@ -11,7 +11,48 @@ from app.core.audit import log_activity
 from app.core.permissions import Role
 from app.core.tenant_guard import block_superadmin_phi
 from app.database.database import get_db
-from app.models import PatientClinicMembership, Tenant, TenantNetwork, User
+from app.models import Patient, PatientClinicMembership, RefreshToken, Tenant, TenantNetwork, User
+
+
+def _revoke_network_patient_memberships(db: Session, tenant_id: int) -> None:
+    """Revoke network-derived links and move affected patients to a valid clinic context."""
+    from datetime import datetime, timezone
+
+    memberships = db.query(PatientClinicMembership).filter(
+        PatientClinicMembership.tenant_id == tenant_id,
+        PatientClinicMembership.source == "network",
+        PatientClinicMembership.status == "active",
+    ).with_for_update().all()
+    patient_ids = {membership.patient_id for membership in memberships}
+    now = datetime.now(timezone.utc)
+    for membership in memberships:
+        membership.status = "revoked"
+        membership.revoked_at = now
+
+    for patient_id in patient_ids:
+        patient = db.get(Patient, patient_id)
+        if not patient or not patient.user or patient.user.active_tenant_id != tenant_id:
+            continue
+        fallback = db.query(PatientClinicMembership).filter(
+            PatientClinicMembership.patient_id == patient_id,
+            PatientClinicMembership.status == "active",
+            PatientClinicMembership.tenant_id != tenant_id,
+        ).order_by(
+            PatientClinicMembership.is_primary.desc(),
+            PatientClinicMembership.created_at.asc(),
+        ).first()
+        if fallback:
+            patient.user.active_tenant_id = fallback.tenant_id
+        else:
+            # Keep the global account usable so the patient can link a new clinic.
+            patient.user.active_tenant_id = None
+            patient.user.tenant_id = None
+        patient.user.token_version = (patient.user.token_version or 0) + 1
+        db.query(RefreshToken).filter(
+            RefreshToken.user_id == patient.user.id,
+            RefreshToken.revoked.is_(False),
+        ).update({"revoked": True}, synchronize_session=False)
+
 
 router = APIRouter()
 
@@ -192,17 +233,9 @@ def assign_to_network(nid: int, tid: int, request: Request,
     tenant = db.get(Tenant, tid)
     if not tenant:
         raise HTTPException(404, "Tenant not found")
-    from datetime import datetime, timezone
     # Remove only memberships that existed solely because of the previous
     # network assignment. Home and patient-opt-in links remain intact.
-    db.query(PatientClinicMembership).filter(
-        PatientClinicMembership.tenant_id == tenant.id,
-        PatientClinicMembership.source == "network",
-        PatientClinicMembership.status == "active",
-    ).update({
-        "status": "revoked",
-        "revoked_at": datetime.now(timezone.utc),
-    }, synchronize_session=False)
+    _revoke_network_patient_memberships(db, tenant.id)
     tenant.network_id = nid
     db.flush()
     network_patient_ids = db.query(PatientClinicMembership.patient_id).join(
@@ -241,16 +274,8 @@ def remove_from_network(nid: int, tid: int, request: Request,
     tenant = db.query(Tenant).filter(Tenant.id == tid, Tenant.network_id == nid).first()
     if not tenant:
         raise HTTPException(404, "Tenant not found in this network")
-    from datetime import datetime, timezone
+    _revoke_network_patient_memberships(db, tenant.id)
     tenant.network_id = None
-    db.query(PatientClinicMembership).filter(
-        PatientClinicMembership.tenant_id == tenant.id,
-        PatientClinicMembership.source == "network",
-        PatientClinicMembership.status == "active",
-    ).update({
-        "status": "revoked",
-        "revoked_at": datetime.now(timezone.utc),
-    }, synchronize_session=False)
     db.commit()
     log_activity(db, user_id=user.id, action="network.remove_tenant",
                  entity="tenant", entity_id=tid,
