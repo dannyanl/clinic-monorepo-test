@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint, func, true, false
+from sqlalchemy import Boolean, CheckConstraint, Column, DateTime, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint, func, true, false
 from app.database.database import Base
 
 
@@ -8,6 +8,7 @@ class PharmacyProduct(Base):
     __table_args__ = (
         UniqueConstraint("tenant_id", "sku", name="uq_pharmacy_product_tenant_sku"),
         UniqueConstraint("tenant_id", "barcode", name="uq_pharmacy_product_tenant_barcode"),
+        CheckConstraint("retail_price >= 0 AND retail_tax_rate >= 0 AND retail_tax_rate <= 100", name="ck_pharmacy_product_retail_price"),
     )
     id = Column(Integer, primary_key=True)
     tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False, index=True)
