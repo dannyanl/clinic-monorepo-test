@@ -29,7 +29,7 @@ class PharmacyMedicationAdministration(Base):
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
     __table_args__ = (
         CheckConstraint("status IN ('administered','held','refused','omitted','not_given')", name="ck_pharmacy_mar_status"),
-        CheckConstraint("(CASE WHEN inpatient_admission_id IS NOT NULL THEN 1 ELSE 0 END + CASE WHEN emergency_visit_id IS NOT NULL THEN 1 ELSE 0 END + CASE WHEN surgical_case_id IS NOT NULL THEN 1 ELSE 0 END) <= 1", name="ck_pharmacy_mar_single_context"),
+        CheckConstraint("(CASE WHEN inpatient_admission_id IS NOT NULL THEN 1 ELSE 0 END + CASE WHEN emergency_visit_id IS NOT NULL THEN 1 ELSE 0 END + CASE WHEN surgical_case_id IS NOT NULL THEN 1 ELSE 0 END) = 1", name="ck_pharmacy_mar_single_context"),
         CheckConstraint("(status = 'administered' AND administered_at IS NOT NULL) OR (status <> 'administered' AND administered_at IS NULL)", name="ck_pharmacy_mar_administered_time"),
         Index("ix_pharmacy_mar_tenant_patient_time", "tenant_id", "patient_id", "scheduled_for"),
         Index("ix_pharmacy_mar_tenant_prescription_item", "tenant_id", "prescription_item_id"),
