@@ -141,3 +141,36 @@ def test_pharmacy_review_blocks_possible_allergy_match(client, admin_token):
     assert review.status_code == 200, review.text
     assert review.json()["status"] == "blocked"
     assert review.json()["findings"][0]["type"] == "possible_allergy_match"
+
+
+def test_pharmacy_configured_interaction_requires_pharmacist_acknowledgement(client, admin_token):
+    _tenant_id, doctor_id, patient_id, suffix = _clinical_fixture()
+    first = _product(client, admin_token, suffix, "INT-A", "Synthetic medicine A", "ingredient-a")
+    second = _product(client, admin_token, suffix, "INT-B", "Synthetic medicine B", "ingredient-b")
+    rule = client.post("/api/v1/pharmacy/interaction-rules", headers=headers(admin_token), json={
+        "ingredient_a": "ingredient-a", "ingredient_b": "ingredient-b",
+        "severity": "moderate", "clinical_note": "Synthetic local review warning for test only.",
+        "source_reference": "Synthetic clinic policy TEST-001",
+    })
+    assert rule.status_code == 201, rule.text
+
+    rx = client.post("/api/v1/pharmacy/prescriptions", headers=headers(admin_token), json={
+        "prescription_number": f"INT-{suffix}", "patient_id": patient_id, "doctor_id": doctor_id,
+        "items": [
+            {"product_id": first, "dosage": "1 unit", "frequency": "daily", "quantity_prescribed": "2"},
+            {"product_id": second, "dosage": "1 unit", "frequency": "daily", "quantity_prescribed": "2"},
+        ],
+    })
+    assert rx.status_code == 201, rx.text
+    first_review = client.post(f"/api/v1/pharmacy/prescriptions/{rx.json()['id']}/review",
+                               headers=headers(admin_token), json={})
+    assert first_review.status_code == 200, first_review.text
+    assert first_review.json()["status"] == "needs_acknowledgement"
+
+    acknowledged = client.post(f"/api/v1/pharmacy/prescriptions/{rx.json()['id']}/review",
+        headers=headers(admin_token), json={
+            "acknowledge_warnings": True,
+            "override_note": "Reviewed by pharmacist; synthetic test acknowledgement.",
+        })
+    assert acknowledged.status_code == 200, acknowledged.text
+    assert acknowledged.json()["status"] == "reviewed_with_warnings"
