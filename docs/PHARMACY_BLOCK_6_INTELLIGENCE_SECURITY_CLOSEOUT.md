@@ -1,0 +1,23 @@
+# Pharmacy Clinical — Block 6 closeout scope
+
+This block adds operational intelligence, a privacy-minimized pharmacy PHI access audit view, and integration notes.
+
+## Intelligence
+- Tenant-scoped stock visibility from recorded batches.
+- Expired and 30-day expiry risk quantities, with product-level drill-down.
+- OTC receipt totals, returns, and net sales grouped by currency.
+- Explicit reporting limitations: no implicit reorder threshold, no certified fiscal invoice claims, and products without batch records are excluded.
+
+## Security and audit
+- Dashboard access is limited to existing pharmacy POS read permission (administrator/pharmacist).
+- PHI access audit is restricted to clinic administrators.
+- Audit results are tenant-scoped and omit patient IDs, IP addresses, user agents, and clinical payloads.
+- Audit rows remain read-only; this endpoint does not mutate audit evidence.
+- The existing activity and PHI audit persistence remains the source of truth.
+
+## Integration and release gates
+- No schema migration is required.
+- No automatic deployment is triggered or requested.
+- Synthetic test fixtures only.
+- Before production use, complete role-by-role acceptance, independent security testing, local regulatory review, fiscal invoicing integration where required, and operational approval.
+- This block does not establish HIPAA/GDPR certification or replace a formal compliance assessment.
