@@ -157,3 +157,58 @@ def test_cash_refund_is_reconciled_to_receiving_session_not_original_sale_sessio
     assert sessions[original_id]["cash_refunded"] == "0.00"
     assert sessions[receiving_id]["expected_cash"] == "1.00"
     assert sessions[receiving_id]["cash_refunded"] == "4.00"
+
+
+def test_pharmacy_pos_is_denied_to_receptionist_without_pos_permission(client, receptionist_token):
+    response = client.get(
+        "/api/v1/pharmacy/pos/cash-sessions",
+        headers=_headers(receptionist_token),
+    )
+    assert response.status_code == 403
+
+
+def test_pharmacy_pos_cash_sessions_do_not_leak_other_tenants(client, admin_token):
+    from decimal import Decimal
+    from conftest import TestingSession
+    from app.models import User, Tenant, PharmacyWarehouse, PharmacyCashSession
+
+    db = TestingSession()
+    try:
+        user = db.query(User).filter(User.email == "admin@clinic.app").one()
+        other_tenant = Tenant(
+            slug="pos-isolation-" + uuid4().hex[:10],
+            name="POS isolation test clinic",
+            plan="starter",
+            status="active",
+        )
+        db.add(other_tenant)
+        db.flush()
+        warehouse = PharmacyWarehouse(
+            tenant_id=other_tenant.id,
+            code="OTHER-" + uuid4().hex[:8],
+            name="Foreign warehouse",
+        )
+        db.add(warehouse)
+        db.flush()
+        foreign_session = PharmacyCashSession(
+            tenant_id=other_tenant.id,
+            warehouse_id=warehouse.id,
+            session_number="FOREIGN-" + uuid4().hex[:8],
+            status="open",
+            currency="USD",
+            opening_amount=Decimal("0.00"),
+            closing_amount=Decimal("0.00"),
+            opened_by_id=user.id,
+        )
+        db.add(foreign_session)
+        db.commit()
+        foreign_session_id = foreign_session.id
+    finally:
+        db.close()
+
+    response = client.get(
+        "/api/v1/pharmacy/pos/cash-sessions",
+        headers=_headers(admin_token),
+    )
+    assert response.status_code == 200, response.text
+    assert foreign_session_id not in {item["id"] for item in response.json()}
