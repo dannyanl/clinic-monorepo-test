@@ -53,6 +53,7 @@ export default {
   'nav.insurance': 'Coberturas',
   'nav.pharmacy': 'Farmacia Clínica',
   'nav.pharmacy_inventory': 'Inventario farmacéutico',
+  'nav.pharmacy_prescriptions': 'Recetas y dispensación',
   'nav.inventory': 'Inventario',
   'nav.reports': 'Reportes',
   'nav.admin': 'Administración',
