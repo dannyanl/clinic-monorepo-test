@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import date, timedelta
 from urllib.parse import quote
 import re
 import secrets
@@ -86,6 +86,9 @@ class PatientRegisterRequest(BaseModel):
     phone: str | None = None
     password: str = Field(..., min_length=8)
     tenant_id: int | None = None   # chosen clinic; can be left blank and assigned later
+    dni: str | None = Field(default=None, max_length=40)
+    country_code: str | None = Field(default=None, min_length=2, max_length=2)
+    birth_date: date | None = None
 
 
 class AdminRegisterRequest(BaseModel):
@@ -169,6 +172,18 @@ def register_patient(request: Request, payload: PatientRegisterRequest,
                      background: BackgroundTasks, db: Session = Depends(get_db)):
     """Patient self-registration — can choose a clinic at signup."""
     _ensure_public_registration_enabled(db)
+    if payload.dni and payload.country_code:
+        possible_duplicate = db.query(Patient).join(User).filter(
+            func.lower(Patient.dni) == payload.dni.strip().lower(),
+            func.upper(Patient.country_code) == payload.country_code.strip().upper(),
+            Patient.deleted_at.is_(None),
+            User.deleted_at.is_(None),
+        ).first()
+        if possible_duplicate:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                "A patient identity with these details may already exist. Recover the existing account instead of registering again.",
+            )
     if db.query(User).filter(func.lower(User.email) == payload.email).first():
         raise HTTPException(status.HTTP_409_CONFLICT, "Email already registered")
 
@@ -189,7 +204,11 @@ def register_patient(request: Request, payload: PatientRegisterRequest,
     )
     db.add(user)
     db.flush()
-    patient = Patient(user_id=user.id, tenant_id=tenant_id)
+    patient = Patient(
+        user_id=user.id, tenant_id=tenant_id, dni=payload.dni,
+        country_code=payload.country_code.strip().upper() if payload.country_code else None,
+        birth_date=payload.birth_date,
+    )
     db.add(patient)
     db.flush()
     if tenant_id is not None:
