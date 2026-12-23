@@ -1,5 +1,5 @@
 """Tenant-scoped pharmacy catalogue; inventory and dispensing are separate workflows."""
-from typing import Literal
+from typing import Literal\nfrom decimal import Decimal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import false, or_
