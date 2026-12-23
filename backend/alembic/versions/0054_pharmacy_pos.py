@@ -9,10 +9,11 @@ depends_on = None
 
 
 def upgrade():
-    op.add_column("pharmacy_products", sa.Column("retail_price", sa.Numeric(14, 4), nullable=False, server_default="0"))
-    op.add_column("pharmacy_products", sa.Column("retail_currency", sa.String(3), nullable=False, server_default="USD"))
-    op.add_column("pharmacy_products", sa.Column("retail_tax_rate", sa.Numeric(5, 2), nullable=False, server_default="0"))
-    op.create_check_constraint("ck_pharmacy_product_retail_price", "pharmacy_products", "retail_price >= 0 AND retail_tax_rate >= 0 AND retail_tax_rate <= 100")
+    with op.batch_alter_table("pharmacy_products") as batch_op:
+        batch_op.add_column(sa.Column("retail_price", sa.Numeric(14, 4), nullable=False, server_default="0"))
+        batch_op.add_column(sa.Column("retail_currency", sa.String(3), nullable=False, server_default="USD"))
+        batch_op.add_column(sa.Column("retail_tax_rate", sa.Numeric(5, 2), nullable=False, server_default="0"))
+        batch_op.create_check_constraint("ck_pharmacy_product_retail_price", "retail_price >= 0 AND retail_tax_rate >= 0 AND retail_tax_rate <= 100")
     op.create_table(
         "pharmacy_cash_sessions",
         sa.Column("id", sa.Integer(), primary_key=True),
@@ -149,8 +150,9 @@ def downgrade():
     op.drop_table("pharmacy_sales")
     op.drop_index("ix_pharmacy_cash_sessions_tenant_id", table_name="pharmacy_cash_sessions")
     op.drop_table("pharmacy_cash_sessions")
-    op.drop_constraint("ck_pharmacy_product_retail_price", "pharmacy_products", type_="check")
-    op.drop_column("pharmacy_products", "retail_tax_rate")
-    op.drop_column("pharmacy_products", "retail_currency")
-    op.drop_column("pharmacy_products", "retail_price")
+    with op.batch_alter_table("pharmacy_products") as batch_op:
+        batch_op.drop_constraint("ck_pharmacy_product_retail_price", type_="check")
+        batch_op.drop_column("retail_tax_rate")
+        batch_op.drop_column("retail_currency")
+        batch_op.drop_column("retail_price")
 
