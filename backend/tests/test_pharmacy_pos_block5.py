@@ -64,3 +64,96 @@ def test_pharmacy_pos_jurisdiction_is_readable_by_admin(client, admin_token):
     response = client.get("/api/v1/pharmacy/pos/jurisdiction", headers=_headers(admin_token))
     assert response.status_code == 200, response.text
     assert "jurisdiction_code" in response.json()
+
+
+def test_partial_refund_rounding_never_overpays_line_total():
+    from decimal import Decimal
+    from app.api.v1.endpoints.pharmacy_pos import _return_line_refund_amount
+
+    line_total = Decimal("0.05")
+    quantity = Decimal("3")
+    returned = Decimal("0")
+    refunds = []
+    for _ in range(3):
+        amount = _return_line_refund_amount(line_total, quantity, returned, Decimal("1"))
+        refunds.append(amount)
+        returned += Decimal("1")
+    assert refunds == [Decimal("0.02"), Decimal("0.01"), Decimal("0.02")]
+    assert sum(refunds, Decimal("0")) == line_total
+
+
+def test_cash_refund_is_reconciled_to_receiving_session_not_original_sale_session(client, admin_token):
+    from decimal import Decimal
+    from conftest import TestingSession
+    from app.models import (
+        User, PharmacyWarehouse, PharmacyCashSession, PharmacySale,
+        PharmacySalePayment, PharmacySaleReturn,
+    )
+
+    db = TestingSession()
+    try:
+        user = db.query(User).filter(User.email == "admin@clinic.app").one()
+        warehouse = PharmacyWarehouse(
+            tenant_id=user.tenant_id,
+            code="POS-" + uuid4().hex[:8],
+            name="POS reconciliation test",
+        )
+        db.add(warehouse)
+        db.flush()
+
+        original = PharmacyCashSession(
+            tenant_id=user.tenant_id, warehouse_id=warehouse.id,
+            session_number="ORIG-" + uuid4().hex[:8], status="closed",
+            currency="USD", opening_amount=Decimal("10.00"),
+            closing_amount=Decimal("20.00"), opened_by_id=user.id,
+            closed_by_id=user.id,
+        )
+        db.add(original)
+        db.flush()
+        receiving = PharmacyCashSession(
+            tenant_id=user.tenant_id, warehouse_id=warehouse.id,
+            session_number="REFUND-" + uuid4().hex[:8], status="open",
+            currency="USD", opening_amount=Decimal("5.00"),
+            closing_amount=Decimal("0.00"), opened_by_id=user.id,
+        )
+        db.add(receiving)
+        db.flush()
+
+        sale = PharmacySale(
+            tenant_id=user.tenant_id, warehouse_id=warehouse.id,
+            cash_session_id=original.id, sale_number="SALE-" + uuid4().hex[:8],
+            currency="USD", status="partially_refunded",
+            subtotal=Decimal("10.00"), tax_total=Decimal("0.00"),
+            discount_total=Decimal("0.00"), total=Decimal("10.00"),
+            amount_paid=Decimal("10.00"), cashier_id=user.id,
+        )
+        db.add(sale)
+        db.flush()
+        db.add(PharmacySalePayment(
+            tenant_id=user.tenant_id, sale_id=sale.id,
+            cash_session_id=original.id, amount=Decimal("10.00"),
+            currency="USD", method="cash", received_by_id=user.id,
+        ))
+        db.add(PharmacySaleReturn(
+            tenant_id=user.tenant_id, sale_id=sale.id,
+            cash_session_id=receiving.id,
+            return_number="RET-" + uuid4().hex[:8],
+            client_request_id="return-" + uuid4().hex,
+            refund_total=Decimal("4.00"), reason="Test refund",
+            refund_method="cash", processed_by_id=user.id,
+        ))
+        db.commit()
+        original_id, receiving_id = original.id, receiving.id
+    finally:
+        db.close()
+
+    response = client.get(
+        "/api/v1/pharmacy/pos/cash-sessions",
+        headers=_headers(admin_token),
+    )
+    assert response.status_code == 200, response.text
+    sessions = {item["id"]: item for item in response.json()}
+    assert sessions[original_id]["expected_cash"] == "20.00"
+    assert sessions[original_id]["cash_refunded"] == "0.00"
+    assert sessions[receiving_id]["expected_cash"] == "1.00"
+    assert sessions[receiving_id]["cash_refunded"] == "4.00"
