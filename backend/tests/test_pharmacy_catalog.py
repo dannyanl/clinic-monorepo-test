@@ -30,7 +30,7 @@ def test_pharmacy_catalog_create_search_and_archive(client, admin_token):
     assert product["generic_name"] == "Paracetamol"
     found = client.get("/api/v1/pharmacy/catalog", headers=headers(admin_token), params={"q": "Paracetamol"})
     assert found.status_code == 200
-    assert any(row["id"] == product["id"] for row in found.json())
+    assert any(row["id"] == product["id"] for row in found.json()), f"Search returned {found.json()}; created product={product}"
     archived = client.delete(f"/api/v1/pharmacy/catalog/{product['id']}", headers=headers(admin_token))
     assert archived.status_code == 204
     active = client.get("/api/v1/pharmacy/catalog", headers=headers(admin_token))
