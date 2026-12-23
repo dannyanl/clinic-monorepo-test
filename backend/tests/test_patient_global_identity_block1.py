@@ -102,6 +102,7 @@ def test_patient_can_opt_in_to_another_network_and_switch_active_clinic(client, 
     db = SessionLocal()
     try:
         external, external_admin = _clinic_admin(db, f"external-{uuid4().hex[:8]}")
+        external_id = external.id
         external_email = external_admin.email
         external_slug = external.slug
     finally:
@@ -124,7 +125,7 @@ def test_patient_can_opt_in_to_another_network_and_switch_active_clinic(client, 
     patient_token = login.json()["access_token"]
 
     linked = client.post(
-        f"/api/v1/patients/me/clinics/{external.id}",
+        f"/api/v1/patients/me/clinics/{external_id}",
         headers=_auth(patient_token),
         json={"current_password": "PatientPass!123"},
     )
@@ -132,16 +133,16 @@ def test_patient_can_opt_in_to_another_network_and_switch_active_clinic(client, 
     assert linked.json()["source"] == "patient_opt_in"
 
     switched = client.post(
-        f"/api/v1/patients/me/clinics/{external.id}/activate",
+        f"/api/v1/patients/me/clinics/{external_id}/activate",
         headers=_auth(patient_token),
     )
     assert switched.status_code == 200, switched.text
-    assert switched.json()["active_tenant_id"] == external.id
+    assert switched.json()["active_tenant_id"] == external_id
 
     new_patient_token = switched.json()["access_token"]
     clinics = client.get("/api/v1/patients/me/clinics", headers=_auth(new_patient_token))
     assert clinics.status_code == 200, clinics.text
-    active = next(item for item in clinics.json() if item["tenant_id"] == external.id)
+    active = next(item for item in clinics.json() if item["tenant_id"] == external_id)
     assert active["is_active"] is True
 
     me = client.get("/api/v1/patients/me", headers=_auth(new_patient_token))
