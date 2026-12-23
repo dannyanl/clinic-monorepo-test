@@ -101,8 +101,10 @@ def create_warehouse(payload: WarehouseIn, request: Request, db: Session = Depen
         db.rollback()
         raise HTTPException(409, "Warehouse code already exists in this clinic")
     db.refresh(obj)
+    result = {"id": obj.id, "tenant_id": obj.tenant_id, "code": obj.code, "name": obj.name,
+              "location": obj.location, "is_active": bool(obj.is_active), "created_at": obj.created_at}
     _audit(db, user, request, "pharmacy.warehouse.create", "pharmacy_warehouse", obj.id)
-    return obj
+    return result
 
 
 @router.get("/suppliers", dependencies=[READ])
@@ -121,8 +123,12 @@ def create_supplier(payload: SupplierIn, request: Request, db: Session = Depends
         db.rollback()
         raise HTTPException(409, "Supplier code already exists in this clinic")
     db.refresh(obj)
+    result = {"id": obj.id, "tenant_id": obj.tenant_id, "code": obj.code, "name": obj.name,
+              "tax_id": obj.tax_id, "contact_name": obj.contact_name, "email": obj.email,
+              "phone": obj.phone, "address": obj.address, "is_active": bool(obj.is_active),
+              "created_at": obj.created_at}
     _audit(db, user, request, "pharmacy.supplier.create", "pharmacy_supplier", obj.id)
-    return obj
+    return result
 
 
 @router.get("/batches", dependencies=[READ])
