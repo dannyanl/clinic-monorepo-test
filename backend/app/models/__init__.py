@@ -23,7 +23,8 @@ from .inventory import InventoryItem, InventoryMovement
 from .pharmacy import PharmacyProduct
 from .pharmacy_inventory import PharmacyWarehouse, PharmacySupplier, PharmacyBatch, PharmacyStockMovement, PharmacyPurchaseOrder, PharmacyPurchaseOrderLine, PharmacyTransfer, PharmacyTransferLine
 from .pharmacy_prescriptions import PharmacyPrescription, PharmacyPrescriptionItem, PharmacyInteractionRule, PharmacyPrescriptionReview, PharmacyDispense, PharmacyDispenseLine
-from .pharmacy_medication_administration import PharmacyMedicationAdministration\nfrom .pharmacy_pos import PharmacyCashSession, PharmacySale, PharmacySaleLine, PharmacySalePayment, PharmacySaleReturn, PharmacySaleReturnLine
+from .pharmacy_medication_administration import PharmacyMedicationAdministration
+from .pharmacy_pos import PharmacyCashSession, PharmacySale, PharmacySaleLine, PharmacySalePayment, PharmacySaleReturn, PharmacySaleReturnLine
 from .template import MessageTemplate
 from .branding import Branding
 from .survey import SurveyResponse
