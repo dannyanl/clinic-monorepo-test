@@ -33,10 +33,13 @@ def _revoke_network_patient_memberships(db: Session, tenant_id: int) -> None:
         patient = db.get(Patient, patient_id)
         if not patient or not patient.user or patient.user.active_tenant_id != tenant_id:
             continue
-        fallback = db.query(PatientClinicMembership).filter(
+        fallback = db.query(PatientClinicMembership).join(
+            Tenant, Tenant.id == PatientClinicMembership.tenant_id
+        ).filter(
             PatientClinicMembership.patient_id == patient_id,
             PatientClinicMembership.status == "active",
             PatientClinicMembership.tenant_id != tenant_id,
+            Tenant.status == "active",
         ).order_by(
             PatientClinicMembership.is_primary.desc(),
             PatientClinicMembership.created_at.asc(),
