@@ -243,7 +243,7 @@ def test_country_scoped_identity_prevents_second_patient_account(client, admin_t
         "full_name": "Identity Candidate",
         "password": "PatientPass!123",
         "dni": identity,
-        "country_code": "CU",
+        "identity_country_code": "CU",
     })
     assert first.status_code == 201, first.text
 
@@ -252,6 +252,6 @@ def test_country_scoped_identity_prevents_second_patient_account(client, admin_t
         "full_name": "Possible Duplicate",
         "password": "PatientPass!123",
         "dni": identity.lower(),
-        "country_code": "cu",
+        "identity_country_code": "cu",
     })
     assert duplicate.status_code == 409, duplicate.text
