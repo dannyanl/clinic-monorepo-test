@@ -57,7 +57,7 @@ def test_postgres_migrations_reach_current_head():
         revision = db.execute(
             text("SELECT version_num FROM alembic_version")
         ).scalar_one()
-        assert revision == "0051_pharm_inventory"
+        assert revision == "0052_pharm_rx_disp"
 
         pharmacy_columns = {
             column["name"]
@@ -76,6 +76,17 @@ def test_postgres_migrations_reach_current_head():
             "pharmacy_purchase_order_lines": {"purchase_order_id", "product_id", "ordered_quantity", "received_quantity"},
             "pharmacy_transfers": {"source_warehouse_id", "destination_warehouse_id", "status"},
             "pharmacy_transfer_lines": {"transfer_id", "batch_id", "quantity"},
+        }.items():
+            actual = {column["name"] for column in inspect(db.get_bind()).get_columns(table)}
+            assert required <= actual
+
+        for table, required in {
+            "pharmacy_prescriptions": {"tenant_id", "prescription_number", "patient_id", "prescriber_id", "status"},
+            "pharmacy_prescription_items": {"tenant_id", "prescription_id", "product_id", "quantity_prescribed", "quantity_dispensed"},
+            "pharmacy_interaction_rules": {"tenant_id", "ingredient_pair", "severity", "source_reference"},
+            "pharmacy_prescription_reviews": {"tenant_id", "prescription_id", "reviewer_id", "findings_json"},
+            "pharmacy_dispenses": {"tenant_id", "prescription_id", "warehouse_id", "dispensed_by"},
+            "pharmacy_dispense_lines": {"tenant_id", "dispense_id", "prescription_item_id", "batch_id", "quantity"},
         }.items():
             actual = {column["name"] for column in inspect(db.get_bind()).get_columns(table)}
             assert required <= actual
