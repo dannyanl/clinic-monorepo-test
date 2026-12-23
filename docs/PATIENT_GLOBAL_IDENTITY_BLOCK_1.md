@@ -17,8 +17,8 @@ The patient remains one `User` and one `Patient` record. No shadow login account
 
 1. Creating/registering a patient in a clinic creates the home membership and memberships for active clinics in the same network.
 2. Clinic staff can recognize an existing patient by the global account email. The existing account is not duplicated.
-3. A patient can link another active clinic from Profile. The operation requires the patient's current password and records `consented_at`.
-4. A patient can switch the active clinic. The operation rotates the token version, revokes old refresh sessions and issues tokens bound to the selected clinic membership.
+3. A patient can link another active clinic from Profile. The operation requires the patient's current password and records `consented_at`. If that clinic belongs to a network, the opt-in links the patient's basic identity to every active clinic in that network.
+4. A patient can switch the active clinic. The operation rotates the token version, revokes old refresh sessions and issues tokens bound to the selected clinic membership and signed clinic slug, which the frontend sends as tenant context.
 5. Patient directory results are filtered by active membership.
 6. Clinics other than the demographic home clinic receive only basic demographics. DNI, blood type, allergies and notes are redacted.
 7. A country-code plus national-ID match blocks a second account and asks the patient to recover the existing account. This is duplicate prevention, not proof of identity; records are never automatically merged.
