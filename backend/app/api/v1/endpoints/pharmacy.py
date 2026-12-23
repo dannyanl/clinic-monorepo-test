@@ -92,6 +92,9 @@ class ProductOut(BaseModel):
     antibiotic: bool
     biologic: bool
     medical_device_class: str | None
+    retail_price: Decimal
+    retail_currency: str
+    retail_tax_rate: Decimal
     is_active: bool
     model_config = ConfigDict(from_attributes=True)
 
