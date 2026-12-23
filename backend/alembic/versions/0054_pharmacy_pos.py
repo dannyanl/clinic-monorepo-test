@@ -142,6 +142,7 @@ def upgrade():
     op.create_table(
         "migration_0054_pharmacy_pos_permissions",
         sa.Column("role_id", sa.Integer(), primary_key=True),
+        sa.Column("role_permission_id", sa.Integer(), nullable=True),
     )
     op.execute(sa.text("""
         INSERT INTO migration_0054_pharmacy_pos_permissions (role_id)
@@ -158,13 +159,20 @@ def upgrade():
         SELECT tracked.role_id, 'pharmacy_pos', TRUE, TRUE, FALSE, FALSE
         FROM migration_0054_pharmacy_pos_permissions tracked
     """))
+    op.execute(sa.text("""
+        UPDATE migration_0054_pharmacy_pos_permissions
+        SET role_permission_id = (
+            SELECT rp.id FROM role_permissions rp
+            WHERE rp.role_id = migration_0054_pharmacy_pos_permissions.role_id
+              AND rp.resource = 'pharmacy_pos'
+        )
+    """))
 
 
 def downgrade():
     op.execute(sa.text("""
         DELETE FROM role_permissions
-        WHERE resource = 'pharmacy_pos'
-          AND role_id IN (SELECT role_id FROM migration_0054_pharmacy_pos_permissions)
+        WHERE id IN (SELECT role_permission_id FROM migration_0054_pharmacy_pos_permissions)
     """))
     op.drop_table("migration_0054_pharmacy_pos_permissions")
     with op.batch_alter_table("tenants") as batch_op:
