@@ -52,6 +52,7 @@ export default {
   'nav.payments': 'Cobranças',
   'nav.insurance': 'Convênios',
   'nav.pharmacy': 'Farmácia Clínica',
+  'nav.pharmacy_inventory': 'Estoque farmacêutico',
   'nav.inventory': 'Estoque',
   'nav.reports': 'Relatórios',
   'nav.admin': 'Administração',
