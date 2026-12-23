@@ -5,13 +5,6 @@ from app.database.database import Base
 
 class PharmacyMedicationAdministration(Base):
     __tablename__ = "pharmacy_medication_administrations"
-    __table_args__ = (
-        CheckConstraint("quantity > 0", name="ck_pharmacy_mar_quantity_positive"),
-        CheckConstraint("status IN ('administered','held','refused','omitted','not_given')", name="ck_pharmacy_mar_status"),
-        CheckConstraint("(inpatient_admission_id IS NOT NULL)::int + (emergency_visit_id IS NOT NULL)::int + (surgical_case_id IS NOT NULL)::int <= 1", name="ck_pharmacy_mar_single_context"),
-        Index("ix_pharmacy_mar_tenant_patient_time", "tenant_id", "patient_id", "scheduled_for"),
-        Index("ix_pharmacy_mar_tenant_prescription_item", "tenant_id", "prescription_item_id"),
-    )
     id = Column(Integer, primary_key=True)
     tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False, index=True)
     prescription_id = Column(Integer, ForeignKey("pharmacy_prescriptions.id", ondelete="RESTRICT"), nullable=False)
