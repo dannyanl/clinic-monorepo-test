@@ -52,11 +52,18 @@ def _rx_payload(rx: PharmacyPrescription, db: Session):
     items = db.query(PharmacyPrescriptionItem).filter_by(
         prescription_id=rx.id, tenant_id=rx.tenant_id
     ).order_by(PharmacyPrescriptionItem.id).all()
+    latest_review = db.query(PharmacyPrescriptionReview).filter_by(
+        prescription_id=rx.id, tenant_id=rx.tenant_id
+    ).order_by(PharmacyPrescriptionReview.created_at.desc(), PharmacyPrescriptionReview.id.desc()).first()
     return {
         "id": rx.id, "prescription_number": rx.prescription_number, "tenant_id": rx.tenant_id,
         "patient_id": rx.patient_id, "medical_record_id": rx.medical_record_id,
         "prescriber_id": rx.prescriber_id, "status": rx.status, "issued_at": rx.issued_at,
         "valid_until": rx.valid_until, "notes": rx.notes,
+        "latest_review": ({"id": latest_review.id, "status": latest_review.status,
+            "findings": json.loads(latest_review.findings_json),
+            "acknowledged_warnings": bool(latest_review.acknowledged_warnings),
+            "override_note": latest_review.override_note} if latest_review else None),
         "items": [{
             "id": i.id, "product_id": i.product_id, "dosage": i.dosage, "route": i.route,
             "frequency": i.frequency, "duration_days": i.duration_days,
