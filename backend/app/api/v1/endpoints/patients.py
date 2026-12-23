@@ -330,9 +330,12 @@ def delete_patient(patient_id: int, request: Request, db: Session = Depends(get_
             p.user.is_active = False
         if not remaining or p.user.active_tenant_id == me.tenant_id:
             if remaining:
-                fallback = db.query(PatientClinicMembership).filter(
+                fallback = db.query(PatientClinicMembership).join(
+                    Tenant, Tenant.id == PatientClinicMembership.tenant_id
+                ).filter(
                     PatientClinicMembership.patient_id == p.id,
                     PatientClinicMembership.status == "active",
+                    Tenant.status == "active",
                 ).order_by(PatientClinicMembership.is_primary.desc(), PatientClinicMembership.created_at.asc()).first()
                 p.user.active_tenant_id = fallback.tenant_id if fallback else None
             p.user.token_version = (p.user.token_version or 0) + 1
