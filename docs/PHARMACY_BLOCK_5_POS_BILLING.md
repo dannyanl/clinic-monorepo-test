@@ -1,7 +1,7 @@
 # Pharmacy Block 5 — Point of sale, cash and billing
 
 ## Included
-- Tenant-scoped OTC point of sale with product price, currency and clinic-configured tax rate.
+- Tenant-scoped OTC point of sale with product price, currency and clinic-configured tax rate. An administrator must configure the clinic pharmacy jurisdiction, and each OTC product jurisdiction must match it before sale.
 - Cash sessions per warehouse and currency, opening float, cash tender reconciliation and counted close.
 - Multi-tender manual checkout, internal receipt number, immutable product/price/tax snapshots and stock movements.
 - FEFO allocation from non-expired batches with row locks; inventory decrement and sale/payment creation share one transaction.
