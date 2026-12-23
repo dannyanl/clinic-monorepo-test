@@ -60,6 +60,7 @@ def list_my_clinics(
         Tenant, Tenant.id == PatientClinicMembership.tenant_id
     ).filter(
         PatientClinicMembership.patient_id == patient.id,
+        PatientClinicMembership.status == "active",
         Tenant.status == "active",
     ).order_by(
         PatientClinicMembership.is_primary.desc(),
