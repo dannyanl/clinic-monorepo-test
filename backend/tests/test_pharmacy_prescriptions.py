@@ -77,7 +77,7 @@ def _warehouse_and_batch(client, token, tenant_id, product_id, suffix, qty="10",
 def test_pharmacy_prescription_review_and_fefo_dispensing(client, admin_token):
     tenant_id, doctor_id, patient_id, suffix = _clinical_fixture()
     product_id = _product(client, admin_token, suffix, "RX", "Synthetic medicine", "test-ingredient")
-    warehouse_id = _warehouse_and_batch(client, admin_token, tenant_id, product_id, suffix, qty="10")
+    warehouse_id = _warehouse_and_batch(client, admin_token, tenant_id, product_id, suffix, qty="2")\n    db = SessionLocal()\n    try:\n        db.add(PharmacyBatch(tenant_id=tenant_id, product_id=product_id, warehouse_id=warehouse_id,\n            batch_number=f"RX-BATCH-LATER-{suffix}", expires_on=date.today() + timedelta(days=240),\n            quantity=Decimal("8"), unit_cost=Decimal("1.0000")))\n        db.commit()\n    finally:\n        db.close()
 
     rx = client.post("/api/v1/pharmacy/prescriptions", headers=headers(admin_token), json={
         "prescription_number": f"RX-{suffix}", "patient_id": patient_id, "doctor_id": doctor_id,
@@ -104,7 +104,7 @@ def test_pharmacy_prescription_review_and_fefo_dispensing(client, admin_token):
     history = client.get("/api/v1/pharmacy/dispenses", headers=headers(admin_token))
     assert history.status_code == 200, history.text
     assert any(row["prescription_id"] == prescription_id for row in history.json())
-    assert history.json()[0]["lines"][0]["batch_number"].startswith("RX-BATCH-")
+    assert len(history.json()[0]["lines"]) == 2\n    assert history.json()[0]["lines"][0]["batch_number"] == f"RX-BATCH-{suffix}"
 
     too_much = client.post("/api/v1/pharmacy/dispenses", headers=headers(admin_token), json={
         "warehouse_id": warehouse_id, "items": [{"prescription_item_id": item_id, "quantity": "7"}],
