@@ -34,6 +34,7 @@ def upgrade():
         sa.CheckConstraint("opening_amount >= 0 AND closing_amount >= 0", name="ck_pharmacy_cash_session_amounts"),
     )
     op.create_index("ix_pharmacy_cash_sessions_tenant_id", "pharmacy_cash_sessions", ["tenant_id"])
+    op.create_index("uq_pharmacy_open_cash_session", "pharmacy_cash_sessions", ["tenant_id", "warehouse_id", "currency"], unique=True, postgresql_where=sa.text("status = 'open'"), sqlite_where=sa.text("status = 'open'"))
     op.create_table(
         "pharmacy_sales",
         sa.Column("id", sa.Integer(), primary_key=True),
@@ -108,6 +109,7 @@ def upgrade():
         sa.Column("tenant_id", sa.Integer(), sa.ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False),
         sa.Column("sale_id", sa.Integer(), sa.ForeignKey("pharmacy_sales.id", ondelete="RESTRICT"), nullable=False),
         sa.Column("return_number", sa.String(64), nullable=False),
+        sa.Column("client_request_id", sa.String(80), nullable=False),
         sa.Column("refund_total", sa.Numeric(14,2), nullable=False),
         sa.Column("reason", sa.Text(), nullable=False),
         sa.Column("restocked", sa.Integer(), nullable=False, server_default="0"),
@@ -115,6 +117,7 @@ def upgrade():
         sa.Column("processed_by_id", sa.Integer(), sa.ForeignKey("users.id", ondelete="RESTRICT"), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
         sa.UniqueConstraint("tenant_id", "return_number", name="uq_pharmacy_sale_return_number"),
+        sa.UniqueConstraint("tenant_id", "client_request_id", name="uq_pharmacy_sale_return_idempotency"),
         sa.CheckConstraint("refund_total > 0", name="ck_pharmacy_sale_return_positive"),
     )
     op.create_index("ix_pharmacy_sale_returns_tenant_id", "pharmacy_sale_returns", ["tenant_id"])
@@ -148,6 +151,7 @@ def downgrade():
     op.drop_index("ix_pharmacy_sales_cash_session_id", table_name="pharmacy_sales")
     op.drop_index("ix_pharmacy_sales_tenant_id", table_name="pharmacy_sales")
     op.drop_table("pharmacy_sales")
+    op.drop_index("uq_pharmacy_open_cash_session", table_name="pharmacy_cash_sessions")
     op.drop_index("ix_pharmacy_cash_sessions_tenant_id", table_name="pharmacy_cash_sessions")
     op.drop_table("pharmacy_cash_sessions")
     with op.batch_alter_table("pharmacy_products") as batch_op:
