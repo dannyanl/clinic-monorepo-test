@@ -58,3 +58,9 @@ def test_pharmacy_pos_rejects_unsupported_refund_method(client, admin_token):
         },
     )
     assert response.status_code == 422
+
+
+def test_pharmacy_pos_jurisdiction_is_readable_by_admin(client, admin_token):
+    response = client.get("/api/v1/pharmacy/pos/jurisdiction", headers=_headers(admin_token))
+    assert response.status_code == 200, response.text
+    assert "jurisdiction_code" in response.json()
