@@ -65,7 +65,7 @@ export default function PharmacyPrescriptions() {
         <select className="select max-w-xs" value={warehouseId} onChange={e=>setWarehouseId(e.target.value)}><option value="">Almacén para dispensar</option>{(warehouses.data??[]).map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select>
       </div>
       {(prescriptions.data??[]).length===0&&<p className="text-sm text-ink-500">No hay recetas registradas.</p>}
-      {(prescriptions.data??[]).map(rx=><article key={rx.id} className="border rounded-xl p-3 space-y-3">
+      {(prescriptions.data??[]).map(rx=>{const currentReview=reviewResults[rx.id]??rx.latest_review;return <article key={rx.id} className="border rounded-xl p-3 space-y-3">
         <div className="flex flex-wrap justify-between gap-2"><div><strong>{rx.prescription_number}</strong><p className="text-xs text-ink-500">Paciente #{rx.patient_id} · Médico #{rx.prescriber_id} · {rx.valid_until?"Válida hasta "+rx.valid_until:"Sin fecha de vencimiento"}</p></div><span className="text-xs font-semibold rounded-full bg-ink-100 px-3 py-1">{rx.status}</span></div>
         {rx.items.map(item=>{const product=productMap.get(item.product_id);const max=Number(item.quantity_prescribed)*(item.refills_allowed+1)-Number(item.quantity_dispensed);return <div key={item.id} className="grid md:grid-cols-[1fr_140px] gap-2 border-t pt-2">
           <div className="text-sm"><strong>{product?.name??("Producto #"+item.product_id)}</strong><p>{item.dosage} · {item.frequency} · {item.route??"Vía no indicada"}</p><p className="text-xs text-ink-500">Dispensado {item.quantity_dispensed} · Disponible {Math.max(0,max)}</p></div>
@@ -73,17 +73,17 @@ export default function PharmacyPrescriptions() {
         </div>;})}
         <div className="flex flex-wrap gap-2">
           <button className="btn-secondary" disabled={mutation.isPending||rx.status==="dispensed"} onClick={()=>review(rx)}>Revisar receta</button>
-          <button className="btn-primary" disabled={mutation.isPending||!warehouseId||rx.status==="dispensed"||!["cleared","reviewed_with_warnings"].includes(reviewResults[rx.id]?.status)} onClick={()=>dispense(rx)}>Dispensar FEFO</button>
+          <button className="btn-primary" disabled={mutation.isPending||!warehouseId||rx.status==="dispensed"||!["cleared","reviewed_with_warnings"].includes(currentReview?.status)} onClick={()=>dispense(rx)}>Dispensar FEFO</button>
         </div>
         {reviewResults[rx.id]&&<div className="rounded-lg bg-ink-50 p-3 text-sm">
           <strong>Resultado farmacéutico: {reviewResults[rx.id].status}</strong>
           {(reviewResults[rx.id].findings??[]).map((f:any,i:number)=><p key={i} className="mt-1">{f.severity}: {f.detail}</p>)}
-          {reviewResults[rx.id].status==="needs_acknowledgement"&&<div className="mt-2 flex gap-2">
+          {currentReview.status==="needs_acknowledgement"&&<div className="mt-2 flex gap-2">
             <input className="input" placeholder="Justificación farmacéutica (obligatoria)" value={reviewNotes[rx.id]??""} onChange={e=>setReviewNotes(prev=>({...prev,[rx.id]:e.target.value}))}/>
             <button className="btn-primary" disabled={mutation.isPending} onClick={()=>review(rx,true)}>Confirmar advertencias</button>
           </div>}
         </div>}
-      </article>)}
+      </article>;})}
     </section>
     <section className="card p-4 space-y-2">
       <h2 className="font-bold">Reglas de interacción configuradas</h2>
