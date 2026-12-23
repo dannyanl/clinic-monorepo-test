@@ -57,7 +57,7 @@ def _guard_patient(p: Patient, user: User, db: Session) -> None:
             has_appointment = db.query(Appointment.id).filter(
                 Appointment.patient_id == p.id,
                 Appointment.doctor_id == doctor.id,
-                Appointment.tenant_id == p.tenant_id,
+                Appointment.tenant_id == user.tenant_id,
                 Appointment.deleted_at.is_(None),
             ).first()
             if not has_record and not has_appointment:
@@ -144,7 +144,7 @@ def get_patient(patient_id: int, request: Request, db: Session = Depends(get_db)
         raise HTTPException(404, "Not found")
     _guard_patient(p, me, db)
     log_phi(db, user_id=me.id, patient_id=p.id, action="read",
-            resource="patient", resource_id=p.id, tenant_id=p.tenant_id, request=request)
+            resource="patient", resource_id=p.id, tenant_id=me.tenant_id, request=request)
     return _to_out(p, include_clinical=(me.role == Role.PATIENT or p.tenant_id == me.tenant_id))
 
 
@@ -292,7 +292,7 @@ def delete_patient(patient_id: int, request: Request, db: Session = Depends(get_
     p = db.get(Patient, patient_id)
     if not p:
         raise HTTPException(404, "Not found")
-    assert_own_tenant(me, p.tenant_id, db)
+    assert_own_tenant(me, me.tenant_id, db)
     from datetime import datetime, timezone
     now = datetime.now(timezone.utc)
     membership = db.query(PatientClinicMembership).filter(
@@ -309,13 +309,21 @@ def delete_patient(patient_id: int, request: Request, db: Session = Depends(get_
         PatientClinicMembership.status == "active",
         PatientClinicMembership.tenant_id != me.tenant_id,
     ).first()
-    if not remaining and p.user:
-        p.deleted_at = now
-        p.user.deleted_at = now
-        p.user.is_active = False
-        p.user.token_version = (p.user.token_version or 0) + 1
-        db.query(RefreshToken).filter(
-            RefreshToken.user_id == p.user.id, RefreshToken.revoked.is_(False)
-        ).update({"revoked": True}, synchronize_session=False)
+    if p.user:
+        if not remaining:
+            p.deleted_at = now
+            p.user.deleted_at = now
+            p.user.is_active = False
+        if not remaining or p.user.active_tenant_id == me.tenant_id:
+            if remaining:
+                fallback = db.query(PatientClinicMembership).filter(
+                    PatientClinicMembership.patient_id == p.id,
+                    PatientClinicMembership.status == "active",
+                ).order_by(PatientClinicMembership.is_primary.desc(), PatientClinicMembership.created_at.asc()).first()
+                p.user.active_tenant_id = fallback.tenant_id if fallback else None
+            p.user.token_version = (p.user.token_version or 0) + 1
+            db.query(RefreshToken).filter(
+                RefreshToken.user_id == p.user.id, RefreshToken.revoked.is_(False)
+            ).update({"revoked": True}, synchronize_session=False)
     log_phi(db, user_id=me.id, patient_id=p.id, action="delete",
             resource="patient", resource_id=p.id, tenant_id=me.tenant_id, request=request)
