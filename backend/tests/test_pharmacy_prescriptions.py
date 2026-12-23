@@ -101,6 +101,11 @@ def test_pharmacy_prescription_review_and_fefo_dispensing(client, admin_token):
     assert dispense.status_code == 201, dispense.text
     assert dispense.json()["prescription_status"] == "partially_dispensed"
 
+    history = client.get("/api/v1/pharmacy/dispenses", headers=headers(admin_token))
+    assert history.status_code == 200, history.text
+    assert any(row["prescription_id"] == prescription_id for row in history.json())
+    assert history.json()[0]["lines"][0]["batch_number"].startswith("RX-BATCH-")
+
     too_much = client.post("/api/v1/pharmacy/dispenses", headers=headers(admin_token), json={
         "warehouse_id": warehouse_id, "items": [{"prescription_item_id": item_id, "quantity": "7"}],
     })
