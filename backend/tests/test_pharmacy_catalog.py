@@ -1,4 +1,8 @@
+import os
 from uuid import uuid4
+
+from app.database.database import SessionLocal
+from app.models import Tenant, User
 
 
 def headers(token):
@@ -24,20 +28,41 @@ def payload(**overrides):
 
 
 def test_pharmacy_catalog_create_search_and_archive(client, admin_token):
-    created = client.post("/api/v1/pharmacy/catalog", headers=headers(admin_token), json=payload())
-    assert created.status_code == 201, created.text
-    product = created.json()
-    assert product["generic_name"] == "Paracetamol"
-    baseline = client.get("/api/v1/pharmacy/catalog", headers=headers(admin_token))
-    assert baseline.status_code == 200
-    assert any(row["id"] == product["id"] for row in baseline.json()), f"Unfiltered list returned {baseline.json()}; created product={product}"
-    found = client.get("/api/v1/pharmacy/catalog", headers=headers(admin_token), params={"q": "Paracetamol"})
-    assert found.status_code == 200
-    assert any(row["id"] == product["id"] for row in found.json()), f"Search returned {found.json()}; created product={product}"
-    archived = client.delete(f"/api/v1/pharmacy/catalog/{product['id']}", headers=headers(admin_token))
-    assert archived.status_code == 204
-    active = client.get("/api/v1/pharmacy/catalog", headers=headers(admin_token))
-    assert all(row["id"] != product["id"] for row in active.json())
+    # Other suite tests exercise tenant suspension; this test requires an
+    # active clinic and restores the prior lifecycle state afterwards.
+    db = SessionLocal()
+    try:
+        admin = db.query(User).filter(User.email == os.environ["FIRST_ADMIN_EMAIL"]).one()
+        tenant = db.get(Tenant, admin.tenant_id)
+        previous_status = tenant.status
+        tenant.status = "active"
+        db.commit()
+    finally:
+        db.close()
+
+    try:
+        created = client.post("/api/v1/pharmacy/catalog", headers=headers(admin_token), json=payload())
+        assert created.status_code == 201, created.text
+        product = created.json()
+        assert product["generic_name"] == "Paracetamol"
+        baseline = client.get("/api/v1/pharmacy/catalog", headers=headers(admin_token))
+        assert baseline.status_code == 200
+        assert any(row["id"] == product["id"] for row in baseline.json()), f"Unfiltered list returned {baseline.json()}; created product={product}"
+        found = client.get("/api/v1/pharmacy/catalog", headers=headers(admin_token), params={"q": "Paracetamol"})
+        assert found.status_code == 200
+        assert any(row["id"] == product["id"] for row in found.json()), f"Search returned {found.json()}; created product={product}"
+        archived = client.delete(f"/api/v1/pharmacy/catalog/{product['id']}", headers=headers(admin_token))
+        assert archived.status_code == 204
+        active = client.get("/api/v1/pharmacy/catalog", headers=headers(admin_token))
+        assert all(row["id"] != product["id"] for row in active.json())
+    finally:
+        db = SessionLocal()
+        try:
+            tenant = db.get(Tenant, admin.tenant_id)
+            tenant.status = previous_status
+            db.commit()
+        finally:
+            db.close()
 
 
 def test_pharmacy_catalog_rejects_inconsistent_otc_and_controlled_classification(client, admin_token):
