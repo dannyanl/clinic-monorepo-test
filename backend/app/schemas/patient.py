@@ -30,4 +30,3 @@ class PatientOut(PatientBase):
     full_name: str
     email: EmailStr
     phone: str | None = None
-    country_code: str | None = None
