@@ -1,5 +1,5 @@
 """Tenant-isolated pharmacy POS, manual tender capture and returns."""
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timezone, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from uuid import uuid4
 
@@ -303,11 +303,11 @@ def profitability_report(
     db:Session=Depends(get_db),
     user:User=Depends(get_current_active_user),
 ):
-    from app.models import PharmacySale
     tenant_id=_tenant(user)
     if date_from and date_to and date_to<date_from:
         raise HTTPException(422,"date_to cannot precede date_from")
     q=db.query(
+        PharmacySale.currency,
         PharmacySaleLine.product_id,
         PharmacySaleLine.product_name,
         func.coalesce(func.sum(PharmacySaleLine.quantity),0).label("quantity"),
@@ -318,25 +318,37 @@ def profitability_report(
         PharmacySale.status!="void",
     )
     if date_from:q=q.filter(PharmacySale.created_at>=datetime.combine(date_from,datetime.min.time(),tzinfo=timezone.utc))
-    if date_to:q=q.filter(PharmacySale.created_at<datetime.combine(date_to,datetime.min.time(),tzinfo=timezone.utc)+__import__("datetime").timedelta(days=1))
-    rows=q.group_by(PharmacySaleLine.product_id,PharmacySaleLine.product_name).order_by(PharmacySaleLine.product_name).all()
-    refunds=db.query(func.coalesce(func.sum(PharmacySaleReturn.refund_total),0)).join(
+    if date_to:q=q.filter(PharmacySale.created_at<datetime.combine(date_to,datetime.min.time(),tzinfo=timezone.utc)+timedelta(days=1))
+    rows=q.group_by(PharmacySale.currency,PharmacySaleLine.product_id,PharmacySaleLine.product_name).order_by(
+        PharmacySale.currency,PharmacySaleLine.product_name).all()
+    refund_query=db.query(PharmacySale.currency,func.coalesce(func.sum(PharmacySaleReturn.refund_total),0)).join(
         PharmacySale,PharmacySale.id==PharmacySaleReturn.sale_id
     ).filter(PharmacySaleReturn.tenant_id==tenant_id,PharmacySale.tenant_id==tenant_id)
-    if date_from:refunds=refunds.filter(PharmacySaleReturn.created_at>=datetime.combine(date_from,datetime.min.time(),tzinfo=timezone.utc))
-    if date_to:refunds=refunds.filter(PharmacySaleReturn.created_at<datetime.combine(date_to,datetime.min.time(),tzinfo=timezone.utc)+__import__("datetime").timedelta(days=1))
-    refund_total=Decimal(str(refunds.scalar() or 0))
-    items=[{"product_id":r.product_id,"product_name":r.product_name,"quantity_sold":str(r.quantity),
-        "revenue_before_returns":str(_money(Decimal(str(r.revenue)))),
-        "cost_of_goods_sold":str(_money(Decimal(str(r.cost)))),
-        "gross_profit_before_returns":str(_money(Decimal(str(r.revenue))-Decimal(str(r.cost))))} for r in rows]
-    revenue=sum((Decimal(x["revenue_before_returns"]) for x in items),Decimal("0"))
-    cost=sum((Decimal(x["cost_of_goods_sold"]) for x in items),Decimal("0"))
-    return {"date_from":date_from,"date_to":date_to,"currency":"mixed_or_product_defined",
-        "revenue_before_returns":str(_money(revenue)),"cost_of_goods_sold":str(_money(cost)),
-        "gross_profit_before_returns":str(_money(revenue-cost)),"refunds_recorded":str(_money(refund_total)),
-        "note":"Gross profit is before returns and excludes operating expenses. Aggregate values may combine multiple currencies; compare only within a single currency.",
-        "products":items}
+    if date_from:refund_query=refund_query.filter(PharmacySaleReturn.created_at>=datetime.combine(date_from,datetime.min.time(),tzinfo=timezone.utc))
+    if date_to:refund_query=refund_query.filter(PharmacySaleReturn.created_at<datetime.combine(date_to,datetime.min.time(),tzinfo=timezone.utc)+timedelta(days=1))
+    refund_by_currency={currency:Decimal(str(amount or 0)) for currency,amount in refund_query.group_by(PharmacySale.currency).all()}
+    totals={}
+    items=[]
+    for row in rows:
+        revenue=Decimal(str(row.revenue));cost=Decimal(str(row.cost));currency=row.currency
+        current=totals.setdefault(currency,{"revenue_before_returns":Decimal("0"),"cost_of_goods_sold":Decimal("0")})
+        current["revenue_before_returns"]+=revenue;current["cost_of_goods_sold"]+=cost
+        items.append({"currency":currency,"product_id":row.product_id,"product_name":row.product_name,
+            "quantity_sold":str(row.quantity),"revenue_before_returns":str(_money(revenue)),
+            "cost_of_goods_sold":str(_money(cost)),
+            "gross_profit_before_returns":str(_money(revenue-cost))})
+    for currency,values in totals.items():
+        revenue=values["revenue_before_returns"];cost=values["cost_of_goods_sold"]
+        values["revenue_before_returns"]=str(_money(revenue))
+        values["cost_of_goods_sold"]=str(_money(cost))
+        values["gross_profit_before_returns"]=str(_money(revenue-cost))
+        values["refunds_recorded"]=str(_money(refund_by_currency.get(currency,Decimal("0"))))
+    for currency,refund in refund_by_currency.items():
+        if currency not in totals:
+            totals[currency]={"revenue_before_returns":"0.00","cost_of_goods_sold":"0.00",
+                "gross_profit_before_returns":"0.00","refunds_recorded":str(_money(refund))}
+    return {"date_from":date_from,"date_to":date_to,"totals_by_currency":totals,"products":items,
+        "note":"Gross profit is before returns and excludes operating expenses. Refunds are reported separately. No values are combined across currencies."}
 
 
 @router.get("/sales/{sale_id}",dependencies=[READ])
