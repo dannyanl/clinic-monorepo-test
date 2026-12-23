@@ -1,13 +1,55 @@
 import { useState } from "react";
-import { useMutation } from "@tanstack/react-query";
-import { User, Lock, Phone, Mail, CheckCircle } from "lucide-react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { User, Lock, Phone, Mail, CheckCircle, Building2, ArrowRightLeft } from "lucide-react";
 
 import { updateMe, changePassword } from "../services/auth";
 import { useAuthStore } from "../store/authStore";
+import { getAllClinics } from "../services/clinics";
+import {
+  activatePatientClinic, getMyPatientClinics, linkPatientClinic,
+} from "../services/patientClinics";
+import { getMe } from "../services/auth";
 
 export default function Profile() {
   const user = useAuthStore((s) => s.user);
   const setUser = useAuthStore((s) => s.setUser);
+  const setTokens = useAuthStore((s) => s.setTokens);
+  const [clinicToLink, setClinicToLink] = useState("");
+  const [linkPassword, setLinkPassword] = useState("");
+  const [clinicError, setClinicError] = useState<string | null>(null);
+  const { data: patientClinics = [], isLoading: clinicsLoading, refetch: refetchClinics } = useQuery({
+    queryKey: ["patient-clinics"],
+    queryFn: getMyPatientClinics,
+    enabled: user?.role === "patient",
+  });
+  const { data: allClinics = [] } = useQuery({
+    queryKey: ["all-clinics"],
+    queryFn: getAllClinics,
+    enabled: user?.role === "patient",
+  });
+  const availableClinics = allClinics.filter(
+    (clinic) => !patientClinics.some((linked) => linked.tenant_id === clinic.id),
+  );
+  const linkClinic = useMutation({
+    mutationFn: () => linkPatientClinic(Number(clinicToLink), linkPassword),
+    onSuccess: async () => {
+      setClinicError(null);
+      setClinicToLink("");
+      setLinkPassword("");
+      await refetchClinics();
+    },
+    onError: (e: any) => setClinicError(e?.response?.data?.detail ?? "No se pudo vincular la clínica"),
+  });
+  const switchClinic = useMutation({
+    mutationFn: (tenantId: number) => activatePatientClinic(tenantId),
+    onSuccess: async (tokens) => {
+      setTokens(tokens.access_token, tokens.refresh_token);
+      const updatedUser = await getMe();
+      setUser(updatedUser);
+      window.location.reload();
+    },
+    onError: (e: any) => setClinicError(e?.response?.data?.detail ?? "No se pudo cambiar la clínica"),
+  });
 
   const [profile, setProfile] = useState({ full_name: user?.full_name ?? "", phone: user?.phone ?? "" });
   const [pwd, setPwd] = useState({ current: "", next: "", confirm: "" });
@@ -89,6 +131,85 @@ export default function Profile() {
           </button>
         </div>
       </div>
+
+      {user?.role === "patient" && (
+        <section className="card space-y-5">
+          <div>
+            <h2 className="text-lg font-bold flex items-center gap-2">
+              <Building2 className="w-5 h-5 text-brand-600" /> Mis clínicas
+            </h2>
+            <p className="text-sm text-ink-500 mt-1">
+              Una sola cuenta para tus clínicas. Las sedes de una misma red aparecen automáticamente.
+              Al vincular otra red, compartes solamente tus datos básicos; tu historial clínico no se transfiere.
+            </p>
+          </div>
+
+          <div className="space-y-3">
+            {clinicsLoading ? (
+              <p className="text-sm text-ink-500">Cargando clínicas…</p>
+            ) : patientClinics.length === 0 ? (
+              <p className="text-sm text-ink-500">Todavía no tienes clínicas vinculadas.</p>
+            ) : patientClinics.map((clinic) => (
+              <div key={clinic.tenant_id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-ink-200 p-3">
+                <div className="min-w-0">
+                  <div className="font-semibold truncate">{clinic.tenant_name}</div>
+                  <div className="text-xs text-ink-500">
+                    {clinic.source === "network" ? "Sede de tu red" :
+                      clinic.source === "home" ? "Clínica de registro" : "Vinculada por ti"}
+                    {clinic.is_primary ? " · Principal" : ""}
+                  </div>
+                </div>
+                {clinic.is_active ? (
+                  <span className="badge badge-green shrink-0">Clínica activa</span>
+                ) : (
+                  <button
+                    className="btn-secondary btn-sm shrink-0"
+                    disabled={switchClinic.isPending}
+                    onClick={() => { setClinicError(null); switchClinic.mutate(clinic.tenant_id); }}
+                  >
+                    <ArrowRightLeft className="w-4 h-4" /> Cambiar a esta clínica
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+
+          <div className="border-t border-ink-200 pt-4 space-y-3">
+            <h3 className="font-semibold">Vincular otra clínica o red</h3>
+            <p className="text-xs text-ink-500">
+              Confirma tu contraseña para autorizar que la clínica vea tu identidad y datos básicos.
+            </p>
+            <div className="grid sm:grid-cols-2 gap-3">
+              <select className="input" value={clinicToLink} onChange={(e) => setClinicToLink(e.target.value)}>
+                <option value="">Seleccionar clínica…</option>
+                {availableClinics.map((clinic) => (
+                  <option key={clinic.id} value={clinic.id}>
+                    {clinic.name}{clinic.city ? ` · ${clinic.city}` : ""}
+                  </option>
+                ))}
+              </select>
+              <input
+                className="input"
+                type="password"
+                value={linkPassword}
+                onChange={(e) => setLinkPassword(e.target.value)}
+                placeholder="Confirma tu contraseña"
+                autoComplete="current-password"
+              />
+            </div>
+            {clinicError && <div className="text-sm text-rose-600 bg-rose-50 rounded-lg px-3 py-2">{clinicError}</div>}
+            <div className="flex justify-end">
+              <button
+                className="btn-primary"
+                disabled={!clinicToLink || !linkPassword || linkClinic.isPending}
+                onClick={() => linkClinic.mutate()}
+              >
+                {linkClinic.isPending ? "Vinculando…" : "Autorizar y vincular clínica"}
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Password form */}
       <div className="card space-y-5">
