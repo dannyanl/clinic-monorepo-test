@@ -6,7 +6,7 @@ import pytest
 
 from app.database.database import SessionLocal
 from app.models import (
-    User, PharmacyProduct, PharmacyWarehouse, PharmacyBatch, PHIAccessLog,
+    User, Tenant, PharmacyProduct, PharmacyWarehouse, PharmacyBatch, PHIAccessLog,
 )
 
 
@@ -109,3 +109,71 @@ def test_pharmacy_insights_audit_is_admin_only_and_redacts_patient_data(client, 
     assert "987654" not in str(payload)
     denied = client.get("/api/v1/pharmacy/insights/audit", headers=_headers(pharmacist_token))
     assert denied.status_code == 403
+
+
+
+def test_pharmacy_insights_does_not_expose_other_tenant_stock(client, admin_token):
+    db = SessionLocal()
+    try:
+        user = db.query(User).filter(User.email == __import__("os").environ["FIRST_ADMIN_EMAIL"]).one()
+        foreign = Tenant(
+            slug="pharmacy-insights-" + uuid4().hex[:10],
+            name="Foreign synthetic clinic",
+            plan="starter",
+            status="active",
+        )
+        db.add(foreign)
+        db.flush()
+        warehouse = PharmacyWarehouse(
+            tenant_id=foreign.id, code="FOREIGN-" + uuid4().hex[:8],
+            name="Foreign pharmacy warehouse",
+        )
+        db.add(warehouse)
+        db.flush()
+        product = PharmacyProduct(
+            tenant_id=foreign.id, sku="FOREIGN-" + uuid4().hex[:8],
+            name="FOREIGN TENANT SECRET PRODUCT",
+        )
+        db.add(product)
+        db.flush()
+        db.add(PharmacyBatch(
+            tenant_id=foreign.id, product_id=product.id, warehouse_id=warehouse.id,
+            batch_number="FOREIGN-" + uuid4().hex[:8],
+            expires_on=date.today() + timedelta(days=5),
+            quantity=Decimal("999"), unit_cost=Decimal("1"),
+        ))
+        db.commit()
+    finally:
+        db.close()
+
+    response = client.get("/api/v1/pharmacy/insights/dashboard", headers=_headers(admin_token))
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert "FOREIGN TENANT SECRET PRODUCT" not in str(payload)
+    assert "999.000" not in payload["stock"]["on_hand_units"]
+
+
+def test_pharmacy_audit_does_not_expose_other_tenant_events(client, admin_token):
+    db = SessionLocal()
+    marker = 918273645
+    try:
+        foreign = Tenant(
+            slug="pharmacy-audit-" + uuid4().hex[:10],
+            name="Foreign audit clinic",
+            plan="starter",
+            status="active",
+        )
+        db.add(foreign)
+        db.flush()
+        db.add(PHIAccessLog(
+            tenant_id=foreign.id, user_id=999, patient_id=888,
+            action="read", resource="pharmacy_sale", resource_id=marker,
+            purpose="Foreign synthetic audit row",
+        ))
+        db.commit()
+    finally:
+        db.close()
+
+    response = client.get("/api/v1/pharmacy/insights/audit", headers=_headers(admin_token))
+    assert response.status_code == 200, response.text
+    assert marker not in {event["resource_id"] for event in response.json()["events"]}
