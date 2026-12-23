@@ -11,3 +11,4 @@ export interface PharmacyProduct {
 export type PharmacyProductInput = Omit<PharmacyProduct,"id"|"is_active">;
 export const listPharmacyProducts=(q?:string)=>api.get<PharmacyProduct[]>("/pharmacy/catalog",{params:q?{q}:{}}).then(r=>r.data);
 export const createPharmacyProduct=(data:PharmacyProductInput)=>api.post<PharmacyProduct>("/pharmacy/catalog",data).then(r=>r.data);
+\nexport const updatePharmacyProduct=(id:number,data:Partial<PharmacyProductInput>)=>api.patch<PharmacyProduct>(`/pharmacy/catalog/${id}`,data).then(r=>r.data);
