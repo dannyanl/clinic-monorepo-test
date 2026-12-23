@@ -358,9 +358,12 @@ def list_dispenses(request: Request, prescription_id: int | None = None,
         if not rx:
             continue
         accesses.append({"tenant_id": tenant_id, "patient_id": rx.patient_id, "resource_id": dispense.id})
-        lines = db.query(PharmacyDispenseLine).filter_by(
-            dispense_id=dispense.id, tenant_id=tenant_id
-        ).all()
+        lines = db.query(PharmacyDispenseLine).join(
+            PharmacyBatch, PharmacyDispenseLine.batch_id == PharmacyBatch.id
+        ).filter(
+            PharmacyDispenseLine.dispense_id == dispense.id,
+            PharmacyDispenseLine.tenant_id == tenant_id,
+        ).order_by(PharmacyBatch.expires_on.asc(), PharmacyDispenseLine.id.asc()).all()
         batch_ids = [line.batch_id for line in lines]
         batches = {b.id: b for b in db.query(PharmacyBatch).filter(
             PharmacyBatch.tenant_id == tenant_id, PharmacyBatch.id.in_(batch_ids)
