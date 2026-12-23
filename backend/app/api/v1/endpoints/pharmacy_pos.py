@@ -200,7 +200,9 @@ def create_sale(payload:SaleIn,request:Request,db:Session=Depends(get_db),user:U
     if len(products)!=len(payload.lines):raise HTTPException(404,"One or more products are unavailable")
     if any(p.sale_condition!="otc" or p.requires_prescription or p.controlled_substance for p in products.values()):
         raise HTTPException(409,"POS checkout is restricted to products explicitly classified as OTC and not prescription-controlled")
-    if any(Decimal(str(p.retail_price)) <= 0 for p in products.values()):\n        raise HTTPException(409,"Every OTC product must have a positive retail price before checkout")\n    currencies={p.retail_currency for p in products.values()}
+    if any(Decimal(str(p.retail_price)) <= 0 for p in products.values()):
+        raise HTTPException(409,"Every OTC product must have a positive retail price before checkout")
+    currencies={p.retail_currency for p in products.values()}
     if len(currencies)!=1 or session.currency not in currencies:raise HTTPException(409,"Product prices and cash session must use the same currency")
     subtotal=Decimal("0");tax_total=Decimal("0");prepared=[]
     for item in payload.lines:
