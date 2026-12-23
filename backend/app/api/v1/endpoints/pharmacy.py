@@ -2,14 +2,13 @@
 from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import or_
+from sqlalchemy import false, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from app.api.v1.dependencies.auth import get_current_active_user, require_permission
 from app.core.audit import log_activity
-from app.core.tenant_guard import tenant_scope_ids
 from app.database.database import get_db
-from app.models import PharmacyProduct, User
+from app.models import PharmacyProduct, Tenant, User
 
 router = APIRouter()
 READ = Depends(require_permission("pharmacy_catalog", "read", "admin", "pharmacist", "doctor"))
@@ -97,8 +96,12 @@ class ProductOut(BaseModel):
 
 
 def _scoped(db: Session, user: User):
-    scopes = tenant_scope_ids(user, db)
-    return db.query(PharmacyProduct).filter(PharmacyProduct.tenant_id.in_(scopes or [-1]))
+    # Authentication resolves the selected clinic onto user.tenant_id and
+    # rejects inactive home tenants / unaccepted cross-clinic memberships.
+    # Use that effective request context directly for consistent reads/writes.
+    if not user or user.tenant_id is None:
+        return db.query(PharmacyProduct).filter(false())
+    return db.query(PharmacyProduct).filter(PharmacyProduct.tenant_id == user.tenant_id)
 
 
 @router.get("", response_model=list[ProductOut], dependencies=[READ])
@@ -123,8 +126,8 @@ def list_products(q: str | None = Query(default=None, max_length=120), product_k
 @router.post("", response_model=ProductOut, status_code=201, dependencies=[WRITE])
 def create_product(payload: ProductIn, request: Request, db: Session = Depends(get_db),
                    user: User = Depends(get_current_active_user)):
-    scopes = tenant_scope_ids(user, db)
-    if user.tenant_id is None or user.tenant_id not in scopes:
+    tenant = db.get(Tenant, user.tenant_id) if user.tenant_id is not None else None
+    if not tenant or tenant.status != "active":
         raise HTTPException(403, "An active clinic context is required")
     if payload.controlled_substance and payload.sale_condition != "controlled":
         raise HTTPException(422, "Controlled products must use the controlled sale condition")
