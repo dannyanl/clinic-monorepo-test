@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, BarChart3, RefreshCw, ShieldCheck } from "lucide-react";
 import api from "../services/api";
 import { useAuth } from "../hooks/useAuth";
@@ -35,7 +35,7 @@ export default function PharmacyInsights() {
   const { user } = useAuth();
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
@@ -52,9 +52,9 @@ export default function PharmacyInsights() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [days, user?.role]);
 
-  useEffect(() => { void load(); }, [days, user?.role]);
+  useEffect(() => { void load(); }, [load]);
 
   const metric = (label: string, value: string, detail: string, danger = false) => (
     <div className="rounded-2xl border border-ink-200 bg-white p-4">
