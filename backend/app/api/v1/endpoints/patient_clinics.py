@@ -156,7 +156,7 @@ def link_clinic(
     log_activity(
         db, user_id=me.id, action="patient.clinic_linked",
         entity="patient_clinic_membership", entity_id=patient.id,
-        metadata={"tenant_id": target.id, "source": "patient_opt_in"},
+        metadata={"tenant_id": target.id, "network_tenant_ids": [clinic.id for clinic in network_tenants], "source": "patient_opt_in"},
         request=request,
     )
     db.commit()
