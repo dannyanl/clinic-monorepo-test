@@ -108,7 +108,7 @@ class PharmacySaleReturn(Base):
     return_number = Column(String(64), nullable=False)
     refund_total = Column(Numeric(14, 2), nullable=False)
     reason = Column(Text, nullable=False)
-    restocked = Column(Integer, nullable=False, default=0, server_default="0")
+    restocked = Column(Integer, nullable=False, default=0, server_default="0")\n    refund_method = Column(String(24), nullable=False, default="cash", server_default="cash")
     processed_by_id = Column(Integer, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
