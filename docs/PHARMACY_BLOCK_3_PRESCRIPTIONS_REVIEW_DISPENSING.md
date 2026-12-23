@@ -5,7 +5,7 @@ This block covers pharmacy roadmap phases 9–12.
 ## Included
 - Tenant-scoped electronic prescriptions with a clinic-unique prescription number.
 - Prescriber, patient, optional encounter/medical-record linkage, validity date, dosage, route, frequency, duration, quantity, instructions and refill limits.
-- Pharmacist review snapshots with recorded reviewer, findings, acknowledgement and timestamp.
+- Pharmacist review snapshots with recorded reviewer, findings, acknowledgement and timestamp; a context fingerprint forces a new review if patient allergy text, prescribed-product ingredient data or the clinic's interaction rules change before dispensing.
 - Allergy text matching against active ingredient/generic name. Potential matches block dispensing pending prescriber review; this is deliberately conservative and is not a validated allergy terminology service.
 - Tenant-maintained drug-interaction rules with mandatory source reference. High/contraindicated rules block dispensing; low/moderate findings require documented pharmacist acknowledgement.
 - FEFO dispensing from unexpired batches in the selected warehouse, row locking, stock decrement and immutable stock-movement/dispense-line records in one transaction.
