@@ -114,7 +114,7 @@ def _sale_out(sale: PharmacySale, db: Session) -> dict:
     lines = db.query(PharmacySaleLine).filter_by(tenant_id=sale.tenant_id,sale_id=sale.id).order_by(PharmacySaleLine.id).all()
     tenders = db.query(PharmacySalePayment).filter_by(tenant_id=sale.tenant_id,sale_id=sale.id).order_by(PharmacySalePayment.id).all()
     returns = db.query(PharmacySaleReturn).filter_by(tenant_id=sale.tenant_id,sale_id=sale.id).order_by(PharmacySaleReturn.id).all()
-    return {"id":sale.id,"sale_number":sale.sale_number,"status":sale.status,"currency":sale.currency,
+    return {"id":sale.id,"sale_number":sale.sale_number,"invoice_number":sale.sale_number,"document_type":"internal_pharmacy_receipt","status":sale.status,"currency":sale.currency,
         "patient_id":sale.patient_id,"customer_name":sale.customer_name,"subtotal":str(sale.subtotal),
         "tax_total":str(sale.tax_total),"discount_total":str(sale.discount_total),"total":str(sale.total),
         "amount_paid":str(sale.amount_paid),"created_at":sale.created_at,
@@ -200,7 +200,7 @@ def create_sale(payload:SaleIn,request:Request,db:Session=Depends(get_db),user:U
     if len(products)!=len(payload.lines):raise HTTPException(404,"One or more products are unavailable")
     if any(p.sale_condition!="otc" or p.requires_prescription or p.controlled_substance for p in products.values()):
         raise HTTPException(409,"POS checkout is restricted to products explicitly classified as OTC and not prescription-controlled")
-    currencies={p.retail_currency for p in products.values()}
+    if any(Decimal(str(p.retail_price)) <= 0 for p in products.values()):\n        raise HTTPException(409,"Every OTC product must have a positive retail price before checkout")\n    currencies={p.retail_currency for p in products.values()}
     if len(currencies)!=1 or session.currency not in currencies:raise HTTPException(409,"Product prices and cash session must use the same currency")
     subtotal=Decimal("0");tax_total=Decimal("0");prepared=[]
     for item in payload.lines:
