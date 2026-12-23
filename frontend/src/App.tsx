@@ -56,7 +56,7 @@ const Inventory = lazy(() => import("./pages/Inventory"));
 const PharmacyCatalog = lazy(() => import("./pages/PharmacyCatalog"));
 const PharmacyInventory = lazy(() => import("./pages/PharmacyInventory"));
 const PharmacyPrescriptions = lazy(() => import("./pages/PharmacyPrescriptions"));
-const PharmacyAdministration = lazy(() => import("./pages/PharmacyAdministration"));
+const PharmacyAdministration = lazy(() => import("./pages/PharmacyAdministration"));\nconst PharmacyPOS = lazy(() => import("./pages/PharmacyPOS"));
 const Insurance = lazy(() => import("./pages/Insurance"));
 const Profile = lazy(() => import("./pages/Profile"));
 const ConsentsPage = lazy(() => import("./pages/Consents/ConsentsPage"));
