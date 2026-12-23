@@ -105,6 +105,7 @@ class ReturnLineIn(BaseModel):
 
 
 class ReturnIn(BaseModel):
+    client_request_id: str = Field(min_length=8,max_length=80)
     reason: str = Field(min_length=3,max_length=2000)
     refund_method: str
     lines: list[ReturnLineIn] = Field(min_length=1,max_length=100)
@@ -262,6 +263,8 @@ def create_sale(payload:SaleIn,request:Request,db:Session=Depends(get_db),user:U
 def return_sale(sale_id:int,payload:ReturnIn,request:Request,db:Session=Depends(get_db),user:User=Depends(get_current_active_user)):
     tenant_id=_tenant(user)
     if payload.refund_method not in {"cash","card","bank_transfer","online","other"}:raise HTTPException(422,"Unsupported refund method")
+    prior=db.query(PharmacySaleReturn).filter_by(tenant_id=_tenant(user),client_request_id=payload.client_request_id).first()
+    if prior:return {"id":prior.id,"return_number":prior.return_number,"sale_id":prior.sale_id,"refund_total":str(prior.refund_total),"refund_method":prior.refund_method,"restocked":False,"reason":prior.reason,"created_at":prior.created_at}
     sale=db.query(PharmacySale).filter_by(id=sale_id,tenant_id=tenant_id).with_for_update().first()
     if not sale or sale.status in {"void","refunded"}:raise HTTPException(404 if not sale else 409,"Sale is unavailable for returns")
     seen=set();total_refund=Decimal("0");prepared=[]
@@ -280,7 +283,7 @@ def return_sale(sale_id:int,payload:ReturnIn,request:Request,db:Session=Depends(
     prior_refunds=db.query(func.coalesce(func.sum(PharmacySaleReturn.refund_total),0)).filter_by(tenant_id=tenant_id,sale_id=sale.id).scalar() or Decimal("0")
     if Decimal(str(prior_refunds))+total_refund>Decimal(str(sale.total)):raise HTTPException(409,"Refund exceeds captured sale amount")
     ret=PharmacySaleReturn(tenant_id=tenant_id,sale_id=sale.id,return_number="RET-"+uuid4().hex[:12].upper(),
-        refund_total=total_refund,reason=payload.reason.strip(),refund_method=payload.refund_method,restocked=0,processed_by_id=user.id)
+        refund_total=total_refund,client_request_id=payload.client_request_id,reason=payload.reason.strip(),refund_method=payload.refund_method,restocked=0,processed_by_id=user.id)
     db.add(ret);db.flush()
     for line,quantity,amount in prepared:
         line.returned_quantity+=quantity
