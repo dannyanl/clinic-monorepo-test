@@ -306,3 +306,48 @@ def test_cash_returns_use_current_open_session_and_cumulative_rounding(client, a
         refunds.append(Decimal(response.json()["refund_total"]))
 
     assert refunds == [Decimal("0.02"), Decimal("0.01"), Decimal("0.02")]
+
+
+def test_return_idempotency_rejects_payload_changes():
+    from decimal import Decimal
+    from types import SimpleNamespace
+    from app.api.v1.endpoints.pharmacy_pos import ReturnIn, _return_matches_request
+
+    class Query:
+        def __init__(self, rows):
+            self.rows = rows
+
+        def filter_by(self, **kwargs):
+            return self
+
+        def all(self):
+            return self.rows
+
+    class FakeDB:
+        def query(self, model):
+            return Query([SimpleNamespace(sale_line_id=7, quantity=Decimal("1.000"))])
+
+    stored = SimpleNamespace(
+        id=11, tenant_id=3, reason="Customer changed mind", refund_method="cash"
+    )
+    same = ReturnIn(
+        client_request_id="return-key-0001",
+        reason="Customer changed mind",
+        refund_method="cash",
+        lines=[{"sale_line_id": 7, "quantity": "1"}],
+    )
+    changed_reason = ReturnIn(
+        client_request_id="return-key-0001",
+        reason="Damaged product",
+        refund_method="cash",
+        lines=[{"sale_line_id": 7, "quantity": "1"}],
+    )
+    changed_quantity = ReturnIn(
+        client_request_id="return-key-0001",
+        reason="Customer changed mind",
+        refund_method="cash",
+        lines=[{"sale_line_id": 7, "quantity": "2"}],
+    )
+    assert _return_matches_request(stored, same, FakeDB())
+    assert not _return_matches_request(stored, changed_reason, FakeDB())
+    assert not _return_matches_request(stored, changed_quantity, FakeDB())
