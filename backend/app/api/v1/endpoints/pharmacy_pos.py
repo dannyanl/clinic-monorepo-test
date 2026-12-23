@@ -362,7 +362,6 @@ def return_sale(sale_id:int,payload:ReturnIn,request:Request,db:Session=Depends(
         available=Decimal(str(line.quantity))-Decimal(str(line.returned_quantity))
         if entry.quantity>available:raise HTTPException(409,"Return quantity exceeds the unreturned quantity")
         already_returned=Decimal(str(line.returned_quantity))
-        new_returned=already_returned+entry.quantity
         # Difference-of-cumulative rounding guarantees that repeated partial
         # returns sum exactly to the original line total.
         amount=_return_line_refund_amount(
@@ -397,7 +396,7 @@ def return_sale(sale_id:int,payload:ReturnIn,request:Request,db:Session=Depends(
             prior_sale=db.query(PharmacySale).filter_by(id=prior.sale_id,tenant_id=tenant_id).first()
             if prior_sale and prior_sale.patient_id:
                 log_phi(db,user_id=user.id,patient_id=prior_sale.patient_id,action="view",resource="pharmacy_sale_return",resource_id=prior.id,tenant_id=tenant_id,request=request)
-            return {"id":prior.id,"return_number":prior.return_number,"sale_id":prior.sale_id,"refund_total":str(prior.refund_total),"refund_method":prior.refund_method,"restocked":False,"reason":prior.reason,"created_at":prior.created_at}
+            return {"id":prior.id,"return_number":prior.return_number,"sale_id":prior.sale_id,"refund_total":str(prior.refund_total),"refund_method":prior.refund_method,"cash_session_id":prior.cash_session_id,"restocked":False,"reason":prior.reason,"created_at":prior.created_at}
         raise HTTPException(409,"Return request conflicted; verify the result before retrying")
     db.refresh(ret)
     if sale.patient_id:log_phi(db,user_id=user.id,patient_id=sale.patient_id,action="update",resource="pharmacy_sale_return",resource_id=ret.id,tenant_id=tenant_id,request=request)
