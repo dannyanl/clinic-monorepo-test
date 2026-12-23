@@ -120,6 +120,8 @@ export interface Patient {
   email: string;
   phone?: string | null;
   dni?: string | null;
+  country_code?: string | null;
+  identity_country_code?: string | null;
   birth_date?: string | null;
   blood_type?: string | null;
   allergies?: string | null;
