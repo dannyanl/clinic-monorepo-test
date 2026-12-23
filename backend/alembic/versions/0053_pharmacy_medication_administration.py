@@ -35,7 +35,7 @@ def upgrade():
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
         sa.CheckConstraint("quantity > 0", name="ck_pharmacy_mar_quantity_positive"),
         sa.CheckConstraint("status IN ('administered','held','refused','omitted','not_given')", name="ck_pharmacy_mar_status"),
-        sa.CheckConstraint("(CASE WHEN inpatient_admission_id IS NOT NULL THEN 1 ELSE 0 END + CASE WHEN emergency_visit_id IS NOT NULL THEN 1 ELSE 0 END + CASE WHEN surgical_case_id IS NOT NULL THEN 1 ELSE 0 END) <= 1", name="ck_pharmacy_mar_single_context"),
+        sa.CheckConstraint("(CASE WHEN inpatient_admission_id IS NOT NULL THEN 1 ELSE 0 END + CASE WHEN emergency_visit_id IS NOT NULL THEN 1 ELSE 0 END + CASE WHEN surgical_case_id IS NOT NULL THEN 1 ELSE 0 END) = 1", name="ck_pharmacy_mar_single_context"),
         sa.CheckConstraint("(status = 'administered' AND administered_at IS NOT NULL) OR (status <> 'administered' AND administered_at IS NULL)", name="ck_pharmacy_mar_administered_time"),
         sa.UniqueConstraint("tenant_id", "client_request_id", name="uq_pharmacy_mar_idempotency"),
     )
