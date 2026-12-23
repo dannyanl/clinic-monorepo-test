@@ -231,16 +231,20 @@ def create_sale(payload:SaleIn,request:Request,db:Session=Depends(get_db),user:U
         client_request_id=payload.client_request_id,cashier_id=user.id,status="paid")
     db.add(sale);db.flush()
     for product,quantity,line_sub,line_tax,allocations in prepared:
-        total_qty=quantity
-        for batch,take in allocations:
+        remaining_sub,remaining_tax=line_sub,line_tax
+        for allocation_index,(batch,take) in enumerate(allocations):
+            is_last=allocation_index==len(allocations)-1
+            sub_part=remaining_sub if is_last else _money(line_sub*take/quantity)
+            tax_part=remaining_tax if is_last else _money(line_tax*take/quantity)
+            remaining_sub-=sub_part;remaining_tax-=tax_part
             batch.quantity-=take
             db.add(PharmacyStockMovement(tenant_id=tenant_id,product_id=product.id,batch_id=batch.id,
                 warehouse_id=session.warehouse_id,quantity_delta=-take,movement_type="pos_sale",
                 reference_type="pharmacy_sale",reference_id=sale.id,user_id=user.id))
             db.add(PharmacySaleLine(tenant_id=tenant_id,sale_id=sale.id,product_id=product.id,batch_id=batch.id,
                 product_name=product.name,sku=product.sku,quantity=take,unit_price=product.retail_price,
-                tax_rate=product.retail_tax_rate,line_subtotal=_money(line_sub*take/total_qty),
-                line_tax=_money(line_tax*take/total_qty),line_total=_money((line_sub+line_tax)*take/total_qty)))
+                tax_rate=product.retail_tax_rate,line_subtotal=sub_part,
+                line_tax=tax_part,line_total=_money(sub_part+tax_part)))
     for tender_index, tender in enumerate(payload.payments):
         db.add(PharmacySalePayment(tenant_id=tenant_id,sale_id=sale.id,cash_session_id=session.id,
             amount=tender.amount,currency=session.currency,method=tender.method,reference=tender.reference,
