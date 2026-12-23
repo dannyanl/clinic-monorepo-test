@@ -171,9 +171,13 @@ def create_purchase_order(payload: PurchaseOrderIn, request: Request, db: Sessio
         order_number=payload.order_number.strip(), notes=payload.notes, created_by=user.id)
     db.add(order)
     db.flush()
+    created_lines = []
     for line in payload.lines:
-        db.add(PharmacyPurchaseOrderLine(tenant_id=tenant_id, purchase_order_id=order.id,
-            product_id=line.product_id, ordered_quantity=line.quantity, unit_cost=line.unit_cost))
+        row = PharmacyPurchaseOrderLine(tenant_id=tenant_id, purchase_order_id=order.id,
+            product_id=line.product_id, ordered_quantity=line.quantity, unit_cost=line.unit_cost)
+        db.add(row)
+        created_lines.append(row)
+    db.flush()
     try:
         db.commit()
     except IntegrityError:
@@ -181,7 +185,29 @@ def create_purchase_order(payload: PurchaseOrderIn, request: Request, db: Sessio
         raise HTTPException(409, "Purchase order number already exists")
     db.refresh(order)
     _audit(db, user, request, "pharmacy.purchase_order.create", "pharmacy_purchase_order", order.id)
-    return {"id": order.id, "order_number": order.order_number, "status": order.status}
+    return {"id": order.id, "order_number": order.order_number, "status": order.status,
+            "supplier_id": order.supplier_id, "warehouse_id": order.warehouse_id,
+            "lines": [{"id": row.id, "product_id": row.product_id,
+                       "ordered_quantity": str(row.ordered_quantity),
+                       "received_quantity": str(row.received_quantity),
+                       "unit_cost": str(row.unit_cost)} for row in created_lines]}
+
+
+@router.get("/purchase-orders", dependencies=[READ])
+def list_purchase_orders(db: Session = Depends(get_db), user: User = Depends(get_current_active_user)):
+    tenant_id = _tenant(user)
+    orders = db.query(PharmacyPurchaseOrder).filter_by(tenant_id=tenant_id).order_by(
+        PharmacyPurchaseOrder.created_at.desc()).limit(200).all()
+    result = []
+    for order in orders:
+        lines = db.query(PharmacyPurchaseOrderLine).filter_by(
+            tenant_id=tenant_id, purchase_order_id=order.id).order_by(PharmacyPurchaseOrderLine.id).all()
+        result.append({"id": order.id, "order_number": order.order_number, "status": order.status,
+            "supplier_id": order.supplier_id, "warehouse_id": order.warehouse_id,
+            "created_at": order.created_at, "lines": [{"id": row.id, "product_id": row.product_id,
+                "ordered_quantity": str(row.ordered_quantity), "received_quantity": str(row.received_quantity),
+                "unit_cost": str(row.unit_cost)} for row in lines]})
+    return result
 
 
 @router.post("/purchase-orders/{order_id}/receive", dependencies=[WRITE])
