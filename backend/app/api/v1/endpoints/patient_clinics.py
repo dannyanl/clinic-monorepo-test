@@ -108,18 +108,24 @@ def link_clinic(
         raise HTTPException(409, "Patient is already linked to this clinic")
 
     now = datetime.now(timezone.utc)
+    make_primary = patient.tenant_id is None
+    if make_primary:
+        # A previously unassigned account adopts its first clinic as its
+        # demographic home; clinic activation remains a separate explicit step.
+        patient.tenant_id = target.id
     if membership:
         membership.status = "active"
         membership.source = "patient_opt_in"
         membership.consented_at = now
         membership.revoked_at = None
+        membership.is_primary = membership.is_primary or make_primary
     else:
         membership = PatientClinicMembership(
             patient_id=patient.id,
             tenant_id=target.id,
             status="active",
             source="patient_opt_in",
-            is_primary=False,
+            is_primary=make_primary,
             consented_at=now,
         )
         db.add(membership)
