@@ -8,7 +8,7 @@ export interface PharmacyProduct {
  storage_conditions?:string|null; requires_prescription:boolean; controlled_substance:boolean;
  antibiotic:boolean; biologic:boolean; medical_device_class?:string|null; retail_price:string; retail_currency:string; retail_tax_rate:string; is_active:boolean;
 }
-export type PharmacyProductInput = Omit<PharmacyProduct,"id"|"is_active">;
+export type PharmacyProductInput = Omit<PharmacyProduct,"id"|"is_active"|"retail_price"|"retail_currency"|"retail_tax_rate">;
 export const listPharmacyProducts=(q?:string)=>api.get<PharmacyProduct[]>("/pharmacy/catalog",{params:q?{q}:{}}).then(r=>r.data);
 export const createPharmacyProduct=(data:PharmacyProductInput)=>api.post<PharmacyProduct>("/pharmacy/catalog",data).then(r=>r.data);
 
