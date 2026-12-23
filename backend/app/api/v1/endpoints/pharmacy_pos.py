@@ -15,7 +15,7 @@ from app.database.database import get_db
 from app.models import (
     PharmacyProduct, PharmacyWarehouse, PharmacyBatch, PharmacyStockMovement,
     PharmacyCashSession, PharmacySale, PharmacySaleLine, PharmacySalePayment,
-    PharmacySaleReturn, PharmacySaleReturnLine, User,
+    PharmacySaleReturn, PharmacySaleReturnLine, Tenant, User,
 )
 
 router = APIRouter()
@@ -57,6 +57,10 @@ def _session_out(row: PharmacyCashSession, db: Session) -> dict:
         "cash_refunded":str(_money(Decimal(str(refunds)))),"expected_cash":str(expected),
         "opened_at":row.opened_at,"closed_at":row.closed_at,"opened_by_id":row.opened_by_id,
         "closed_by_id":row.closed_by_id,"closing_notes":row.closing_notes}
+
+
+class JurisdictionIn(BaseModel):
+    jurisdiction_code: str = Field(min_length=2,max_length=8)
 
 
 class CashOpenIn(BaseModel):
@@ -125,6 +129,26 @@ def _sale_out(sale: PharmacySale, db: Session) -> dict:
         "payments":[{"id":p.id,"amount":str(p.amount),"method":p.method,"reference":p.reference} for p in tenders],
         "returns":[{"id":r.id,"return_number":r.return_number,"refund_total":str(r.refund_total),
           "refund_method":r.refund_method,"reason":r.reason,"created_at":r.created_at} for r in returns]}
+
+
+@router.get("/jurisdiction",dependencies=[READ])
+def get_jurisdiction(db:Session=Depends(get_db),user:User=Depends(get_current_active_user)):
+    tenant=db.get(Tenant,_tenant(user))
+    return {"jurisdiction_code":tenant.pharmacy_jurisdiction_code if tenant else None}
+
+
+@router.put("/jurisdiction",dependencies=[Depends(require_permission("admin","write","admin"))])
+def set_jurisdiction(payload:JurisdictionIn,request:Request,db:Session=Depends(get_db),user:User=Depends(get_current_active_user)):
+    code=payload.jurisdiction_code.strip().upper()
+    if not code.isascii() or not code.isalnum():
+        raise HTTPException(422,"Jurisdiction code must be an alphanumeric ISO-style code")
+    tenant=db.query(Tenant).filter_by(id=_tenant(user),status="active").with_for_update().first()
+    if not tenant:raise HTTPException(403,"An active clinic context is required")
+    tenant.pharmacy_jurisdiction_code=code
+    db.commit()
+    log_activity(db,user_id=user.id,action="pharmacy.pos.jurisdiction.update",entity="tenant",entity_id=tenant.id,
+        metadata={"jurisdiction_code":code},request=request)
+    return {"jurisdiction_code":code}
 
 
 @router.get("/cash-sessions",dependencies=[READ])
@@ -199,6 +223,12 @@ def create_sale(payload:SaleIn,request:Request,db:Session=Depends(get_db),user:U
     products={x.id:x for x in db.query(PharmacyProduct).filter(PharmacyProduct.tenant_id==tenant_id,
         PharmacyProduct.id.in_([x.product_id for x in payload.lines]),PharmacyProduct.is_active.is_(True)).all()}
     if len(products)!=len(payload.lines):raise HTTPException(404,"One or more products are unavailable")
+    tenant=db.get(Tenant,tenant_id)
+    jurisdiction=(tenant.pharmacy_jurisdiction_code or "").upper() if tenant else ""
+    if not jurisdiction:
+        raise HTTPException(409,"Clinic pharmacy jurisdiction must be configured by an administrator before OTC sales")
+    if any(p.jurisdiction_code.upper()!=jurisdiction for p in products.values()):
+        raise HTTPException(409,"Product jurisdiction does not match the clinic pharmacy jurisdiction")
     if any(p.sale_condition!="otc" or p.requires_prescription or p.controlled_substance for p in products.values()):
         raise HTTPException(409,"POS checkout is restricted to products explicitly classified as OTC and not prescription-controlled")
     if any(Decimal(str(p.retail_price)) <= 0 for p in products.values()):
