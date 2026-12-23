@@ -111,12 +111,12 @@ def list_patients(
     log_phi_batch(
         db, user_id=me.id, action="read", resource="patient",
         accesses=[
-            {"patient_id": patient.id, "tenant_id": patient.tenant_id, "resource_id": patient.id}
+            {"patient_id": patient.id, "tenant_id": me.tenant_id, "resource_id": patient.id}
             for patient in patients
         ],
         request=request,
     )
-    return [_to_out(p) for p in patients]
+    return [_to_out(p, include_clinical=(p.tenant_id == me.tenant_id)) for p in patients]
 
 
 @router.get("/me", response_model=PatientOut)
@@ -129,7 +129,7 @@ def get_me_patient(request: Request, db: Session = Depends(get_db), me: User = D
     if not p:
         raise HTTPException(404, "Not a patient")
     log_phi(db, user_id=me.id, patient_id=p.id, action="read",
-            resource="patient", resource_id=p.id, tenant_id=p.tenant_id, request=request)
+            resource="patient", resource_id=p.id, tenant_id=me.tenant_id, request=request)
     return _to_out(p)
 
 
@@ -145,7 +145,7 @@ def get_patient(patient_id: int, request: Request, db: Session = Depends(get_db)
     _guard_patient(p, me, db)
     log_phi(db, user_id=me.id, patient_id=p.id, action="read",
             resource="patient", resource_id=p.id, tenant_id=p.tenant_id, request=request)
-    return _to_out(p)
+    return _to_out(p, include_clinical=(me.role == Role.PATIENT or p.tenant_id == me.tenant_id))
 
 
 @router.post("/", response_model=PatientOut, status_code=201,
