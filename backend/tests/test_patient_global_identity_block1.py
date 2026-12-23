@@ -1,7 +1,7 @@
 """Patient global identity and clinic membership tests (Block 1)."""
 from uuid import uuid4
 
-from app.core.security import hash_password
+from app.core.security import decode_token, hash_password
 from app.database.database import SessionLocal
 from app.models import Patient, PatientClinicMembership, Tenant, TenantNetwork, User
 
@@ -45,7 +45,8 @@ def _login(client, email):
 def test_same_network_patient_identity_is_visible_in_every_network_clinic(client, admin_token):
     db = SessionLocal()
     try:
-        owner = db.query(User).filter(User.email == "admin@clinic.app").one()
+        owner_id = int(decode_token(admin_token)["sub"])
+        owner = db.get(User, owner_id)
         home_tenant_id = owner.tenant_id
         home = db.get(Tenant, home_tenant_id)
         original_network_id = home.network_id
