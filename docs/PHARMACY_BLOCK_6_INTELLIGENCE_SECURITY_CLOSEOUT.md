@@ -11,7 +11,9 @@ This block adds operational intelligence, a privacy-minimized pharmacy PHI acces
 ## Security and audit
 - Dashboard access is limited to existing pharmacy POS read permission (administrator/pharmacist).
 - PHI access audit is restricted to clinic administrators.
-- Audit results are tenant-scoped and omit patient IDs, IP addresses, user agents, and clinical payloads.
+- Audit results are tenant-scoped and omit patient IDs, free-text purpose, IP addresses, user agents, and clinical payloads.
+- The next-expiry date is calculated only from non-expired positive-stock batches; expired stock remains separately counted in total recorded batch quantities.
+- A warehouse filter is validated against the authenticated clinic before reporting.
 - Audit rows remain read-only; this endpoint does not mutate audit evidence.
 - The existing activity and PHI audit persistence remains the source of truth.
 
