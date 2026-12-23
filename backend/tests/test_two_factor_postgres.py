@@ -79,6 +79,18 @@ def test_postgres_migrations_reach_current_head():
         }.items():
             actual = {column["name"] for column in inspect(db.get_bind()).get_columns(table)}
             assert required <= actual
+        for table, required in {
+            "pharmacy_warehouses": {"tenant_id", "code", "name", "is_active"},
+            "pharmacy_suppliers": {"tenant_id", "code", "name", "email"},
+            "pharmacy_batches": {"tenant_id", "product_id", "warehouse_id", "batch_number", "expires_on", "quantity"},
+            "pharmacy_stock_movements": {"tenant_id", "batch_id", "quantity_delta", "movement_type", "user_id"},
+            "pharmacy_purchase_orders": {"tenant_id", "supplier_id", "warehouse_id", "order_number", "status"},
+            "pharmacy_purchase_order_lines": {"purchase_order_id", "product_id", "ordered_quantity", "received_quantity"},
+            "pharmacy_transfers": {"source_warehouse_id", "destination_warehouse_id", "status"},
+            "pharmacy_transfer_lines": {"transfer_id", "batch_id", "quantity"},
+        }.items():
+            actual = {column["name"] for column in inspect(db.get_bind()).get_columns(table)}
+            assert required <= actual
 
         tenant_columns = {
             column["name"]
