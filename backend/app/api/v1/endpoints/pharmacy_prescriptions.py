@@ -3,6 +3,7 @@
 Interaction checks use only tenant-maintained, source-attributed rules. They are
 not a comprehensive drug-interaction database and never replace clinical review.
 """
+import hashlib
 import json
 import re
 from datetime import date
@@ -46,6 +47,26 @@ def _audit(db, user, request, action, entity, entity_id, metadata=None):
 
 def _normal(value: str | None) -> str:
     return re.sub(r"\s+", " ", (value or "").strip().casefold())
+
+
+def _review_context_hash(patient, items, products, rules) -> str:
+    context = {
+        "allergies": _normal(patient.allergies if patient else ""),
+        "products": sorted([
+            {"product_id": item.product_id,
+             "ingredient": _normal(products[item.product_id].active_ingredient
+                                   or products[item.product_id].generic_name
+                                   or products[item.product_id].name)}
+            for item in items if item.product_id in products
+        ], key=lambda row: row["product_id"]),
+        "rules": sorted([
+            {"pair": rule.ingredient_pair, "severity": rule.severity,
+             "note": rule.clinical_note, "source": rule.source_reference}
+            for rule in rules
+        ], key=lambda row: row["pair"]),
+    }
+    encoded = json.dumps(context, sort_keys=True, ensure_ascii=False).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
 
 
 def _rx_payload(rx: PharmacyPrescription, db: Session):
@@ -284,6 +305,7 @@ def review_prescription(prescription_id: int, payload: ReviewIn, request: Reques
                 "product_id": product.id, "ingredient": ingredient,
                 "detail": "Possible match against the patient's recorded allergy text; prescriber confirmation is required."})
     rules = db.query(PharmacyInteractionRule).filter_by(tenant_id=tenant_id, is_active=1).all()
+    review_context_hash = _review_context_hash(patient, items, products, rules)
     rule_map = {r.ingredient_pair: r for r in rules}
     for (_left, lp, li), (_right, rp, ri) in combinations(ingredients, 2):
         rule = rule_map.get("|".join(sorted([li, ri])))
@@ -306,6 +328,7 @@ def review_prescription(prescription_id: int, payload: ReviewIn, request: Reques
     review = PharmacyPrescriptionReview(
         tenant_id=tenant_id, prescription_id=rx.id, reviewer_id=user.id,
         status=review_status, findings_json=json.dumps(findings, ensure_ascii=False),
+        review_context_hash=review_context_hash,
         acknowledged_warnings=int(bool(warnings and payload.acknowledge_warnings and not hard)),
         override_note=payload.override_note.strip() if payload.override_note else None,
     )
@@ -413,6 +436,21 @@ def dispense_prescription(payload: DispenseIn, request: Request,
     ).order_by(PharmacyPrescriptionReview.created_at.desc(), PharmacyPrescriptionReview.id.desc()).first()
     if not latest_review or latest_review.status not in {"cleared", "reviewed_with_warnings"}:
         raise HTTPException(409, "A completed pharmacist review is required before dispensing")
+    patient = db.query(Patient).filter_by(id=rx.patient_id, tenant_id=tenant_id).first()
+    all_rx_items = db.query(PharmacyPrescriptionItem).filter_by(
+        prescription_id=rx.id, tenant_id=tenant_id
+    ).all()
+    current_products = {p.id: p for p in db.query(PharmacyProduct).filter(
+        PharmacyProduct.tenant_id == tenant_id,
+        PharmacyProduct.id.in_([line.product_id for line in all_rx_items]),
+    ).all()}
+    current_rules = db.query(PharmacyInteractionRule).filter_by(
+        tenant_id=tenant_id, is_active=1
+    ).all()
+    if latest_review.review_context_hash != _review_context_hash(
+        patient, all_rx_items, current_products, current_rules
+    ):
+        raise HTTPException(409, "Patient allergy, medication catalogue or interaction rules changed; pharmacist review is required again")
     warehouse = db.query(PharmacyWarehouse).filter_by(
         id=payload.warehouse_id, tenant_id=tenant_id, is_active=1
     ).first()
