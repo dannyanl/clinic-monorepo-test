@@ -83,6 +83,7 @@ def test_partial_refund_rounding_never_overpays_line_total():
 
 
 def test_cash_refund_is_reconciled_to_receiving_session_not_original_sale_session(client, admin_token):
+    import os
     from decimal import Decimal
     from conftest import TestingSession
     from app.models import (
@@ -92,7 +93,7 @@ def test_cash_refund_is_reconciled_to_receiving_session_not_original_sale_sessio
 
     db = TestingSession()
     try:
-        user = db.query(User).filter(User.role == "admin").first()
+        user = db.query(User).filter(User.email == os.environ["FIRST_ADMIN_EMAIL"]).one()
         warehouse = PharmacyWarehouse(
             tenant_id=user.tenant_id,
             code="POS-" + uuid4().hex[:8],
