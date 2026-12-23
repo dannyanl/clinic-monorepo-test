@@ -23,6 +23,7 @@ from .inventory import InventoryItem, InventoryMovement
 from .pharmacy import PharmacyProduct
 from .pharmacy_inventory import PharmacyWarehouse, PharmacySupplier, PharmacyBatch, PharmacyStockMovement, PharmacyPurchaseOrder, PharmacyPurchaseOrderLine, PharmacyTransfer, PharmacyTransferLine
 from .pharmacy_prescriptions import PharmacyPrescription, PharmacyPrescriptionItem, PharmacyInteractionRule, PharmacyPrescriptionReview, PharmacyDispense, PharmacyDispenseLine
+from .pharmacy_medication_administration import PharmacyMedicationAdministration
 from .template import MessageTemplate
 from .branding import Branding
 from .survey import SurveyResponse
@@ -55,7 +56,7 @@ __all__ = [
     "NotificationLog", "NotificationType",
     "TwoFactorSecret",
     "ConsentTemplate", "ConsentSignature",
-    "InventoryItem", "InventoryMovement", "PharmacyProduct", "PharmacyWarehouse", "PharmacySupplier", "PharmacyBatch", "PharmacyStockMovement", "PharmacyPurchaseOrder", "PharmacyPurchaseOrderLine", "PharmacyTransfer", "PharmacyTransferLine", "PharmacyPrescription", "PharmacyPrescriptionItem", "PharmacyInteractionRule", "PharmacyPrescriptionReview", "PharmacyDispense", "PharmacyDispenseLine",
+    "InventoryItem", "InventoryMovement", "PharmacyProduct", "PharmacyWarehouse", "PharmacySupplier", "PharmacyBatch", "PharmacyStockMovement", "PharmacyPurchaseOrder", "PharmacyPurchaseOrderLine", "PharmacyTransfer", "PharmacyTransferLine", "PharmacyPrescription", "PharmacyPrescriptionItem", "PharmacyInteractionRule", "PharmacyPrescriptionReview", "PharmacyDispense", "PharmacyDispenseLine", "PharmacyMedicationAdministration",
     "MessageTemplate", "Branding", "SurveyResponse",
     "MedicalRecordVersion",
     "ReminderPolicy", "ReminderDelivery", "NoShowEvent",
