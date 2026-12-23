@@ -12,7 +12,7 @@ def upgrade():
     op.create_table(
         "pharmacy_products",
         sa.Column("id", sa.Integer(), primary_key=True),
-        sa.Column("tenant_id", sa.Integer(), sa.ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("tenant_id", sa.Integer(), sa.ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False),
         sa.Column("sku", sa.String(64), nullable=False),
         sa.Column("barcode", sa.String(64)),
         sa.Column("name", sa.String(255), nullable=False),
