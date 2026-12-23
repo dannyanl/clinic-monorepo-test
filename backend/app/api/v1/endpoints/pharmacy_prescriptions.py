@@ -311,10 +311,13 @@ def list_prescription_reviews(prescription_id: int, db: Session = Depends(get_db
 def dispense_prescription(payload: DispenseIn, request: Request,
                           db: Session = Depends(get_db), user: User = Depends(get_current_active_user)):
     tenant_id = _tenant(user)
+    first_item = db.query(PharmacyPrescriptionItem).filter_by(
+        id=payload.items[0].prescription_item_id, tenant_id=tenant_id
+    ).first()
+    if not first_item:
+        raise HTTPException(404, "Prescription item not found")
     rx = db.query(PharmacyPrescription).filter_by(
-        id=payload.items[0].prescription_item_id and db.query(PharmacyPrescriptionItem.prescription_id).filter_by(
-            id=payload.items[0].prescription_item_id, tenant_id=tenant_id
-        ).scalar(), tenant_id=tenant_id
+        id=first_item.prescription_id, tenant_id=tenant_id
     ).with_for_update().first()
     if not rx or rx.status not in {"issued", "partially_dispensed"}:
         raise HTTPException(404, "Active prescription not found")
