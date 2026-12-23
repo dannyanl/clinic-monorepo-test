@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func, true, false
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint, func, true, false
 from app.database.database import Base
 
 
@@ -34,6 +34,6 @@ class PharmacyProduct(Base):
     antibiotic = Column(Boolean, nullable=False, default=False, server_default=false())
     biologic = Column(Boolean, nullable=False, default=False, server_default=false())
     medical_device_class = Column(String(40))
-    is_active = Column(Boolean, nullable=False, default=True, server_default=true())
+    retail_price = Column(Numeric(14, 4), nullable=False, default=0, server_default="0")\n    retail_currency = Column(String(3), nullable=False, default="USD", server_default="USD")\n    retail_tax_rate = Column(Numeric(5, 2), nullable=False, default=0, server_default="0")\n    is_active = Column(Boolean, nullable=False, default=True, server_default=true())
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
