@@ -108,6 +108,31 @@ def test_pharmacy_prescription_review_and_fefo_dispensing(client, admin_token):
     assert review.status_code == 200, review.text
     assert review.json()["status"] == "cleared"
 
+    db = SessionLocal()
+    try:
+        patient = db.get(Patient, patient_id)
+        patient.allergies = "newly recorded allergy after review"
+        db.commit()
+    finally:
+        db.close()
+    stale_review = client.post("/api/v1/pharmacy/dispenses", headers=headers(admin_token), json={
+        "warehouse_id": warehouse_id, "items": [{"prescription_item_id": item_id, "quantity": "1"}],
+    })
+    assert stale_review.status_code == 409
+    assert "review is required again" in stale_review.text.lower()
+
+    db = SessionLocal()
+    try:
+        patient = db.get(Patient, patient_id)
+        patient.allergies = None
+        db.commit()
+    finally:
+        db.close()
+    refreshed_review = client.post(f"/api/v1/pharmacy/prescriptions/{prescription_id}/review",
+                                   headers=headers(admin_token), json={})
+    assert refreshed_review.status_code == 200
+    assert refreshed_review.json()["status"] == "cleared"
+
     dispense = client.post("/api/v1/pharmacy/dispenses", headers=headers(admin_token), json={
         "warehouse_id": warehouse_id, "items": [{"prescription_item_id": item_id, "quantity": "4"}],
     })
