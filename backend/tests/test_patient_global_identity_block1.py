@@ -70,6 +70,7 @@ def test_same_network_patient_identity_is_visible_in_every_network_clinic(client
         "full_name": "Shared Network Patient",
         "password": "PatientPass!123",
         "dni": "IDENTITY-SECRET",
+        "identity_country_code": "CU",
         "allergies": "Clinical allergy must remain private",
         "notes": "Private clinical note",
     })
@@ -99,6 +100,7 @@ def test_same_network_patient_identity_is_visible_in_every_network_clinic(client
     assert row["full_name"] == "Shared Network Patient"
     assert row["email"] == patient_email
     assert row["dni"] is None
+    assert row["identity_country_code"] is None
     assert row["allergies"] is None
     assert row["notes"] is None
 
