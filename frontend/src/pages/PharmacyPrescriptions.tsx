@@ -75,9 +75,9 @@ export default function PharmacyPrescriptions() {
           <button className="btn-secondary" disabled={mutation.isPending||rx.status==="dispensed"} onClick={()=>review(rx)}>Revisar receta</button>
           <button className="btn-primary" disabled={mutation.isPending||!warehouseId||rx.status==="dispensed"||!["cleared","reviewed_with_warnings"].includes(currentReview?.status)} onClick={()=>dispense(rx)}>Dispensar FEFO</button>
         </div>
-        {reviewResults[rx.id]&&<div className="rounded-lg bg-ink-50 p-3 text-sm">
-          <strong>Resultado farmacéutico: {reviewResults[rx.id].status}</strong>
-          {(reviewResults[rx.id].findings??[]).map((f:any,i:number)=><p key={i} className="mt-1">{f.severity}: {f.detail}</p>)}
+        {currentReview&&<div className="rounded-lg bg-ink-50 p-3 text-sm">
+          <strong>Resultado farmacéutico: {currentReview.status}</strong>
+          {(currentReview.findings??[]).map((f:any,i:number)=><p key={i} className="mt-1">{f.severity}: {f.detail}</p>)}
           {currentReview.status==="needs_acknowledgement"&&<div className="mt-2 flex gap-2">
             <input className="input" placeholder="Justificación farmacéutica (obligatoria)" value={reviewNotes[rx.id]??""} onChange={e=>setReviewNotes(prev=>({...prev,[rx.id]:e.target.value}))}/>
             <button className="btn-primary" disabled={mutation.isPending} onClick={()=>review(rx,true)}>Confirmar advertencias</button>
