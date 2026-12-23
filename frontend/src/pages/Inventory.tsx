@@ -39,7 +39,7 @@ const MED_TYPE_LABEL: Record<string, string> = {
 export default function Inventory() {
   const { t } = useI18n();
   const role = useAuthStore((s) => s.user?.role);
-  const canCreate = role === "admin";
+  const canCreate = role === "admin" || role === "pharmacist";
   const qc = useQueryClient();
 
   const [lowOnly, setLowOnly] = useState(false);

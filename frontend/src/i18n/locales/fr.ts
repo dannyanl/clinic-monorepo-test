@@ -51,6 +51,7 @@ export default {
   'nav.consents': 'Consentements',
   'nav.payments': 'Paiements',
   'nav.insurance': 'Assurances',
+  'nav.pharmacy': 'Pharmacie clinique',
   'nav.inventory': 'Inventaire',
   'nav.reports': 'Rapports',
   'nav.admin': 'Administration',

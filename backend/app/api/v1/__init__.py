@@ -8,7 +8,7 @@ from .endpoints import (
     inventory, prescriptions_pdf, surveys, calendar, templates, branding,
     trash, policies, prescription_verify,
     clinic_roles, tenant_networks, patient_documents, staff, medical_certificates, support, inpatient,
-    certificate_verify, billing, clinic_billing, fhir, clinic_services, clinical, surgical, emergency, laboratory, imaging, pathology, ai_assistant,
+    certificate_verify, billing, clinic_billing, fhir, clinic_services, clinical, surgical, emergency, laboratory, imaging, pathology, ai_assistant, pharmacy,
 )
 
 api_router = APIRouter()
@@ -43,6 +43,7 @@ api_router.include_router(exports.router, prefix="/export", tags=["export"])
 api_router.include_router(links.router, prefix="/links", tags=["public"])
 api_router.include_router(consents.router, prefix="/consents", tags=["consents"])
 api_router.include_router(inventory.router, prefix="/inventory", tags=["inventory"])
+api_router.include_router(pharmacy.router, prefix="/pharmacy/catalog", tags=["pharmacy-catalog"])
 api_router.include_router(surveys.router, prefix="/surveys", tags=["surveys"])
 api_router.include_router(calendar.router, prefix="/calendar", tags=["calendar"])
 api_router.include_router(templates.router, prefix="/templates", tags=["admin"])
