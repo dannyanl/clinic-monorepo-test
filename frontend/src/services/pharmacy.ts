@@ -83,3 +83,5 @@ export const setPharmacyRetailPrice=(id:number,data:{retail_price:string;retail_
 export const listPharmacySales=()=>api.get<PharmacySale[]>("/pharmacy/pos/sales").then(r=>r.data);
 export const createPharmacySale=(data:any)=>api.post<PharmacySale>("/pharmacy/pos/sales",data).then(r=>r.data);
 export const returnPharmacySale=(id:number,data:any)=>api.post("/pharmacy/pos/sales/"+id+"/returns",data).then(r=>r.data);
+
+export const getPharmacyProfitability=(params?:{date_from?:string;date_to?:string})=>api.get<any>("/pharmacy/pos/reports/profitability",{params}).then(r=>r.data);
