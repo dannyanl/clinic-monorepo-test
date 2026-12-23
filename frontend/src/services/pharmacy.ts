@@ -13,3 +13,18 @@ export const listPharmacyProducts=(q?:string)=>api.get<PharmacyProduct[]>("/phar
 export const createPharmacyProduct=(data:PharmacyProductInput)=>api.post<PharmacyProduct>("/pharmacy/catalog",data).then(r=>r.data);
 
 export const updatePharmacyProduct=(id:number,data:Partial<PharmacyProductInput>)=>api.patch<PharmacyProduct>(`/pharmacy/catalog/${id}`,data).then(r=>r.data);
+export interface PharmacyWarehouse { id:number; code:string; name:string; location?:string|null }
+export interface PharmacySupplier { id:number; code:string; name:string; email?:string|null; phone?:string|null }
+export interface PharmacyBatch { id:number; product_id:number; warehouse_id:number; batch_number:string; expires_on:string; quantity:string; expired:boolean; days_to_expiry:number }
+export interface PharmacyOrderLine { id:number; product_id:number; ordered_quantity:string; received_quantity:string; unit_cost:string }
+export interface PharmacyPurchaseOrder { id:number; order_number:string; status:string; supplier_id:number; warehouse_id:number; lines:PharmacyOrderLine[] }
+export const listPharmacyWarehouses=()=>api.get<PharmacyWarehouse[]>("/pharmacy/operations/warehouses").then(r=>r.data);
+export const createPharmacyWarehouse=(data:{code:string;name:string;location?:string})=>api.post("/pharmacy/operations/warehouses",data).then(r=>r.data);
+export const listPharmacySuppliers=()=>api.get<PharmacySupplier[]>("/pharmacy/operations/suppliers").then(r=>r.data);
+export const createPharmacySupplier=(data:{code:string;name:string;email?:string;phone?:string})=>api.post("/pharmacy/operations/suppliers",data).then(r=>r.data);
+export const listPharmacyBatches=()=>api.get<PharmacyBatch[]>("/pharmacy/operations/batches").then(r=>r.data);
+export const listPharmacyExpiryAlerts=(days=90)=>api.get<any[]>("/pharmacy/operations/expiry-alerts",{params:{days}}).then(r=>r.data);
+export const listPharmacyPurchaseOrders=()=>api.get<PharmacyPurchaseOrder[]>("/pharmacy/operations/purchase-orders").then(r=>r.data);
+export const createPharmacyPurchaseOrder=(data:any)=>api.post("/pharmacy/operations/purchase-orders",data).then(r=>r.data);
+export const receivePharmacyPurchaseOrder=(id:number,data:any)=>api.post("/pharmacy/operations/purchase-orders/"+id+"/receive",data).then(r=>r.data);
+export const createPharmacyTransfer=(data:any)=>api.post("/pharmacy/operations/transfers",data).then(r=>r.data);
