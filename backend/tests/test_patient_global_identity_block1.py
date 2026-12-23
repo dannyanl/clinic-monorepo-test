@@ -20,7 +20,7 @@ def _clinic_admin(db, slug):
     db.add(tenant)
     db.flush()
     admin = User(
-        email=f"admin-{slug}@test.invalid",
+        email=f"admin-{slug}@example.com",
         full_name=f"Admin {slug}",
         hashed_password=hash_password("ClinicAdmin!123"),
         role="admin",
@@ -64,7 +64,7 @@ def test_same_network_patient_identity_is_visible_in_every_network_clinic(client
     finally:
         db.close()
 
-    patient_email = f"shared-{uuid4().hex[:8]}@test.invalid"
+    patient_email = f"shared-{uuid4().hex[:8]}@example.com"
     created = client.post("/api/v1/patients/", headers=_auth(admin_token), json={
         "email": patient_email,
         "full_name": "Shared Network Patient",
@@ -149,7 +149,7 @@ def test_patient_can_opt_in_to_another_network_and_switch_active_clinic(client, 
     finally:
         db.close()
 
-    patient_email = f"travelling-{uuid4().hex[:8]}@test.invalid"
+    patient_email = f"travelling-{uuid4().hex[:8]}@example.com"
     created = client.post("/api/v1/patients/", headers=_auth(admin_token), json={
         "email": patient_email,
         "full_name": "Travelling Patient",
@@ -210,7 +210,7 @@ def test_patient_can_opt_in_to_another_network_and_switch_active_clinic(client, 
 
 
 def test_patient_cannot_link_external_clinic_without_password_confirmation(client, admin_token):
-    patient_email = f"no-consent-{uuid4().hex[:8]}@test.invalid"
+    patient_email = f"no-consent-{uuid4().hex[:8]}@example.com"
     created = client.post("/api/v1/patients/", headers=_auth(admin_token), json={
         "email": patient_email,
         "full_name": "No Consent Patient",
@@ -241,7 +241,7 @@ def test_patient_cannot_link_external_clinic_without_password_confirmation(clien
 def test_country_scoped_identity_prevents_second_patient_account(client, admin_token):
     identity = f"ID-{uuid4().hex[:10]}"
     first = client.post("/api/v1/patients/", headers=_auth(admin_token), json={
-        "email": f"identity-a-{uuid4().hex[:8]}@test.invalid",
+        "email": f"identity-a-{uuid4().hex[:8]}@example.com",
         "full_name": "Identity Candidate",
         "password": "PatientPass!123",
         "dni": identity,
@@ -250,7 +250,7 @@ def test_country_scoped_identity_prevents_second_patient_account(client, admin_t
     assert first.status_code == 201, first.text
 
     duplicate = client.post("/api/v1/patients/", headers=_auth(admin_token), json={
-        "email": f"identity-b-{uuid4().hex[:8]}@test.invalid",
+        "email": f"identity-b-{uuid4().hex[:8]}@example.com",
         "full_name": "Possible Duplicate",
         "password": "PatientPass!123",
         "dni": identity.lower(),
