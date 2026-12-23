@@ -14,7 +14,7 @@ from app.api.v1.dependencies.auth import get_current_active_user, require_permis
 from app.core.audit import log_activity
 from app.database.database import get_db
 from app.models import (
-    PharmacyBatch, PharmacyProduct, PharmacySale, PharmacySaleLine,
+    PharmacyBatch, PharmacyProduct, PharmacySale,
     PharmacySaleReturn, PHIAccessLog, User,
 )
 
