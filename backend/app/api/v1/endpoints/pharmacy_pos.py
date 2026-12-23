@@ -285,7 +285,11 @@ def create_sale(payload:SaleIn,request:Request,db:Session=Depends(get_db),user:U
             idempotency_key=f"{payload.client_request_id}:{tender_index}",
             received_by_id=user.id))
     try:db.commit()
-    except IntegrityError:db.rollback();raise HTTPException(409,"Sale request conflicted; verify the result before retrying")
+    except IntegrityError:
+        db.rollback()
+        prior=db.query(PharmacySale).filter_by(tenant_id=tenant_id,client_request_id=payload.client_request_id).first()
+        if prior:return _sale_out(prior,db)
+        raise HTTPException(409,"Sale request conflicted; verify the result before retrying")
     db.refresh(sale)
     if sale.patient_id:log_phi(db,user_id=user.id,patient_id=sale.patient_id,action="create",resource="pharmacy_sale",resource_id=sale.id,tenant_id=tenant_id,request=request)
     log_activity(db,user_id=user.id,action="pharmacy.pos.sale.create",entity="pharmacy_sale",entity_id=sale.id,
@@ -326,7 +330,15 @@ def return_sale(sale_id:int,payload:ReturnIn,request:Request,db:Session=Depends(
         db.add(PharmacySaleReturnLine(tenant_id=tenant_id,return_id=ret.id,sale_line_id=line.id,quantity=quantity,refund_amount=amount))
     if Decimal(str(prior_refunds))+total_refund>=Decimal(str(sale.total)):sale.status="refunded"
     else:sale.status="partially_refunded"
-    db.commit();db.refresh(ret)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        prior=db.query(PharmacySaleReturn).filter_by(tenant_id=tenant_id,client_request_id=payload.client_request_id).first()
+        if prior and prior.sale_id==sale_id:
+            return {"id":prior.id,"return_number":prior.return_number,"sale_id":prior.sale_id,"refund_total":str(prior.refund_total),"refund_method":prior.refund_method,"restocked":False,"reason":prior.reason,"created_at":prior.created_at}
+        raise HTTPException(409,"Return request conflicted; verify the result before retrying")
+    db.refresh(ret)
     if sale.patient_id:log_phi(db,user_id=user.id,patient_id=sale.patient_id,action="update",resource="pharmacy_sale_return",resource_id=ret.id,tenant_id=tenant_id,request=request)
     log_activity(db,user_id=user.id,action="pharmacy.pos.sale.return",entity="pharmacy_sale_return",entity_id=ret.id,
         metadata={"sale_id":sale.id,"refund_total":str(total_refund),"restocked":False},request=request)
