@@ -5,6 +5,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field
 class PatientBase(BaseModel):
     dni: str | None = None
     country_code: str | None = None
+    identity_country_code: str | None = None
     birth_date: date | None = None
     blood_type: str | None = None
     allergies: str | None = None
