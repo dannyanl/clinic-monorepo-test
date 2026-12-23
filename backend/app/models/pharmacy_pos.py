@@ -69,9 +69,9 @@ class PharmacySaleLine(Base):
     sku = Column(String(64), nullable=False)
     quantity = Column(Numeric(14, 3), nullable=False)
     returned_quantity = Column(Numeric(14, 3), nullable=False, default=0, server_default="0")
-    unit_price = Column(Numeric(14, 4), nullable=False)
+    unit_price = Column(Numeric(14, 4), nullable=False)\n    unit_cost = Column(Numeric(14, 4), nullable=False, default=0, server_default="0")
     tax_rate = Column(Numeric(5, 2), nullable=False, default=0, server_default="0")
-    line_subtotal = Column(Numeric(14, 2), nullable=False)
+    line_subtotal = Column(Numeric(14, 2), nullable=False)\n    line_cost = Column(Numeric(14, 2), nullable=False, default=0, server_default="0")
     line_tax = Column(Numeric(14, 2), nullable=False)
     line_total = Column(Numeric(14, 2), nullable=False)
 
