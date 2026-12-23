@@ -56,6 +56,7 @@ const Inventory = lazy(() => import("./pages/Inventory"));
 const PharmacyCatalog = lazy(() => import("./pages/PharmacyCatalog"));
 const PharmacyInventory = lazy(() => import("./pages/PharmacyInventory"));
 const PharmacyPrescriptions = lazy(() => import("./pages/PharmacyPrescriptions"));
+const PharmacyAdministration = lazy(() => import("./pages/PharmacyAdministration"));
 const Insurance = lazy(() => import("./pages/Insurance"));
 const Profile = lazy(() => import("./pages/Profile"));
 const ConsentsPage = lazy(() => import("./pages/Consents/ConsentsPage"));
@@ -186,8 +187,9 @@ export default function App() {
             <Route element={<RequirePermission resource="pharmacy_inventory" allow={["admin", "pharmacist"]} />}>
               <Route path="/pharmacy/inventory" element={<PharmacyInventory />} />
             </Route>
-            <Route element={<RequirePermission resource="pharmacy_prescriptions" allow={["admin", "doctor", "pharmacist"]} />}>
+            <Route element={<RequirePermission resource="pharmacy_prescriptions" allow={["admin", "doctor", "nurse", "pharmacist"]} />}>
               <Route path="/pharmacy/prescriptions" element={<PharmacyPrescriptions />} />
+              <Route path="/pharmacy/administrations" element={<PharmacyAdministration />} />
             </Route>
 
             {/* Consentimientos */}
