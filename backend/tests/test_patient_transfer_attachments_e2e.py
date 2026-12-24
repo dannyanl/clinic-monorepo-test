@@ -45,15 +45,8 @@ def test_source_approved_attachment_is_copied_and_downloaded_only_in_destination
             name="Synthetic Attachment Destination",
             plan="starter", status="active",
         )
-        destination_admin = User(
-            email=f"attachment-destination-admin-{suffix}@example.com",
-            full_name="Synthetic Destination Admin",
-            hashed_password=hash_password("Destination!12345"),
-            role="admin", tenant_id=None, is_active=True, email_verified=True,
-        )
         db.add(destination)
         db.flush()
-        destination_admin.tenant_id = destination.id
         patient = db.query(Patient).join(User).filter(User.email == patient_email).one()
         document = PatientDocument(
             patient_id=patient.id, tenant_id=source.id,
@@ -64,7 +57,7 @@ def test_source_approved_attachment_is_copied_and_downloaded_only_in_destination
             file_name="synthetic-referral.pdf", file_size=len(binary),
             mime_type="application/pdf",
         )
-        db.add_all([destination_admin, document])
+        db.add(document)
         existing_grant = db.query(TenantNetworkAdmin).filter_by(
             user_id=owner.id, network_id=None, tenant_id=source.id
         ).first()
@@ -79,7 +72,6 @@ def test_source_approved_attachment_is_copied_and_downloaded_only_in_destination
         source_id = source.id
         document_id = document.id
         patient_id = patient.id
-        destination_admin_email = destination_admin.email
     finally:
         db.close()
 
@@ -166,11 +158,12 @@ def test_source_approved_attachment_is_copied_and_downloaded_only_in_destination
     assert retry.status_code == 201, retry.text
     assert retry.json()["status"] == "already_transferred"
 
-    destination_login = client.post("/api/v1/auth/login", json={
-        "email": destination_admin_email, "password": "Destination!12345",
-    })
-    assert destination_login.status_code == 200, destination_login.text
-    destination_headers = _headers(destination_login.json()["access_token"])
+    activated = client.post(
+        f"/api/v1/patients/me/clinics/{destination_id}/activate",
+        headers=patient_headers,
+    )
+    assert activated.status_code == 200, activated.text
+    destination_headers = _headers(activated.json()["access_token"])
 
     listed = client.get(
         "/api/v1/patient-record-transfers/destination/attachments",
