@@ -36,16 +36,22 @@ _ALLOWED_MIME = {
 
 def _safe_name(value: str | None) -> str:
     name = (value or "medical-document").replace("\\", "/").split("/")[-1].strip()
+    name = "".join(char for char in name if char.isalnum() or char in "._- ()")
     if not name or name in {".", ".."}:
         return "medical-document"
     return name[:255]
 
 
 def _read_document(document: PatientDocument) -> bytes:
-    if document.file_data is not None:
-        payload = bytes(document.file_data)
-    else:
-        payload = read_stored_file(document.file_path)
+    try:
+        if document.file_data is not None:
+            payload = bytes(document.file_data)
+        else:
+            payload = read_stored_file(document.file_path)
+    except (FileNotFoundError, PermissionError, ValueError) as exc:
+        raise HTTPException(404, "Source attachment bytes are unavailable") from exc
+    except (OSError, RuntimeError) as exc:
+        raise HTTPException(503, "Private source attachment storage is temporarily unavailable") from exc
     if not payload:
         raise HTTPException(422, "The source attachment is empty")
     if len(payload) > settings.MAX_UPLOAD_MB * 1024 * 1024:
