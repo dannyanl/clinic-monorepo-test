@@ -7,7 +7,7 @@ import {
   type AdminPlan, type PlatformSettings,
 } from "../../services/superadminConsole";
 
-type Tab = "plans" | "users" | "audit" | "operations" | "support" | "settings";
+type Tab = "plans" | "users" | "audit" | "operations" | "support" | "settings" | "network-admins";
 const money = (cents: number | null, currency = "USD") => cents == null ? "No configurado" :
   new Intl.NumberFormat(undefined, { style: "currency", currency, maximumFractionDigits: 2 }).format(cents / 100);
 const emptyPlan = {
@@ -101,7 +101,7 @@ export default function SuperAdminConsole() {
   const tabs = [
     ["plans", "Planes", CreditCard], ["users", "Usuarios globales", Users],
     ["audit", "Auditoría", ClipboardList], ["support", "Soporte", ClipboardList],
-    ["operations", "Operaciones", Activity], ["settings", "Configuración", ShieldCheck],
+    ["operations", "Operaciones", Activity], ["settings", "Configuración", ShieldCheck], ["network-admins", "Permisos de red", ShieldCheck],
   ] as const;
 
   function startCreate() { setEditing(null); setPlanForm(emptyPlan); setError(""); setShowPlanForm(true); }
@@ -208,6 +208,8 @@ export default function SuperAdminConsole() {
       </div>}
       {error && <p className="text-sm text-rose-600">{error}</p>}
     </div>}
+
+    {tab === "network-admins" && <NetworkAdminGrants />}
 
     {tab === "settings" && <div className="space-y-4">
       <div><h3 className="font-bold">Configuración global</h3><p className="text-xs text-ink-500">Preferencias centralizadas de la plataforma. El modo de mantenimiento y los avisos quedan almacenados para su aplicación en los flujos correspondientes.</p></div>
