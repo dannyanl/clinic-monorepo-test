@@ -87,8 +87,8 @@ def _same_network(a, b):
     return _scope(a) == _scope(b)
 
 def _is_admin(db, user, tenant):
-    if user.role == Role.SUPERADMIN:
-        return True
+    # Even platform superadmins need an explicit source-scope grant before
+    # viewing transfer candidates, which contain protected health information.
     q = db.query(TenantNetworkAdmin).filter_by(user_id=user.id, is_active=True)
     scopes = [TenantNetworkAdmin.tenant_id == tenant.id]
     if tenant.network_id is not None:
@@ -248,32 +248,6 @@ def _candidate_keys(db, patient, source):
     return keys
 
 
-def _available(db, patient, source):
-    out = []
-    for kind, model in DIRECT.items():
-        if not hasattr(model, "patient_id"):
-            continue
-        q = db.query(model).filter(model.patient_id == patient.id)
-        if hasattr(model, "tenant_id"):
-            q = q.filter(model.tenant_id == source.id)
-        elif model is MedicalRecord and patient.tenant_id != source.id:
-            continue
-        for rec in q.order_by(model.id.desc()).all():
-            data, _, digest = _snapshot_payload(rec, kind)
-            summary = data.get("title") or data.get("study_name") or data.get("procedure_name") or data.get("chief_complaint") or data.get("encounter_type") or kind
-            out.append({"resource_type": kind, "record_id": str(rec.id), "summary": str(summary)[:180],
-                        "recorded_at": data.get("created_at") or data.get("started_at") or data.get("admitted_at"),
-                        "preview": data, "preview_checksum": digest})
-    for kind, (model, parent, fk) in NESTED.items():
-        q = db.query(model).join(parent, getattr(model, fk) == parent.id).filter(
-            parent.patient_id == patient.id, parent.tenant_id == source.id)
-        for rec in q.order_by(model.id.desc()).all():
-            data, _, digest = _snapshot_payload(rec, kind)
-            summary = data.get("diagnosis") or data.get("impression") or data.get("interpretation") or data.get("value_text") or kind
-            out.append({"resource_type": kind, "record_id": str(rec.id), "summary": str(summary)[:180],
-                        "recorded_at": data.get("created_at"), "preview": data, "preview_checksum": digest})
-    return out
-
 @router.post("/requests", status_code=201)
 def create_request(payload: TransferRequestIn, request: Request, db: Session = Depends(get_db),
                    me: User = Depends(get_current_active_user)):
@@ -350,20 +324,17 @@ def my_requests(db: Session = Depends(get_db), me: User = Depends(get_current_ac
 
 @router.get("/origin/inbox")
 def origin_inbox(db: Session = Depends(get_db), me: User = Depends(get_current_active_user)):
-    if me.role == Role.SUPERADMIN:
-        q = db.query(PatientRecordTransferRequest)
-    else:
-        scopes = db.query(TenantNetworkAdmin).filter_by(user_id=me.id, is_active=True).all()
-        if not scopes:
-            raise HTTPException(403, "Network administrator role required")
-        conditions = []
-        networks = [s.network_id for s in scopes if s.network_id is not None]
-        tenants = [s.tenant_id for s in scopes if s.tenant_id is not None]
-        if networks:
-            conditions.append(PatientRecordTransferRequest.source_network_id.in_(networks))
-        if tenants:
-            conditions.append(PatientRecordTransferRequest.source_tenant_id.in_(tenants))
-        q = db.query(PatientRecordTransferRequest).filter(or_(*conditions))
+    scopes = db.query(TenantNetworkAdmin).filter_by(user_id=me.id, is_active=True).all()
+    if not scopes:
+        raise HTTPException(403, "Explicit source-network or source-clinic grant required")
+    conditions = []
+    networks = [scope.network_id for scope in scopes if scope.network_id is not None]
+    tenants = [scope.tenant_id for scope in scopes if scope.tenant_id is not None]
+    if networks:
+        conditions.append(PatientRecordTransferRequest.source_network_id.in_(networks))
+    if tenants:
+        conditions.append(PatientRecordTransferRequest.source_tenant_id.in_(tenants))
+    q = db.query(PatientRecordTransferRequest).filter(or_(*conditions))
     now = datetime.now(timezone.utc)
     rows = q.filter(
         PatientRecordTransferRequest.status.in_(["submitted", "under_review", "needs_clarification", "approved_partially"]),
@@ -375,7 +346,7 @@ def origin_inbox(db: Session = Depends(get_db), me: User = Depends(get_current_a
 
 @router.get("/origin/{request_id}/available-records")
 def available_records(request_id: int, request: Request, offset: int = Query(0, ge=0),
-                      limit: int = Query(100, ge=1, le=250),
+                      limit: int = Query(100, ge=1, le=100),
                       db: Session = Depends(get_db), me: User = Depends(get_current_active_user)):
     row = _origin_request(db, request_id, me)
     if row.status not in {"submitted", "under_review", "needs_clarification", "approved_partially"}:
