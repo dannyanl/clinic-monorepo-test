@@ -2,7 +2,7 @@
 from uuid import uuid4
 
 from app.database.database import SessionLocal
-from app.models import Tenant
+from app.models import Tenant, TenantNetwork
 
 
 def _auth(token):
@@ -16,9 +16,12 @@ def test_patient_must_join_destination_clinic_before_requesting_transfer(client,
 
     db = SessionLocal()
     try:
+        network = TenantNetwork(name=f"Transfer Network {suffix}")
+        db.add(network)
+        db.flush()
         destination = Tenant(
             slug=destination_slug, name="Transfer Destination",
-            plan="starter", status="active",
+            plan="starter", status="active", network_id=network.id,
         )
         db.add(destination)
         db.flush()
