@@ -48,12 +48,27 @@ export async function decideRecordTransfer(id: number, input: { decision: "appro
   const { data } = await api.post(`/patient-record-transfers/origin/${id}/decision`, input);
   return data;
 }
+type ImportedRecordPage = { items: ImportedRecord[]; offset: number; limit: number; total: number; has_more: boolean };
+
+async function getAllImportedPages(endpoint: string): Promise<ImportedRecord[]> {
+  const items: ImportedRecord[] = [];
+  let offset = 0;
+  let hasMore = true;
+  while (hasMore) {
+    const { data } = await api.get<ImportedRecordPage>(endpoint, { params: { offset, limit: 100 } });
+    if (!Array.isArray(data.items)) throw new Error("Invalid imported-record page response");
+    items.push(...data.items);
+    offset = data.offset + data.items.length;
+    hasMore = Boolean(data.has_more);
+    if (data.items.length === 0 && hasMore) throw new Error("Imported-record pagination did not advance");
+  }
+  return items;
+}
+
 export async function getImportedRecords(): Promise<ImportedRecord[]> {
-  const { data } = await api.get("/patient-record-transfers/destination/imports");
-  return data;
+  return getAllImportedPages("/patient-record-transfers/destination/imports");
 }
 
 export async function getClinicalImportedRecords(): Promise<ImportedRecord[]> {
-  const { data } = await api.get("/patient-record-transfers/destination/clinical-imports");
-  return data;
+  return getAllImportedPages("/patient-record-transfers/destination/clinical-imports");
 }
