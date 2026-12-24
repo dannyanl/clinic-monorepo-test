@@ -3,6 +3,7 @@ from typing import Optional
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer
 from jose import JWTError
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import set_committed_value
 
@@ -141,7 +142,12 @@ def get_current_user(
                     transfer_request = db.get(PatientRecordTransferRequest, transfer_id) if transfer_id else None
                     source_tenant = db.get(Tenant, transfer_request.source_tenant_id) if transfer_request else None
                     if source_tenant and source_tenant.network_id is not None:
-                        scope_query = scope_query.filter(TenantNetworkAdmin.network_id == source_tenant.network_id)
+                        # Accept either a network-wide grant or an exact-clinic
+                        # grant. A clinic grant remains limited to that clinic.
+                        scope_query = scope_query.filter(or_(
+                            TenantNetworkAdmin.network_id == source_tenant.network_id,
+                            TenantNetworkAdmin.tenant_id == source_tenant.id,
+                        ))
                     elif source_tenant:
                         scope_query = scope_query.filter(TenantNetworkAdmin.tenant_id == source_tenant.id)
                     else:
