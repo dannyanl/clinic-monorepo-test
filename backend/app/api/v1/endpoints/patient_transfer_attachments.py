@@ -2,7 +2,7 @@
 import hashlib
 import hmac
 import json
-from pathlib import Path
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
@@ -19,7 +19,7 @@ from app.core.tenant_guard import block_superadmin_phi
 from app.database.database import get_db
 from app.models import (
     Appointment, Doctor, MedicalRecord, Patient, PatientClinicMembership,
-    PatientDocument, PatientRecordTransferItem, PatientRecordTransferRequest,
+    PatientDocument, PatientRecordTransferItem,
     PatientTransferredAttachment, PatientTransferredRecord, PHIAccessLog,
     Tenant, User,
 )
@@ -34,7 +34,7 @@ _ALLOWED_MIME = {
 
 
 def _safe_name(value: str | None) -> str:
-    name = (value or "medical-document").replace("\\\\", "/").split("/")[-1].strip()
+    name = (value or "medical-document").replace("\\", "/").split("/")[-1].strip()
     if not name or name in {".", ".."}:
         return "medical-document"
     return name[:255]
@@ -177,7 +177,7 @@ def approve_and_copy_attachment(
             "approved_by_user_id": me.id,
             "approved_at": imported_record.approved_at.isoformat(),
             "copied_by_user_id": me.id,
-            "copied_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
+            "copied_at": datetime.now(timezone.utc).isoformat(),
             "integrity": "sha256",
         }
         attachment = PatientTransferredAttachment(
@@ -252,24 +252,70 @@ def list_destination_attachments(
     tenant_id = getattr(me, "active_tenant_id", None) or me.tenant_id
     if not tenant_id:
         raise HTTPException(409, "Select the destination clinic")
-    query = db.query(PatientTransferredAttachment).filter(
-        PatientTransferredAttachment.destination_tenant_id == tenant_id
+    tenant = db.get(Tenant, tenant_id)
+    if not tenant or tenant.status != "active":
+        raise HTTPException(403, "Destination clinic access denied")
+
+    query = db.query(PatientTransferredAttachment).join(
+        Patient, Patient.id == PatientTransferredAttachment.patient_id,
+    ).join(
+        User, User.id == Patient.user_id,
+    ).join(
+        PatientClinicMembership,
+        (PatientClinicMembership.patient_id == PatientTransferredAttachment.patient_id)
+        & (PatientClinicMembership.tenant_id == tenant_id)
+        & (PatientClinicMembership.status == "active"),
+    ).filter(
+        PatientTransferredAttachment.destination_tenant_id == tenant_id,
+        Patient.deleted_at.is_(None),
+        User.deleted_at.is_(None),
     )
+    if me.role == Role.PATIENT:
+        patient = db.query(Patient).filter(
+            Patient.user_id == me.id, Patient.deleted_at.is_(None)
+        ).first()
+        if not patient:
+            raise HTTPException(404, "Patient identity not found")
+        query = query.filter(PatientTransferredAttachment.patient_id == patient.id)
+    elif me.role in {Role.ADMIN, Role.DOCTOR}:
+        block_superadmin_phi(me)
+        if me.tenant_id != tenant_id:
+            raise HTTPException(403, "Destination clinic access denied")
+        require_permission("patients", "read", Role.ADMIN, Role.DOCTOR)(me, db)
+        if me.role == Role.DOCTOR:
+            doctor = db.query(Doctor).filter(
+                Doctor.user_id == me.id, Doctor.tenant_id == tenant_id
+            ).first()
+            if not doctor:
+                raise HTTPException(403, "Doctor profile required")
+            record_patients = db.query(MedicalRecord.patient_id).filter(
+                MedicalRecord.doctor_id == doctor.id
+            )
+            appointment_patients = db.query(Appointment.patient_id).filter(
+                Appointment.doctor_id == doctor.id,
+                Appointment.tenant_id == tenant_id,
+                Appointment.deleted_at.is_(None),
+            )
+            query = query.filter(or_(
+                PatientTransferredAttachment.patient_id.in_(record_patients),
+                PatientTransferredAttachment.patient_id.in_(appointment_patients),
+            ))
+    else:
+        raise HTTPException(403, "No patient-level attachment access policy is defined for this role")
+
     if transferred_record_id is not None:
-        query = query.filter(PatientTransferredAttachment.transferred_record_id == transferred_record_id)
+        query = query.filter(
+            PatientTransferredAttachment.transferred_record_id == transferred_record_id
+        )
     total = query.count()
     rows = query.order_by(
         PatientTransferredAttachment.created_at.desc(),
         PatientTransferredAttachment.id.desc(),
     ).offset(offset).limit(limit).all()
-    visible = []
-    for row in rows:
-        _destination_scope(db, me, row.patient_id, tenant_id)
-        visible.append(row)
     log_phi_batch(
         db, user_id=me.id, action="read", resource="patient_transferred_attachment",
         accesses=[{"patient_id": row.patient_id, "tenant_id": tenant_id,
-                   "resource_id": row.id} for row in visible],
+                   "resource_id": row.id} for row in rows],
         request=request,
     )
     return {
@@ -279,11 +325,10 @@ def list_destination_attachments(
             "file_size": row.file_size, "checksum_sha256": row.checksum_sha256,
             "provenance": json.loads(row.provenance_json),
             "created_at": row.created_at.isoformat(),
-        } for row in visible],
+        } for row in rows],
         "offset": offset, "limit": limit, "total": total,
         "has_more": offset + len(rows) < total,
     }
-
 
 @router.get("/destination/attachments/{attachment_id}/download")
 def download_destination_attachment(
