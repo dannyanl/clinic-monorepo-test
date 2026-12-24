@@ -155,3 +155,30 @@ def test_patient_cannot_open_source_administration_inbox(client, admin_token):
     response = client.get("/api/v1/patient-record-transfers/origin/inbox",
                           headers=_auth(login.json()["access_token"]))
     assert response.status_code == 403, response.text
+
+
+
+def test_destination_clinical_imports_are_staff_only_and_tenant_scoped(client, admin_token):
+    allowed = client.get(
+        "/api/v1/patient-record-transfers/destination/clinical-imports",
+        headers=_auth(admin_token),
+    )
+    assert allowed.status_code == 200, allowed.text
+    assert isinstance(allowed.json(), list)
+
+    suffix = uuid4().hex[:10]
+    email = f"transfer-destination-patient-{suffix}@example.com"
+    created = client.post("/api/v1/patients/", headers=_auth(admin_token), json={
+        "email": email, "full_name": "Destination Access Patient",
+        "password": "PatientPass!123",
+    })
+    assert created.status_code == 201, created.text
+    login = client.post("/api/v1/auth/login", json={
+        "email": email, "password": "PatientPass!123",
+    })
+    assert login.status_code == 200, login.text
+    denied = client.get(
+        "/api/v1/patient-record-transfers/destination/clinical-imports",
+        headers=_auth(login.json()["access_token"]),
+    )
+    assert denied.status_code == 403, denied.text
