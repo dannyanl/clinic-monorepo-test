@@ -1,7 +1,7 @@
 import { api } from "./api";
 
 export type TransferCandidate = { resource_type: string; record_id: string; summary: string; recorded_at?: string | null };
-export type TransferRequest = { id: number; source_tenant_id: number; destination_tenant_id: number; status: string; submitted_at: string; expires_at: string; clarification_message?: string | null };
+export type TransferRequest = { id: number; patient_id?: number; source_tenant_id: number; destination_tenant_id: number; status: string; submitted_at: string; expires_at: string; clarification_message?: string | null };
 export type ImportedRecord = { id: number; source_tenant_id: number; source_resource_type: string; source_record_id: string; payload: Record<string, unknown>; checksum_sha256: string; provenance: Record<string, unknown>; imported_at: string };
 
 export async function createRecordTransfer(input: { destination_tenant_id: number; reason?: string; consent_confirmed: boolean; idempotency_key: string }) {
