@@ -128,6 +128,28 @@ def test_source_approved_attachment_is_copied_and_downloaded_only_in_destination
     assert approved.status_code == 200, approved.text
     assert approved.json()["transferred_records"] == 1
 
+    # Same-size binary replacement after review must be rejected.
+    db = SessionLocal()
+    try:
+        source_document = db.get(PatientDocument, document_id)
+        source_document.file_data = b"X" * len(binary)
+        db.commit()
+    finally:
+        db.close()
+    changed = client.post(
+        f"/api/v1/patient-record-transfers/origin/{request_id}/attachments/{document_id}/approve",
+        headers=_headers(admin_token),
+    )
+    assert changed.status_code == 409, changed.text
+
+    db = SessionLocal()
+    try:
+        source_document = db.get(PatientDocument, document_id)
+        source_document.file_data = binary
+        db.commit()
+    finally:
+        db.close()
+
     copied = client.post(
         f"/api/v1/patient-record-transfers/origin/{request_id}/attachments/{document_id}/approve",
         headers=_headers(admin_token),
