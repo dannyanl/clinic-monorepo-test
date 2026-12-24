@@ -72,3 +72,62 @@ export async function getImportedRecords(): Promise<ImportedRecord[]> {
 export async function getClinicalImportedRecords(): Promise<ImportedRecord[]> {
   return getAllImportedPages("/patient-record-transfers/destination/clinical-imports");
 }
+
+export type TransferredAttachment = {
+  id: number;
+  transferred_record_id: number;
+  file_name: string;
+  mime_type: string;
+  file_size: number;
+  checksum_sha256: string;
+  provenance: Record<string, unknown>;
+  created_at: string;
+};
+
+type TransferredAttachmentPage = {
+  items: TransferredAttachment[];
+  offset: number;
+  limit: number;
+  total: number;
+  has_more: boolean;
+};
+
+export async function approveTransferredAttachment(requestId: number, documentId: number) {
+  const { data } = await api.post(
+    `/patient-record-transfers/origin/${requestId}/attachments/${documentId}/approve`,
+  );
+  return data;
+}
+
+export async function getTransferredAttachments(): Promise<TransferredAttachment[]> {
+  const items: TransferredAttachment[] = [];
+  let offset = 0;
+  let hasMore = true;
+  while (hasMore) {
+    const { data } = await api.get<TransferredAttachmentPage>(
+      "/patient-record-transfers/destination/attachments",
+      { params: { offset, limit: 100 } },
+    );
+    if (!Array.isArray(data.items)) throw new Error("Invalid transferred-attachment page response");
+    items.push(...data.items);
+    offset = data.offset + data.items.length;
+    hasMore = Boolean(data.has_more);
+    if (data.items.length === 0 && hasMore) throw new Error("Transferred-attachment pagination did not advance");
+  }
+  return items;
+}
+
+export async function downloadTransferredAttachment(attachmentId: number) {
+  const { data } = await api.get(
+    `/patient-record-transfers/destination/attachments/${attachmentId}/download`,
+    { responseType: "blob" },
+  );
+  const url = URL.createObjectURL(data);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = "medical-attachment";
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
+}
