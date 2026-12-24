@@ -30,7 +30,7 @@ from app.services.storage_service import delete_stored_file, read_stored_file, s
 router = APIRouter()
 _ALLOWED_MIME = {
     "application/pdf", "image/jpeg", "image/png", "image/webp",
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "text/plain",
 }
 
 
