@@ -4,8 +4,8 @@ import { useAuth } from "../../hooks/useAuth";
 import {
   createRecordTransfer, decideRecordTransfer, getImportedRecords, getMyRecordTransfers,
   getTransferCandidates, getTransferInbox, getMyClinics, getClinicalImportedRecords,
-  approveTransferredAttachment, getTransferredAttachments, downloadTransferredAttachment,
-  type ImportedRecord, type PatientClinic, type TransferCandidate, type TransferRequest, type TransferredAttachment,
+  approveTransferredAttachment, getTransferredAttachments, getPendingTransferredAttachments, downloadTransferredAttachment,
+  type ImportedRecord, type PatientClinic, type TransferCandidate, type TransferRequest, type TransferredAttachment, type PendingTransferredAttachment,
 } from "../../services/patientRecordTransfers";
 
 export default function PatientRecordTransfers() {
@@ -23,7 +23,7 @@ export default function PatientRecordTransfers() {
   const [imports, setImports] = useState<ImportedRecord[]>([]);
   const [clinicalImports, setClinicalImports] = useState<ImportedRecord[]>([]);
   const [transferredAttachments, setTransferredAttachments] = useState<TransferredAttachment[]>([]);
-  const [attachmentRetry, setAttachmentRetry] = useState<{ requestId: number; documentIds: number[] } | null>(null);
+  const [pendingAttachments, setPendingAttachments] = useState<PendingTransferredAttachment[]>([]);
   const [candidateOffset, setCandidateOffset] = useState(0);
   const [candidateTotal, setCandidateTotal] = useState(0);
   const [candidateHasMore, setCandidateHasMore] = useState(false);
@@ -49,7 +49,7 @@ export default function PatientRecordTransfers() {
       return;
     }
     const attachmentRequest = user?.role === "admin" || user?.role === "doctor" ? getTransferredAttachments() : Promise.resolve([] as TransferredAttachment[]);
-    const results = await Promise.allSettled([getTransferInbox(), getClinicalImportedRecords(), attachmentRequest]);
+    const results = await Promise.allSettled([getTransferInbox(), getClinicalImportedRecords(), attachmentRequest, getPendingTransferredAttachments()]);
     if (results[0].status === "fulfilled") {
       setInbox(results[0].value);
       setCanReviewOrigin(true);
@@ -71,6 +71,8 @@ export default function PatientRecordTransfers() {
     }
     if (results[2].status === "fulfilled") setTransferredAttachments(results[2].value);
     else setTransferredAttachments([]);
+    if (results[3].status === "fulfilled") setPendingAttachments(results[3].value);
+    else setPendingAttachments([]);
   }
 
   useEffect(() => { void refresh(); }, [isPatient]);
@@ -109,16 +111,15 @@ export default function PatientRecordTransfers() {
           : [],
         message: decision === "clarification" ? message : undefined,
       });
-      let failedAttachmentIds: number[] = [];
+      let failedAttachmentCount = 0;
       if (decision === "approve") {
         const approvedDocuments = candidates.filter(c => c.resource_type === "patient_document" && chosen.includes(c.resource_type + ":" + c.record_id));
         const attachmentResults = await Promise.allSettled(approvedDocuments.map(c => approveTransferredAttachment(selected, Number(c.record_id))));
-        failedAttachmentIds = approvedDocuments.filter((_, index) => attachmentResults[index].status === "rejected").map(c => Number(c.record_id));
+        failedAttachmentCount = attachmentResults.filter(result => result.status === "rejected").length;
       }
-      setAttachmentRetry(failedAttachmentIds.length ? { requestId: selected, documentIds: failedAttachmentIds } : null);
       setSelected(null); setCandidates([]); setChosen([]); setReviewed([]); setCandidateOffset(0); setCandidateTotal(0); setCandidateHasMore(false); setMessage("");
       await refresh();
-      if (failedAttachmentIds.length > 0) setError("Los metadatos clínicos se aprobaron, pero falló la copia de " + failedAttachmentIds.length + " archivo(s). Puedes reintentarla aquí.");
+      if (failedAttachmentCount > 0) setError("Los metadatos clínicos se aprobaron, pero falló la copia de " + failedAttachmentCount + " archivo(s). Quedaron en la bandeja de adjuntos pendientes.");
     } catch (err: any) { setError(err?.response?.data?.detail || "No se pudo procesar la decisión."); }
     finally { setBusy(false); }
   }
@@ -138,17 +139,14 @@ export default function PatientRecordTransfers() {
 
   const toggle = (key: string) => setChosen(old => old.includes(key) ? old.filter(x => x !== key) : [...old, key]);
 
-  async function retryAttachmentCopies() {
-    if (!attachmentRetry || busy) return;
+  async function retryAttachmentCopy(item: PendingTransferredAttachment) {
+    if (busy) return;
     setBusy(true); setError("");
     try {
-      const results = await Promise.allSettled(
-        attachmentRetry.documentIds.map(id => approveTransferredAttachment(attachmentRetry.requestId, id))
-      );
-      const failed = attachmentRetry.documentIds.filter((_, index) => results[index].status === "rejected");
-      setAttachmentRetry(failed.length ? { ...attachmentRetry, documentIds: failed } : null);
+      await approveTransferredAttachment(item.request_id, item.document_id);
       await refresh();
-      if (failed.length) setError("Todavía no se pudieron copiar " + failed.length + " adjunto(s).");
+    } catch (err: any) {
+      setError(err?.response?.data?.detail || "No se pudo reintentar la copia del adjunto.");
     } finally { setBusy(false); }
   }
 
@@ -209,7 +207,7 @@ export default function PatientRecordTransfers() {
             <p className="mt-2 text-xs text-muted-foreground">Aprobado por usuario #{String(r.provenance.approved_by_user_id)} · {r.imported_at}</p>{transferredAttachments.filter(a => a.transferred_record_id === r.id).map(a => <div key={a.id} className="mt-2 flex items-center justify-between gap-2 border-t pt-2"><span>{a.file_name} · {Math.ceil(a.file_size / 1024)} KB</span><button type="button" className="rounded border px-2 py-1" onClick={() => void downloadAttachment(a.id, a.file_name)}>Descargar adjunto</button></div>)}</details>)}
       </section>
     </> : <>
-      {attachmentRetry && <section className="rounded-lg border border-amber-300 p-4 space-y-2"><h2 className="font-medium">Adjuntos pendientes de copiar</h2><p className="text-sm">Solicitud #{attachmentRetry.requestId}: quedan {attachmentRetry.documentIds.length} archivo(s) aprobados cuya copia no terminó. Reintentar no crea duplicados.</p><button type="button" disabled={busy} onClick={() => void retryAttachmentCopies()} className="rounded border px-3 py-2">Reintentar copia de adjuntos</button></section>}
+      {pendingAttachments.length > 0 && <section className="rounded-lg border border-amber-300 p-4 space-y-3"><h2 className="font-medium">Adjuntos aprobados pendientes de copiar</h2><p className="text-sm text-muted-foreground">La aprobación clínica ya quedó registrada. Estos archivos aún no tienen copia privada en la clínica de destino; los reintentos son idempotentes.</p>{pendingAttachments.map(item => <div key={item.request_id + ":" + item.document_id} className="flex flex-wrap items-center justify-between gap-2 border-t pt-2 text-sm"><span>{item.file_name} · solicitud #{item.request_id} · destino #{item.destination_tenant_id}</span><button type="button" disabled={busy} onClick={() => void retryAttachmentCopy(item)} className="rounded border px-3 py-2">Reintentar copia</button></div>)}</section>}
       {canReviewOrigin && <section className="space-y-3"><h2 className="text-lg font-medium">Bandeja administrativa de la red de origen</h2>
         {inbox.length === 0 ? <p className="text-sm text-muted-foreground">No hay solicitudes pendientes dentro de tus ámbitos autorizados.</p> : inbox.map(r =>
           <div key={r.id} className="flex items-center justify-between gap-3 rounded border p-3 text-sm">
