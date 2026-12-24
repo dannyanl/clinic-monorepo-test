@@ -20,7 +20,7 @@ export type TransferCandidate = {
   preview_checksum: string;
 };
 export type TransferRequest = { id: number; patient_id?: number; source_tenant_id: number; destination_tenant_id: number; status: string; submitted_at: string; expires_at: string; clarification_message?: string | null };
-export type ImportedRecord = { id: number; source_tenant_id: number; source_resource_type: string; source_record_id: string; payload: Record<string, unknown>; checksum_sha256: string; provenance: Record<string, unknown>; imported_at: string };
+export type ImportedRecord = { id: number; patient_id?: number; source_tenant_id: number; source_resource_type: string; source_record_id: string; payload: Record<string, unknown>; checksum_sha256: string; provenance: Record<string, unknown>; imported_at: string };
 
 export async function getMyClinics(): Promise<PatientClinic[]> {
   const { data } = await api.get("/patients/me/clinics");
@@ -39,8 +39,9 @@ export async function getTransferInbox(): Promise<TransferRequest[]> {
   const { data } = await api.get("/patient-record-transfers/origin/inbox");
   return data;
 }
-export async function getTransferCandidates(id: number): Promise<TransferCandidate[]> {
-  const { data } = await api.get(`/patient-record-transfers/origin/${id}/available-records`);
+export type TransferCandidatePage = { items: TransferCandidate[]; offset: number; limit: number; total: number; has_more: boolean };
+export async function getTransferCandidates(id: number, offset = 0): Promise<TransferCandidatePage> {
+  const { data } = await api.get(`/patient-record-transfers/origin/${id}/available-records`, { params: { offset, limit: 100 } });
   return data;
 }
 export async function decideRecordTransfer(id: number, input: { decision: "approve" | "reject" | "clarification"; selections?: { resource_type: string; record_id: string; preview_checksum: string }[]; message?: string }) {
@@ -49,5 +50,10 @@ export async function decideRecordTransfer(id: number, input: { decision: "appro
 }
 export async function getImportedRecords(): Promise<ImportedRecord[]> {
   const { data } = await api.get("/patient-record-transfers/destination/imports");
+  return data;
+}
+
+export async function getClinicalImportedRecords(): Promise<ImportedRecord[]> {
+  const { data } = await api.get("/patient-record-transfers/destination/clinical-imports");
   return data;
 }
