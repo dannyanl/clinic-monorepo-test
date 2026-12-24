@@ -190,3 +190,108 @@ def test_destination_clinical_imports_are_staff_only_and_tenant_scoped(client, a
         headers=_auth(login.json()["access_token"]),
     )
     assert denied.status_code == 403, denied.text
+
+
+def test_doctor_only_sees_imported_records_for_patients_in_their_care(client, admin_token):
+    from datetime import datetime, timedelta, timezone
+    from hashlib import sha256
+    import json
+    from uuid import uuid4
+    from app.core.security import hash_password
+    from app.database.database import SessionLocal
+    from app.models import (
+        Appointment, Doctor, Patient, PatientRecordTransferItem,
+        PatientRecordTransferRequest, PatientTransferredRecord, Specialty, Tenant, User,
+    )
+
+    suffix = uuid4().hex[:10]
+    patient_email = f"transfer-visible-patient-{suffix}@example.com"
+    created = client.post("/api/v1/patients/", headers=_auth(admin_token), json={
+        "email": patient_email, "full_name": "Synthetic Imported Patient",
+        "password": "PatientPass!123",
+    })
+    assert created.status_code == 201, created.text
+
+    db = SessionLocal()
+    try:
+        patient = db.query(Patient).join(User).filter(User.email == patient_email).one()
+        owner = db.query(User).filter(User.email == "admin@clinic.app").one()
+        destination_tenant_id = owner.tenant_id
+        source = Tenant(slug=f"transfer-source-{suffix}", name="Synthetic Source",
+                        plan="starter", status="active")
+        specialty = Specialty(name=f"Transfer Specialty {suffix}")
+        doctor_user = User(
+            email=f"transfer-doctor-{suffix}@example.com",
+            full_name="Synthetic Treating Doctor",
+            hashed_password=hash_password("Doctor!12345"),
+            role="doctor", tenant_id=destination_tenant_id,
+            is_active=True, email_verified=True,
+        )
+        db.add_all([source, specialty, doctor_user])
+        db.flush()
+        doctor = Doctor(user_id=doctor_user.id, tenant_id=destination_tenant_id,
+                        specialty_id=specialty.id, license_number=f"LIC-{suffix}")
+        db.add(doctor)
+        now = datetime.now(timezone.utc)
+        transfer = PatientRecordTransferRequest(
+            patient_id=patient.id, source_tenant_id=source.id,
+            destination_tenant_id=destination_tenant_id, status="transferred",
+            patient_consent_at=now, expires_at=now + timedelta(days=14),
+            idempotency_key=f"test-{suffix}",
+        )
+        db.add(transfer)
+        db.flush()
+        item = PatientRecordTransferItem(
+            request_id=transfer.id, resource_type="medical_record",
+            source_record_id="9001", approved=True, source_checksum="a" * 64,
+        )
+        db.add(item)
+        db.flush()
+        payload_json = json.dumps({"diagnosis": "synthetic"}, sort_keys=True)
+        imported = PatientTransferredRecord(
+            request_id=transfer.id, transfer_item_id=item.id, patient_id=patient.id,
+            destination_tenant_id=destination_tenant_id, source_tenant_id=source.id,
+            source_resource_type="medical_record", source_record_id="9001",
+            payload_json=payload_json, checksum_sha256=sha256(payload_json.encode()).hexdigest(),
+            approved_at=now, provenance_json="{}",
+        )
+        db.add(imported)
+        db.commit()
+        doctor_email = doctor_user.email
+    finally:
+        db.close()
+
+    login = client.post("/api/v1/auth/login", json={
+        "email": doctor_email, "password": "Doctor!12345",
+    })
+    assert login.status_code == 200, login.text
+    doctor_headers = _auth(login.json()["access_token"])
+    before_assignment = client.get(
+        "/api/v1/patient-record-transfers/destination/clinical-imports",
+        headers=doctor_headers,
+    )
+    assert before_assignment.status_code == 200, before_assignment.text
+    assert before_assignment.json()["items"] == []
+
+    db = SessionLocal()
+    try:
+        patient = db.query(Patient).join(User).filter(User.email == patient_email).one()
+        doctor = db.query(Doctor).join(User).filter(User.email == doctor_email).one()
+        appointment = Appointment(
+            tenant_id=doctor.tenant_id, doctor_id=doctor.id, patient_id=patient.id,
+            starts_at=datetime.now(timezone.utc) + timedelta(days=1),
+            ends_at=datetime.now(timezone.utc) + timedelta(days=1, minutes=30),
+            status="confirmed", appointment_type="consultation",
+        )
+        db.add(appointment)
+        db.commit()
+    finally:
+        db.close()
+
+    after_assignment = client.get(
+        "/api/v1/patient-record-transfers/destination/clinical-imports",
+        headers=doctor_headers,
+    )
+    assert after_assignment.status_code == 200, after_assignment.text
+    assert len(after_assignment.json()["items"]) == 1
+    assert after_assignment.json()["items"][0]["patient_id"] > 0
