@@ -2,7 +2,7 @@
 from uuid import uuid4
 
 from app.database.database import SessionLocal
-from app.models import Tenant, User
+from app.models import Tenant
 
 
 def _auth(token):
@@ -22,12 +22,6 @@ def test_patient_must_join_destination_clinic_before_requesting_transfer(client,
         )
         db.add(destination)
         db.flush()
-        destination_admin = User(
-            email=destination_email, full_name="Destination Admin",
-            hashed_password="unused", role="admin", tenant_id=destination.id,
-            is_active=True, email_verified=True,
-        )
-        db.add(destination_admin)
         db.commit()
         destination_id = destination.id
     finally:
