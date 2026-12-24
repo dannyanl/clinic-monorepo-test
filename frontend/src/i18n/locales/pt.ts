@@ -39,6 +39,7 @@ export default {
   // Nav
   'nav.support': 'Ajuda e suporte',
   'nav.my_health': 'Minha saúde',
+  'nav.record_transfers': 'Transferência de prontuário',
   'nav.my_documents': 'Meus documentos',
   'nav.dashboard': 'Início',
   'nav.appointments': 'Consultas',

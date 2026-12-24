@@ -3,6 +3,7 @@ from typing import Optional
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer
 from jose import JWTError
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import set_committed_value
 
@@ -11,7 +12,7 @@ from app.core.permissions import Role
 from app.core.security import decode_token
 from app.core.tenant_context import resolve_tenant
 from app.database.database import get_db
-from app.models import ClinicRole, Tenant, TenantMembership, User
+from app.models import ClinicRole, PatientRecordTransferRequest, Tenant, TenantMembership, TenantNetworkAdmin, User
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{settings.API_V1_PREFIX}/auth/login")
 
@@ -120,6 +121,42 @@ def get_current_user(
             TenantMembership.tenant_id == _tenant.id,
         ).first()
         if not membership or membership.status not in ({"active", "pending"} if is_acceptance else {"active"}):
+            # Network administrators receive a narrowly scoped authentication
+            # exception for the transfer workflow only. This must not grant
+            # access to any other clinic API or clinical module.
+            origin_prefix = f"{settings.API_V1_PREFIX}/patient-record-transfers/origin/"
+            origin_route = request.url.path.startswith(origin_prefix)
+            network_admin = None
+            if origin_route:
+                scope_query = db.query(TenantNetworkAdmin).filter(
+                    TenantNetworkAdmin.user_id == user.id,
+                    TenantNetworkAdmin.is_active.is_(True),
+                )
+                source_tenant = None
+                suffix = request.url.path[len(origin_prefix):].split("/", 1)[0]
+                if suffix != "inbox":
+                    try:
+                        transfer_id = int(suffix)
+                    except (TypeError, ValueError):
+                        transfer_id = None
+                    transfer_request = db.get(PatientRecordTransferRequest, transfer_id) if transfer_id else None
+                    source_tenant = db.get(Tenant, transfer_request.source_tenant_id) if transfer_request else None
+                    if source_tenant and source_tenant.network_id is not None:
+                        # Accept either a network-wide grant or an exact-clinic
+                        # grant. A clinic grant remains limited to that clinic.
+                        scope_query = scope_query.filter(or_(
+                            TenantNetworkAdmin.network_id == source_tenant.network_id,
+                            TenantNetworkAdmin.tenant_id == source_tenant.id,
+                        ))
+                    elif source_tenant:
+                        scope_query = scope_query.filter(TenantNetworkAdmin.tenant_id == source_tenant.id)
+                    else:
+                        scope_query = scope_query.filter(TenantNetworkAdmin.id == -1)
+                network_admin = scope_query.first()
+            if network_admin:
+                request.state.tenant_id = source_tenant.id if source_tenant else _tenant.id
+                request.state.effective_role = "network_admin"
+                return user
             raise HTTPException(status.HTTP_403_FORBIDDEN, "No active membership in selected clinic")
         if membership.role not in SYSTEM_ROLE_KEYS:
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Invalid clinic membership role")

@@ -57,7 +57,7 @@ def test_postgres_migrations_reach_current_head():
         revision = db.execute(
             text("SELECT version_num FROM alembic_version")
         ).scalar_one()
-        assert revision == "0056_patient_global_identity"
+        assert revision == "0057_patient_record_transfers"
 
         pharmacy_columns = {
             column["name"]
@@ -203,6 +203,16 @@ def test_postgres_migrations_reach_current_head():
             for column in inspect(db.get_bind()).get_columns("consent_signatures")
         }
         assert "template_version" in consent_column_info
+
+        transfer_tables = {
+            "tenant_network_admins": {"network_id", "tenant_id", "user_id", "is_active"},
+            "patient_record_transfer_requests": {"patient_id", "source_tenant_id", "destination_tenant_id", "status", "patient_consent_at", "expires_at", "idempotency_key"},
+            "patient_record_transfer_items": {"request_id", "resource_type", "source_record_id", "approved", "source_checksum"},
+            "patient_transferred_records": {"request_id", "transfer_item_id", "patient_id", "destination_tenant_id", "source_tenant_id", "payload_json", "checksum_sha256", "provenance_json"},
+        }
+        for table, required in transfer_tables.items():
+            actual = {column["name"] for column in inspect(db.get_bind()).get_columns(table)}
+            assert required <= actual
 
         document_columns = {
             column["name"]

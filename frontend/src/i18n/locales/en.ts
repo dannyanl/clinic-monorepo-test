@@ -39,6 +39,7 @@ export default {
   // Nav
   'nav.support': 'Support',
   'nav.my_health': 'My health',
+  'nav.record_transfers': 'Record transfer',
   'nav.my_documents': 'My documents',
   'nav.dashboard': 'Dashboard',
   'nav.appointments': 'Appointments',
