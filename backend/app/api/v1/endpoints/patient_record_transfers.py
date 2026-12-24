@@ -6,7 +6,7 @@ from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import inspect, or_
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.api.v1.dependencies.auth import get_current_active_user
@@ -90,7 +90,7 @@ def _is_admin(db, user, tenant):
     return q.first() is not None
 
 def _origin_request(db, request_id, user):
-    row = db.get(PatientRecordTransferRequest, request_id)
+    row = db.query(PatientRecordTransferRequest).filter_by(id=request_id).with_for_update().first()
     if not row:
         raise HTTPException(404, "Transfer request not found")
     source = db.get(Tenant, row.source_tenant_id)
@@ -185,6 +185,8 @@ def create_request(payload: TransferRequestIn, request: Request, db: Session = D
         raise HTTPException(409, "No cross-network transfer is needed within the same network")
     existing = db.query(PatientRecordTransferRequest).filter_by(patient_id=patient.id, idempotency_key=payload.idempotency_key).first()
     if existing:
+        if existing.source_tenant_id != source.id or existing.destination_tenant_id != dest.id:
+            raise HTTPException(409, "Idempotency key was already used for a different transfer")
         return {"id": existing.id, "status": existing.status, "expires_at": existing.expires_at.isoformat()}
     now = datetime.now(timezone.utc)
     row = PatientRecordTransferRequest(patient_id=patient.id, source_tenant_id=source.id, destination_tenant_id=dest.id,
@@ -247,12 +249,14 @@ def origin_inbox(db: Session = Depends(get_db), me: User = Depends(get_current_a
 def available_records(request_id: int, request: Request, db: Session = Depends(get_db),
                       me: User = Depends(get_current_active_user)):
     row = _origin_request(db, request_id, me)
-    if row.status not in {"submitted", "under_review", "needs_clarification"}:
+    if row.status not in {"submitted", "under_review", "needs_clarification", "approved_partially"}:
         raise HTTPException(409, "Request is no longer reviewable")
     if row.expires_at <= datetime.now(timezone.utc):
         row.status = "expired"; db.commit()
         raise HTTPException(410, "Request expired")
-    row.status = "under_review"; db.commit()
+    if row.status != "approved_partially":
+        row.status = "under_review"
+    db.commit()
     records = _available(db, db.get(Patient, row.patient_id), db.get(Tenant, row.source_tenant_id))
     log_activity(db, user_id=me.id, action="patient.record_transfer.records_reviewed",
                  entity="patient_record_transfer_request", entity_id=row.id,
