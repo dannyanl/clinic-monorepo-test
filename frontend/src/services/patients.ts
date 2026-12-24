@@ -12,12 +12,12 @@ export const getMyPatient = (): Promise<Patient> =>
 
 export const createPatient = (data: {
   email: string; full_name: string; phone?: string; password: string;
-  dni?: string; birth_date?: string; blood_type?: string; allergies?: string; notes?: string;
+  dni?: string; identity_country_code?: string; birth_date?: string; blood_type?: string; allergies?: string; notes?: string;
 }): Promise<Patient> =>
   api.post<Patient>("/patients/", data).then((r) => r.data);
 
 export const updatePatient = (id: number, data: Partial<{
-  full_name: string; phone: string; dni: string;
+  full_name: string; phone: string; dni: string; identity_country_code: string;
   birth_date: string; blood_type: string; allergies: string; notes: string;
 }>): Promise<Patient> =>
   api.patch<Patient>(`/patients/${id}`, data).then((r) => r.data);

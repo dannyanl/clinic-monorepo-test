@@ -58,8 +58,50 @@ def get_current_user(
         normalized_token_tid = int(token_tid) if token_tid is not None else None
     except (TypeError, ValueError):
         raise cred_exc
-    if normalized_token_tid != user.tenant_id:
+    expected_tenant_id = (
+        getattr(user, "active_tenant_id", None) or user.tenant_id
+        if user.role == Role.PATIENT else user.tenant_id
+    )
+    if normalized_token_tid != expected_tenant_id:
         raise cred_exc
+
+    # Patient accounts have one global identity and may select only clinics
+    # where an active PatientClinicMembership exists. This never grants access
+    # to clinical records in another tenant; each clinical resource stays scoped.
+    if user.role == Role.PATIENT:
+        if expected_tenant_id is not None and _tenant is not None and _tenant.id != expected_tenant_id:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Selected clinic does not match the patient session")
+        if expected_tenant_id is not None:
+            from app.models import Patient, PatientClinicMembership
+            selected_tenant = db.get(Tenant, expected_tenant_id)
+            patient = db.query(Patient).filter(
+                Patient.user_id == user.id, Patient.deleted_at.is_(None)
+            ).first()
+            membership = db.query(PatientClinicMembership).filter(
+                PatientClinicMembership.patient_id == patient.id if patient else False,
+                PatientClinicMembership.tenant_id == expected_tenant_id,
+            ).first()
+            if (not membership and patient and patient.tenant_id == expected_tenant_id
+                    and selected_tenant and selected_tenant.status == "active"):
+                # Compatibility for legacy/imported patient rows created before
+                # membership records existed. This only restores the exact home
+                # clinic link; it never grants access to another tenant.
+                membership = PatientClinicMembership(
+                    patient_id=patient.id,
+                    tenant_id=expected_tenant_id,
+                    status="active",
+                    source="home",
+                    is_primary=True,
+                )
+                db.add(membership)
+                db.commit()
+            if (not selected_tenant or selected_tenant.status != "active"
+                    or not membership or membership.status != "active"):
+                raise HTTPException(status.HTTP_403_FORBIDDEN, "No active patient membership in selected clinic")
+            set_committed_value(user, "tenant_id", expected_tenant_id)
+        request.state.tenant_id = expected_tenant_id
+        request.state.effective_role = str(user.role)
+        return user
 
     if user.role != Role.SUPERADMIN and user.tenant_id is not None:
         home_tenant = db.get(Tenant, user.tenant_id)

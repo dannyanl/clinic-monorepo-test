@@ -21,9 +21,29 @@ function processQueue(error: unknown, token: string | null) {
   failedQueue = [];
 }
 
+function patientTenantContext(token: string): { isPatient: boolean; slug: string | null } {
+  try {
+    const encoded = token.split(".")[1]?.replace(/-/g, "+").replace(/_/g, "/");
+    if (!encoded) return { isPatient: false, slug: null };
+    const padded = encoded + "=".repeat((4 - (encoded.length % 4)) % 4);
+    const payload = JSON.parse(atob(padded));
+    return {
+      isPatient: payload.role === "patient",
+      slug: payload.role === "patient" && typeof payload.ts === "string" ? payload.ts : null,
+    };
+  } catch {
+    return { isPatient: false, slug: null };
+  }
+}
+
 api.interceptors.request.use((config) => {
-  const token = useAuthStore.getState().accessToken;
-  if (token) config.headers.Authorization = `Bearer ${token}`;
+  const { accessToken, activeTenantSlug } = useAuthStore.getState();
+  if (accessToken) {
+    config.headers.Authorization = `Bearer ${accessToken}`;
+    const context = patientTenantContext(accessToken);
+    const tenantSlug = context.isPatient ? activeTenantSlug ?? context.slug : null;
+    if (tenantSlug) config.headers["X-Tenant-Slug"] = tenantSlug;
+  }
   return config;
 });
 

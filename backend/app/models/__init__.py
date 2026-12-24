@@ -6,6 +6,7 @@ from .user import User
 from .specialty import Specialty
 from .doctor import Doctor
 from .patient import Patient
+from .patient_clinic_membership import PatientClinicMembership
 from .patient_document import PatientDocument
 from .schedule import Schedule, Absence
 from .appointment import Appointment, AppointmentStatus, AppointmentType, AppointmentSeries, WaitingListEntry
@@ -46,7 +47,7 @@ from .pathology import PathologyCase, PathologySpecimen, PathologyEvent, Patholo
 __all__ = [
     "TenantNetwork", "Tenant", "TenantMembership",
     "ClinicRole", "RolePermission",
-    "User", "Specialty", "Doctor", "Patient", "PatientDocument",
+    "User", "Specialty", "Doctor", "Patient", "PatientClinicMembership", "PatientDocument",
     "Schedule", "Absence",
     "Appointment", "AppointmentStatus", "AppointmentType", "AppointmentSeries", "WaitingListEntry",
     "ActivityLog", "Location",

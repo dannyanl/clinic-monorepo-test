@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import date, timedelta
 from urllib.parse import quote
 import re
 import secrets
@@ -86,6 +86,10 @@ class PatientRegisterRequest(BaseModel):
     phone: str | None = None
     password: str = Field(..., min_length=8)
     tenant_id: int | None = None   # chosen clinic; can be left blank and assigned later
+    dni: str | None = Field(default=None, max_length=40)
+    country_code: str | None = Field(default=None, min_length=2, max_length=2)
+    identity_country_code: str | None = Field(default=None, min_length=2, max_length=2, pattern="^[A-Za-z]{2}$")
+    birth_date: date | None = None
 
 
 class AdminRegisterRequest(BaseModel):
@@ -150,10 +154,16 @@ def _issue_tokens(db: Session, user: User, request: Request,
         ip=(request.client.host if request and request.client else None),
     ))
     db.commit()
+    token_tenant_id = (
+        getattr(user, "active_tenant_id", None) or getattr(user, "tenant_id", None)
+        if user.role == Role.PATIENT else getattr(user, "tenant_id", None)
+    )
+    selected_tenant = db.get(Tenant, token_tenant_id) if token_tenant_id is not None else None
     return Token(
         access_token=create_access_token(
-            user.id, user.role, getattr(user, "tenant_id", None),
+            user.id, user.role, token_tenant_id,
             token_version=tv,
+            tenant_slug=selected_tenant.slug if selected_tenant else None,
         ),
         refresh_token=refresh,
     )
@@ -165,6 +175,18 @@ def register_patient(request: Request, payload: PatientRegisterRequest,
                      background: BackgroundTasks, db: Session = Depends(get_db)):
     """Patient self-registration — can choose a clinic at signup."""
     _ensure_public_registration_enabled(db)
+    if payload.dni and payload.identity_country_code:
+        possible_duplicate = db.query(Patient).join(User).filter(
+            func.lower(Patient.dni) == payload.dni.strip().lower(),
+            func.upper(Patient.identity_country_code) == payload.identity_country_code.strip().upper(),
+            Patient.deleted_at.is_(None),
+            User.deleted_at.is_(None),
+        ).first()
+        if possible_duplicate:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                "A patient identity with these details may already exist. Recover the existing account instead of registering again.",
+            )
     if db.query(User).filter(func.lower(User.email) == payload.email).first():
         raise HTTPException(status.HTTP_409_CONFLICT, "Email already registered")
 
@@ -181,11 +203,23 @@ def register_patient(request: Request, payload: PatientRegisterRequest,
     user = User(
         email=payload.email, full_name=payload.full_name, phone=payload.phone,
         hashed_password=hash_password(payload.password), role="patient",
-        tenant_id=tenant_id,
+        tenant_id=tenant_id, active_tenant_id=tenant_id,
     )
     db.add(user)
     db.flush()
-    db.add(Patient(user_id=user.id, tenant_id=tenant_id))
+    patient = Patient(
+        user_id=user.id, tenant_id=tenant_id, dni=payload.dni.strip() if payload.dni else None,
+        country_code=payload.country_code.strip().upper() if payload.country_code else None,
+        identity_country_code=payload.identity_country_code.strip().upper() if payload.identity_country_code else None,
+        birth_date=payload.birth_date,
+    )
+    db.add(patient)
+    db.flush()
+    if tenant_id is not None:
+        from app.services.patient_identity_service import ensure_patient_clinic_memberships
+        selected_tenant = db.get(Tenant, tenant_id)
+        if selected_tenant:
+            ensure_patient_clinic_memberships(db, patient, selected_tenant)
 
     token = new_random_token()
     db.add(EmailVerificationToken(
@@ -410,8 +444,12 @@ def login(request: Request, payload: LoginWith2FA, db: Session = Depends(get_db)
         raise invalid
     if not user.is_active:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Inactive user")
-    if user.role != Role.SUPERADMIN and user.tenant_id is not None:
-        tenant = db.get(Tenant, user.tenant_id)
+    login_tenant_id = (
+        getattr(user, "active_tenant_id", None) or user.tenant_id
+        if user.role == Role.PATIENT else user.tenant_id
+    )
+    if user.role != Role.SUPERADMIN and login_tenant_id is not None:
+        tenant = db.get(Tenant, login_tenant_id)
         if not tenant or tenant.status != "active":
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Clinic is not active")
 
@@ -468,8 +506,12 @@ def refresh(request: Request, payload: RefreshRequest, db: Session = Depends(get
         or user.is_blocked
     ):
         raise invalid
-    if user.role != Role.SUPERADMIN and user.tenant_id is not None:
-        tenant = db.get(Tenant, user.tenant_id)
+    refresh_tenant_id = (
+        getattr(user, "active_tenant_id", None) or user.tenant_id
+        if user.role == Role.PATIENT else user.tenant_id
+    )
+    if user.role != Role.SUPERADMIN and refresh_tenant_id is not None:
+        tenant = db.get(Tenant, refresh_tenant_id)
         if not tenant or tenant.status != "active":
             raise invalid
     iat_tv = data.get("tv", 0)
@@ -487,10 +529,16 @@ def refresh(request: Request, payload: RefreshRequest, db: Session = Depends(get
         ip=(request.client.host if request and request.client else None),
     ))
     db.commit()
+    token_tenant_id = (
+        getattr(user, "active_tenant_id", None) or user.tenant_id
+        if user.role == Role.PATIENT else user.tenant_id
+    )
+    selected_tenant = db.get(Tenant, token_tenant_id) if token_tenant_id is not None else None
     return Token(
         access_token=create_access_token(
-            user.id, user.role, getattr(user, "tenant_id", None),
+            user.id, user.role, token_tenant_id,
             token_version=user.token_version,
+            tenant_slug=selected_tenant.slug if selected_tenant else None,
         ),
         refresh_token=new_refresh,
     )

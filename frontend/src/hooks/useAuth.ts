@@ -59,6 +59,10 @@ export function useAuth() {
     full_name: string;
     phone?: string;
     tenant_id?: number;
+    dni?: string;
+    country_code?: string;
+    identity_country_code?: string;
+    birth_date?: string;
   }) {
     const tokens = await apiRegisterPatient(payload);
     setTokens(tokens.access_token, tokens.refresh_token);

@@ -13,8 +13,8 @@ import type { Patient } from "../../types";
 
 const BLOOD_TYPES = ["A+","A-","B+","B-","AB+","AB-","O+","O-"];
 
-type F = { email: string; full_name: string; phone: string; password: string; dni: string; birth_date: string; blood_type: string; allergies: string; notes: string; };
-const blank: F = { email: "", full_name: "", phone: "", password: "", dni: "", birth_date: "", blood_type: "", allergies: "", notes: "" };
+type F = { email: string; full_name: string; phone: string; password: string; dni: string; identity_country_code: string; birth_date: string; blood_type: string; allergies: string; notes: string; };
+const blank: F = { email: "", full_name: "", phone: "", password: "", dni: "", identity_country_code: "", birth_date: "", blood_type: "", allergies: "", notes: "" };
 
 export default function PatientsList() {
   const { t } = useI18n();
@@ -35,8 +35,8 @@ export default function PatientsList() {
 
   const save = useMutation({
     mutationFn: () => editing
-      ? updatePatient(editing.id, { full_name: form.full_name, phone: form.phone||undefined, dni: form.dni||undefined, birth_date: form.birth_date||undefined, blood_type: form.blood_type||undefined, allergies: form.allergies||undefined, notes: form.notes||undefined })
-      : createPatient({ email: form.email, full_name: form.full_name, phone: form.phone||undefined, password: form.password, dni: form.dni||undefined, birth_date: form.birth_date||undefined, blood_type: form.blood_type||undefined, allergies: form.allergies||undefined, notes: form.notes||undefined }),
+      ? updatePatient(editing.id, { full_name: form.full_name, phone: form.phone||undefined, dni: form.dni||undefined, identity_country_code: form.identity_country_code||undefined, birth_date: form.birth_date||undefined, blood_type: form.blood_type||undefined, allergies: form.allergies||undefined, notes: form.notes||undefined })
+      : createPatient({ email: form.email, full_name: form.full_name, phone: form.phone||undefined, password: form.password, dni: form.dni||undefined, identity_country_code: form.identity_country_code||undefined, birth_date: form.birth_date||undefined, blood_type: form.blood_type||undefined, allergies: form.allergies||undefined, notes: form.notes||undefined }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["patients"] }); setModalOpen(false); setEditing(null); setForm(blank); },
     onError: (e: any) => setErr(e?.response?.data?.detail ?? t("common.error")),
   });
@@ -48,7 +48,7 @@ export default function PatientsList() {
 
   function openCreate() { setForm(blank); setErr(null); setEditing(null); setModalOpen(true); }
   function openEdit(p: Patient) {
-    setForm({ email: p.email, full_name: p.full_name, phone: p.phone??"", password: "", dni: p.dni??"", birth_date: p.birth_date??"", blood_type: p.blood_type??"", allergies: p.allergies??"", notes: p.notes??"" });
+    setForm({ email: p.email, full_name: p.full_name, phone: p.phone??"", password: "", dni: p.dni??"", identity_country_code: p.identity_country_code??"", birth_date: p.birth_date??"", blood_type: p.blood_type??"", allergies: p.allergies??"", notes: p.notes??"" });
     setErr(null); setEditing(p); setModalOpen(true);
   }
   const f = (k: keyof F) => (e: React.ChangeEvent<any>) => setForm((p) => ({ ...p, [k]: e.target.value }));
@@ -118,6 +118,7 @@ export default function PatientsList() {
           {!editing && <div><label className="label">{t("patients.password")} *</label><input className="input" type="password" value={form.password} onChange={f("password")} placeholder={t("patients.passwordPh")} /></div>}
           <div><label className="label">{t("patients.phone")}</label><input className="input" value={form.phone} onChange={f("phone")} /></div>
           <div><label className="label">{t("patients.dni")}</label><input className="input" value={form.dni} onChange={f("dni")} /></div>
+          <div><label className="label">País emisor del documento (ISO-2)</label><input className="input" maxLength={2} value={form.identity_country_code} onChange={f("identity_country_code")} placeholder="CU" /></div>
           <div><label className="label">{t("patients.dobLabel")}</label><input className="input" type="date" value={form.birth_date} onChange={f("birth_date")} /></div>
           <div><label className="label">{t("patients.bloodType")}</label>
             <select className="select" value={form.blood_type} onChange={f("blood_type")}>

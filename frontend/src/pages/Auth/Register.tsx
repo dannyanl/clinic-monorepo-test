@@ -23,7 +23,7 @@ export default function Register() {
   // ── Patient form state ──────────────────────────────────────────────────────
   const [p, setP] = useState({
     full_name: "", email: "", password: "", confirm: "",
-    phone: "", dni: "", birth_date: "",
+    phone: "", dni: "", identity_country_code: "", birth_date: "",
     blood_type: "", allergies: "",
     emergency_contact: "", emergency_phone: "",
     health_insurance: "",
@@ -102,6 +102,9 @@ export default function Register() {
         email: p.email,
         password: p.password,
         phone: p.phone || undefined,
+        dni: p.dni || undefined,
+        identity_country_code: p.identity_country_code || undefined,
+        birth_date: p.birth_date || undefined,
         tenant_id: p.selected_clinic ? Number(p.selected_clinic) : undefined,
       });
     } catch (err: any) {
@@ -376,6 +379,10 @@ export default function Register() {
                   <div>
                     <label className="label flex items-center gap-1"><CreditCard className="w-3.5 h-3.5" /> DNI</label>
                     <input className="input" value={p.dni} onChange={e => setP({...p, dni: e.target.value})} placeholder="12.345.678" />
+                  </div>
+                  <div>
+                    <label className="label">País emisor del documento (ISO-2)</label>
+                    <input className="input" maxLength={2} value={p.identity_country_code} onChange={e => setP({...p, identity_country_code: e.target.value.toUpperCase()})} placeholder="CU" />
                   </div>
                   <div>
                     <label className="label flex items-center gap-1"><Calendar className="w-3.5 h-3.5" /> Nacimiento</label>
