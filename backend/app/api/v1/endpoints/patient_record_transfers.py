@@ -22,7 +22,22 @@ from app.models import (
 )
 router = APIRouter()
 EXPIRY_DAYS = 14
-EXCLUDED = {"file_data", "file_path", "storage_path", "password", "hashed_password", "token", "secret"}
+# Explicit export contract: never serialize arbitrary ORM columns.
+TRANSFER_FIELDS = {
+ "medical_record": {"chief_complaint","diagnosis","icd10_code","icd11_code","systolic_bp_mm_hg","diastolic_bp_mm_hg","heart_rate_bpm","respiratory_rate_min","temperature_celsius","oxygen_saturation_pct","weight_kg","height_cm","treatment_plan","notes","created_at"},
+ "clinical_encounter": {"encounter_type","status","started_at","ended_at","chief_complaint","clinical_summary","assessment","treatment_plan","history_present_illness","medical_history","surgical_history","family_history","medication_history","physical_exam","patient_instructions","follow_up_plan","created_at"},
+ "clinical_order": {"order_type","status","priority","code","description","instructions","due_at","result_summary","created_at"},
+ "emergency_visit": {"status","triage_level","chief_complaint","arrival_at","disposition","clinical_notes","created_at"},
+ "surgical_case": {"status","procedure_name","scheduled_at","started_at","ended_at","preoperative_diagnosis","postoperative_diagnosis","notes","created_at"},
+ "inpatient_admission": {"status","admitted_at","discharged_at","admission_reason","discharge_summary","created_at"},
+ "lab_order": {"status","priority","order_name","instructions","ordered_at","created_at"},
+ "imaging_study": {"status","study_name","modality","body_part","clinical_indication","performed_at","created_at"},
+ "pathology_case": {"status","case_number","specimen_type","clinical_history","diagnosis","created_at"},
+ "patient_document": {"title","document_type","description","issued_at","expires_at","created_at"},
+ "lab_result": {"test_name","result_value","result_unit","reference_range","abnormal_flag","resulted_at","created_at"},
+ "imaging_report": {"report_text","impression","findings","created_at"},
+ "pathology_report": {"diagnosis","microscopic_description","gross_description","comment","created_at"},
+}
 
 class TransferRequestIn(BaseModel):
     destination_tenant_id: int
@@ -90,14 +105,24 @@ def _json(v):
         return str(v)
     return v
 
-def _snapshot(record):
-    out = {}
-    for col in inspect(record.__class__).columns:
-        name = col.key
-        if name in EXCLUDED or any(x in name.lower() for x in ("password", "token", "secret", "storage_path", "file_path")):
-            continue
-        out[name] = _json(getattr(record, name))
-    return out
+def _snapshot(record, kind=None):
+    kind = kind or next((k for k, model in DIRECT.items() if isinstance(record, model)), None)
+    if kind is None:
+        kind = next((k for k, (model, _, _) in NESTED.items() if isinstance(record, model)), None)
+    allowed = TRANSFER_FIELDS.get(kind, set())
+    return {name: _json(getattr(record, name)) for name in sorted(allowed)
+            if hasattr(record, name) and getattr(record, name) is not None}
+
+def _has_imported_items(db, row):
+    return db.query(PatientTransferredRecord.id).filter_by(request_id=row.id).first() is not None
+
+def _next_transfer_status(candidate_keys, imported_keys):
+    return "transferred" if candidate_keys and candidate_keys.issubset(imported_keys) else "approved_partially"
+
+def _decision_allowed(row, decision, has_imports):
+    if row.status not in {"submitted", "under_review", "needs_clarification", "approved_partially"}:
+        return False
+    return not has_imports or decision == "approve"
 
 def _find_record(db, kind, rid, patient, source):
     if kind in DIRECT:
@@ -130,7 +155,7 @@ def _available(db, patient, source):
         elif model is MedicalRecord and patient.tenant_id != source.id:
             continue
         for rec in q.order_by(model.id.desc()).limit(250).all():
-            data = _snapshot(rec)
+            data = _snapshot(rec, kind)
             summary = data.get("title") or data.get("study_name") or data.get("procedure_name") or data.get("chief_complaint") or data.get("encounter_type") or kind
             out.append({"resource_type": kind, "record_id": str(rec.id), "summary": str(summary)[:180],
                         "recorded_at": data.get("created_at") or data.get("started_at") or data.get("admitted_at")})
@@ -138,7 +163,7 @@ def _available(db, patient, source):
         q = db.query(model).join(parent, getattr(model, fk) == parent.id).filter(
             parent.patient_id == patient.id, parent.tenant_id == source.id)
         for rec in q.order_by(model.id.desc()).limit(250).all():
-            data = _snapshot(rec)
+            data = _snapshot(rec, kind)
             out.append({"resource_type": kind, "record_id": str(rec.id), "summary": kind,
                         "recorded_at": data.get("created_at")})
     return out[:1000]
@@ -238,8 +263,9 @@ def available_records(request_id: int, request: Request, db: Session = Depends(g
 def decide(request_id: int, payload: TransferDecisionIn, request: Request,
            db: Session = Depends(get_db), me: User = Depends(get_current_active_user)):
     row = _origin_request(db, request_id, me)
-    if row.status not in {"submitted", "under_review", "needs_clarification"}:
-        raise HTTPException(409, "Request is no longer reviewable")
+    has_imports = _has_imported_items(db, row)
+    if not _decision_allowed(row, payload.decision, has_imports):
+        raise HTTPException(409, "Request state does not allow this decision")
     now = datetime.now(timezone.utc)
     if row.expires_at <= now:
         row.status = "expired"; db.commit()
@@ -264,19 +290,31 @@ def decide(request_id: int, payload: TransferDecisionIn, request: Request,
     if not source or not dest or _same_network(source, dest):
         raise HTTPException(409, "Network relationship changed; request cannot be approved")
     seen, count = set(), 0
+    imported_keys = {(x.source_resource_type, x.source_record_id)
+        for x in db.query(PatientTransferredRecord).filter_by(request_id=row.id).all()}
     for selection in payload.selections:
         kind, rid = str(selection.get("resource_type", "")), str(selection.get("record_id", ""))
         if (kind, rid) in seen or not rid.isdigit():
             raise HTTPException(422, "Invalid or duplicate record selection")
         seen.add((kind, rid))
+        if (kind, rid) in imported_keys:
+            continue
         rec = _find_record(db, kind, int(rid), patient, source)
         if not rec:
             raise HTTPException(404, "Selected record not found in source clinic")
-        data = json.dumps(_snapshot(rec), sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        data = json.dumps(_snapshot(rec, kind), sort_keys=True, separators=(",", ":"), ensure_ascii=False)
         digest = hashlib.sha256(data.encode("utf-8")).hexdigest()
-        item = PatientRecordTransferItem(request_id=row.id, resource_type=kind, source_record_id=rid,
-                                         approved=True, source_checksum=digest)
-        db.add(item); db.flush()
+        item = db.query(PatientRecordTransferItem).filter_by(
+            request_id=row.id, resource_type=kind, source_record_id=rid).with_for_update().first()
+        if item and item.approved:
+            continue
+        if item:
+            item.approved = True
+            item.source_checksum = digest
+        else:
+            item = PatientRecordTransferItem(request_id=row.id, resource_type=kind, source_record_id=rid,
+                                             approved=True, source_checksum=digest)
+            db.add(item); db.flush()
         provenance = {"source_tenant_id": source.id, "source_network_id": source.network_id,
                       "source_resource_type": kind, "source_record_id": rid, "transfer_request_id": row.id,
                       "approved_by_user_id": me.id, "approved_at": now.isoformat(), "integrity": "sha256"}
@@ -284,9 +322,10 @@ def decide(request_id: int, payload: TransferDecisionIn, request: Request,
             destination_tenant_id=dest.id, source_tenant_id=source.id, source_resource_type=kind,
             source_record_id=rid, payload_json=data, checksum_sha256=digest, approved_by_id=me.id,
             approved_at=now, provenance_json=json.dumps(provenance, sort_keys=True)))
+        imported_keys.add((kind, rid))
         count += 1
     candidate_keys = {(x["resource_type"], x["record_id"]) for x in _available(db, patient, source)}
-    row.status = "transferred" if candidate_keys.issubset(seen) else "approved_partially"
+    row.status = _next_transfer_status(candidate_keys, imported_keys)
     row.reviewed_by_id = me.id; row.reviewed_at = now
     db.commit()
     log_activity(db, user_id=me.id, action="patient.record_transfer.approved_and_imported",
