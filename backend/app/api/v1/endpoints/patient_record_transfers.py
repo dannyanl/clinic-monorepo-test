@@ -22,7 +22,7 @@ from app.models import (
     InpatientAdmission, LabOrder, LabResult, MedicalRecord, Patient, PatientClinicMembership,
     PatientDocument, PathologyCase, PathologyReport, PatientRecordTransferItem,
     PatientRecordTransferRequest, PatientTransferredRecord, PHIAccessLog, SurgicalCase, Tenant,
-    TenantNetworkAdmin, User,
+    TenantNetwork, TenantNetworkAdmin, User,
 )
 router = APIRouter()
 EXPIRY_DAYS = 14
@@ -558,3 +558,181 @@ def destination_clinical_imports(request: Request, offset: int = Query(0, ge=0),
             for r in rows], "offset": offset, "limit": limit, "total": total, "has_more": offset + len(rows) < total}
 
 
+
+
+# ── Platform governance: explicit source-network reviewer grants ─────────────
+
+class NetworkAdminGrantOut(BaseModel):
+    id: int
+    user_id: int
+    user_email: str
+    user_name: str
+    user_role: str
+    network_id: int | None = None
+    network_name: str | None = None
+    tenant_id: int | None = None
+    tenant_name: str | None = None
+    is_active: bool
+    created_at: datetime
+
+
+@router.get(
+    "/admin/grants",
+    response_model=list[NetworkAdminGrantOut],
+    dependencies=[Depends(require_permission("admin", "read", Role.SUPERADMIN))],
+)
+def list_network_admin_grants(
+    db: Session = Depends(get_db),
+):
+    """List explicit network-wide and exact-clinic source-review grants."""
+    rows = (
+        db.query(TenantNetworkAdmin, User, TenantNetwork, Tenant)
+        .join(User, User.id == TenantNetworkAdmin.user_id)
+        .outerjoin(TenantNetwork, TenantNetwork.id == TenantNetworkAdmin.network_id)
+        .outerjoin(Tenant, Tenant.id == TenantNetworkAdmin.tenant_id)
+        .order_by(TenantNetworkAdmin.created_at.desc(), TenantNetworkAdmin.id.desc())
+        .all()
+    )
+    return [
+        NetworkAdminGrantOut(
+            id=grant.id,
+            user_id=account.id,
+            user_email=account.email,
+            user_name=account.full_name,
+            user_role=account.role,
+            network_id=grant.network_id,
+            network_name=network.name if network else None,
+            tenant_id=grant.tenant_id,
+            tenant_name=tenant.name if tenant else None,
+            is_active=grant.is_active,
+            created_at=grant.created_at,
+        )
+        for grant, account, network, tenant in rows
+    ]
+
+
+@router.post(
+    "/admin/grants",
+    response_model=NetworkAdminGrantOut,
+    status_code=201,
+    dependencies=[Depends(require_permission("admin", "write", Role.SUPERADMIN))],
+)
+def create_network_admin_grant(
+    payload: NetworkAdminGrantIn,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_active_user),
+):
+    """Grant a named administrator source-review rights for one exact scope."""
+    if (payload.network_id is None) == (payload.tenant_id is None):
+        raise HTTPException(422, "Provide exactly one of network_id or tenant_id")
+
+    account = db.query(User).filter(
+        User.id == payload.user_id,
+        User.deleted_at.is_(None),
+        User.is_active.is_(True),
+        User.is_blocked.is_(False),
+        User.role.in_([Role.ADMIN, Role.SUPERADMIN]),
+    ).first()
+    if not account:
+        raise HTTPException(404, "Active administrator account not found")
+
+    network = None
+    tenant = None
+    if payload.network_id is not None:
+        network = db.query(TenantNetwork).filter(TenantNetwork.id == payload.network_id).first()
+        if not network:
+            raise HTTPException(404, "Clinic network not found")
+        scope_filter = TenantNetworkAdmin.network_id == network.id
+    else:
+        tenant = db.query(Tenant).filter(
+            Tenant.id == payload.tenant_id,
+            Tenant.status == "active",
+        ).first()
+        if not tenant:
+            raise HTTPException(404, "Active clinic not found")
+        scope_filter = TenantNetworkAdmin.tenant_id == tenant.id
+
+    grant = db.query(TenantNetworkAdmin).filter(
+        TenantNetworkAdmin.user_id == account.id,
+        scope_filter,
+    ).with_for_update().first()
+    if grant and grant.is_active:
+        raise HTTPException(409, "An active grant already exists for this user and scope")
+    if grant:
+        grant.is_active = True
+    else:
+        grant = TenantNetworkAdmin(
+            user_id=account.id,
+            network_id=network.id if network else None,
+            tenant_id=tenant.id if tenant else None,
+            is_active=True,
+        )
+        db.add(grant)
+
+    db.flush()
+    log_activity(
+        db,
+        user_id=actor.id,
+        action="network_admin.grant_created",
+        entity="tenant_network_admin",
+        entity_id=grant.id,
+        metadata={
+            "user_id": account.id,
+            "network_id": grant.network_id,
+            "tenant_id": grant.tenant_id,
+        },
+        request=request,
+    )
+    db.commit()
+    db.refresh(grant)
+    return NetworkAdminGrantOut(
+        id=grant.id,
+        user_id=account.id,
+        user_email=account.email,
+        user_name=account.full_name,
+        user_role=account.role,
+        network_id=grant.network_id,
+        network_name=network.name if network else None,
+        tenant_id=grant.tenant_id,
+        tenant_name=tenant.name if tenant else None,
+        is_active=grant.is_active,
+        created_at=grant.created_at,
+    )
+
+
+@router.delete(
+    "/admin/grants/{grant_id}",
+    status_code=204,
+    dependencies=[Depends(require_permission("admin", "write", Role.SUPERADMIN))],
+)
+def revoke_network_admin_grant(
+    grant_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_active_user),
+):
+    """Revoke a grant without deleting its audit-relevant history."""
+    grant = db.query(TenantNetworkAdmin).filter(
+        TenantNetworkAdmin.id == grant_id
+    ).with_for_update().first()
+    if not grant:
+        raise HTTPException(404, "Network administrator grant not found")
+    if not grant.is_active:
+        raise HTTPException(409, "Grant is already revoked")
+    grant.is_active = False
+    log_activity(
+        db,
+        user_id=actor.id,
+        action="network_admin.grant_revoked",
+        entity="tenant_network_admin",
+        entity_id=grant.id,
+        metadata={
+            "user_id": grant.user_id,
+            "network_id": grant.network_id,
+            "tenant_id": grant.tenant_id,
+        },
+        request=request,
+    )
+    db.commit()
+    return None
