@@ -8,7 +8,8 @@ Adds a second, explicit approval step for binary files attached to a patient-doc
 2. A source network/clinic administrator selects and approves the patient-document metadata in the existing review UI.
 3. For each selected patient document, the UI calls:
    - POST /api/v1/patient-record-transfers/origin/{request_id}/attachments/{document_id}/approve
-4. The API rechecks the source grant, request state, patient/source ownership, the approved transfer item, the imported metadata record, active source/destination clinics, and active patient memberships.
+   - GET /api/v1/patient-record-transfers/origin/pending-attachments (persistent retry inbox)
+4. The API rechecks the source grant, request state, patient/source ownership, the approved transfer item, the imported metadata record, active source/destination clinics, and active patient memberships. The review fingerprint binds safe metadata to the exact binary SHA-256 and byte size; changed bytes are rejected.
 5. The binary is read from the source database/object store/private filesystem through the storage service, validated again, size-bounded, SHA-256 hashed, and copied under a destination-tenant-specific private storage prefix.
 6. Destination patient and authorized clinic staff can list attachment metadata and download only through:
    - GET /api/v1/patient-record-transfers/destination/attachments
@@ -26,7 +27,7 @@ Adds a second, explicit approval step for binary files attached to a patient-doc
 - If database persistence fails after the object copy, the endpoint attempts compensating deletion of the copied object. Storage cleanup failures require operational reconciliation; no distributed transaction is claimed.
 
 ## API and UI behavior
-- The source administrator selects a patient_document record in the existing approval UI. After the structured record approval succeeds, the UI invokes the binary-copy endpoint for each selected patient document.
+- The source administrator selects a patient_document record in the existing approval UI. After the structured record approval succeeds, the UI invokes the binary-copy endpoint for each selected patient document. Failed copies remain in an audited source-side pending inbox across page reloads and can be retried idempotently.
 - Destination attachment metadata appears alongside its imported patient-document record, with a download action.
 - If a binary copy fails after structured metadata approval, the UI reports the partial outcome; the metadata copy is not rolled back. The source-side copy endpoint is idempotent, so a retry can safely return an existing copy or attempt the copy again.
 - Pagination is bounded and visibility filtering is applied in the database before results are returned.
