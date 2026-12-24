@@ -11,12 +11,14 @@ from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.api.v1.dependencies.auth import get_current_active_user
+from app.api.v1.dependencies.auth import get_current_active_user, require_permission
 from app.core.audit import log_activity
+from app.core.phi_audit import log_phi_batch
+from app.core.tenant_guard import block_superadmin_phi
 from app.core.permissions import Role, STAFF_ROLES
 from app.database.database import get_db
 from app.models import (
-    ClinicalEncounter, ClinicalOrder, EmergencyVisit, ImagingReport, ImagingStudy,
+    Appointment, ClinicalEncounter, ClinicalOrder, Doctor, EmergencyVisit, ImagingReport, ImagingStudy,
     InpatientAdmission, LabOrder, LabResult, MedicalRecord, Patient, PatientClinicMembership,
     PatientDocument, PathologyCase, PathologyReport, PatientRecordTransferItem,
     PatientRecordTransferRequest, PatientTransferredRecord, SurgicalCase, Tenant,
@@ -88,8 +90,10 @@ def _is_admin(db, user, tenant):
     if user.role == Role.SUPERADMIN:
         return True
     q = db.query(TenantNetworkAdmin).filter_by(user_id=user.id, is_active=True)
-    q = q.filter(TenantNetworkAdmin.network_id == tenant.network_id) if tenant.network_id is not None else q.filter(TenantNetworkAdmin.tenant_id == tenant.id)
-    return q.first() is not None
+    scopes = [TenantNetworkAdmin.tenant_id == tenant.id]
+    if tenant.network_id is not None:
+        scopes.append(TenantNetworkAdmin.network_id == tenant.network_id)
+    return q.filter(or_(*scopes)).first() is not None
 
 def _origin_request(db, request_id, user):
     row = db.query(PatientRecordTransferRequest).filter_by(id=request_id).with_for_update().first()
@@ -412,87 +416,79 @@ def decide(request_id: int, payload: TransferDecisionIn, request: Request,
     return {"id": row.id, "status": row.status, "transferred_records": count}
 
 @router.get("/destination/imports")
-def destination_imports(request: Request, db: Session = Depends(get_db), me: User = Depends(get_current_active_user)):
+def destination_imports(request: Request, offset: int = Query(0, ge=0), limit: int = Query(100, ge=1, le=100),
+                        db: Session = Depends(get_db), me: User = Depends(get_current_active_user)):
     patient = _patient(db, me)
     tenant_id = getattr(me, "active_tenant_id", None) or me.tenant_id
     if not tenant_id:
         raise HTTPException(409, "Select the destination clinic")
-    rows = db.query(PatientTransferredRecord).filter_by(patient_id=patient.id, destination_tenant_id=tenant_id).order_by(PatientTransferredRecord.imported_at.desc()).limit(500).all()
+    query = db.query(PatientTransferredRecord).filter_by(
+        patient_id=patient.id, destination_tenant_id=tenant_id
+    )
+    total = query.count()
+    rows = query.order_by(PatientTransferredRecord.imported_at.desc(), PatientTransferredRecord.id.desc()).offset(offset).limit(limit).all()
     for imported in rows:
         actual = hashlib.sha256(imported.payload_json.encode("utf-8")).hexdigest()
         if not hmac.compare_digest(actual, imported.checksum_sha256):
             raise HTTPException(500, "Imported record integrity verification failed")
-    log_activity(db, user_id=me.id, action="patient.record_transfer.imports_accessed",
-                 entity="patient_transferred_record", metadata={"count": len(rows), "destination_tenant_id": tenant_id}, request=request)
-    return [{"id": r.id, "source_tenant_id": r.source_tenant_id, "source_resource_type": r.source_resource_type,
-             "source_record_id": r.source_record_id, "payload": json.loads(r.payload_json),
-             "checksum_sha256": r.checksum_sha256, "provenance": json.loads(r.provenance_json),
-             "imported_at": r.imported_at.isoformat()} for r in rows]
+    log_phi_batch(db, user_id=me.id, action="read", resource="patient_transferred_record",
+                  accesses=[{"patient_id": patient.id, "tenant_id": tenant_id, "resource_id": row.id} for row in rows],
+                  request=request)
+    return {"items": [{"id": r.id, "source_tenant_id": r.source_tenant_id,
+             "source_resource_type": r.source_resource_type, "source_record_id": r.source_record_id,
+             "payload": json.loads(r.payload_json), "checksum_sha256": r.checksum_sha256,
+             "provenance": json.loads(r.provenance_json), "imported_at": r.imported_at.isoformat()} for r in rows],
+            "offset": offset, "limit": limit, "total": total, "has_more": offset + len(rows) < total}
 
 
-@router.get("/destination/clinical-imports")
-def destination_clinical_imports(request: Request, db: Session = Depends(get_db),
-                                 me: User = Depends(get_current_active_user)):
-    if me.role not in {Role.ADMIN, Role.DOCTOR, Role.NURSE, Role.PHARMACIST, Role.SUPERADMIN}:
-        raise HTTPException(403, "Authorized destination clinic staff required")
+@router.get("/destination/clinical-imports",
+            dependencies=[Depends(require_permission("patients", "read", Role.ADMIN, Role.DOCTOR))])
+def destination_clinical_imports(request: Request, offset: int = Query(0, ge=0), limit: int = Query(100, ge=1, le=100),
+                                 db: Session = Depends(get_db), me: User = Depends(get_current_active_user)):
+    # Match Clinix's existing patient visibility policy: clinic admins can read
+    # clinic patients; doctors can read only patients with their own appointment
+    # or medical-record relationship. Superadmins are intentionally blocked from PHI.
+    block_superadmin_phi(me)
+    if me.role not in {Role.ADMIN, Role.DOCTOR}:
+        raise HTTPException(403, "No patient-level clinical access policy is defined for this role")
     tenant_id = getattr(me, "active_tenant_id", None) or me.tenant_id
-    if not tenant_id:
-        raise HTTPException(409, "Select the destination clinic")
-    tenant = db.get(Tenant, tenant_id)
-    if not tenant or tenant.status != "active" or me.role != Role.SUPERADMIN and me.tenant_id != tenant_id:
+    if not tenant_id or me.tenant_id != tenant_id:
         raise HTTPException(403, "Destination clinic access denied")
-    rows = db.query(PatientTransferredRecord).filter_by(
-        destination_tenant_id=tenant_id
-    ).order_by(PatientTransferredRecord.imported_at.desc()).limit(500).all()
+    tenant = db.get(Tenant, tenant_id)
+    if not tenant or tenant.status != "active":
+        raise HTTPException(403, "Destination clinic access denied")
+    query = db.query(PatientTransferredRecord).join(
+        PatientClinicMembership,
+        (PatientClinicMembership.patient_id == PatientTransferredRecord.patient_id)
+        & (PatientClinicMembership.tenant_id == tenant_id)
+        & (PatientClinicMembership.status == "active"),
+    ).filter(PatientTransferredRecord.destination_tenant_id == tenant_id)
+    if me.role == Role.DOCTOR:
+        doctor = db.query(Doctor).filter(Doctor.user_id == me.id, Doctor.tenant_id == tenant_id).first()
+        if not doctor:
+            raise HTTPException(403, "Doctor profile required")
+        record_patients = db.query(MedicalRecord.patient_id).filter(MedicalRecord.doctor_id == doctor.id)
+        appointment_patients = db.query(Appointment.patient_id).filter(
+            Appointment.doctor_id == doctor.id, Appointment.tenant_id == tenant_id,
+            Appointment.deleted_at.is_(None),
+        )
+        query = query.filter(or_(
+            PatientTransferredRecord.patient_id.in_(record_patients),
+            PatientTransferredRecord.patient_id.in_(appointment_patients),
+        ))
+    total = query.count()
+    rows = query.order_by(PatientTransferredRecord.imported_at.desc(), PatientTransferredRecord.id.desc()).offset(offset).limit(limit).all()
     for imported in rows:
         actual = hashlib.sha256(imported.payload_json.encode("utf-8")).hexdigest()
         if not hmac.compare_digest(actual, imported.checksum_sha256):
             raise HTTPException(500, "Imported record integrity verification failed")
-    log_activity(db, user_id=me.id, action="patient.record_transfer.clinical_imports_accessed",
-                 entity="patient_transferred_record", metadata={"count": len(rows), "destination_tenant_id": tenant_id}, request=request)
-    return [{"id": r.id, "patient_id": r.patient_id, "source_tenant_id": r.source_tenant_id,
+    log_phi_batch(db, user_id=me.id, action="read", resource="patient_transferred_record",
+                  accesses=[{"patient_id": row.patient_id, "tenant_id": tenant_id, "resource_id": row.id} for row in rows],
+                  request=request)
+    return {"items": [{"id": r.id, "patient_id": r.patient_id, "source_tenant_id": r.source_tenant_id,
              "source_resource_type": r.source_resource_type, "source_record_id": r.source_record_id,
              "payload": json.loads(r.payload_json), "checksum_sha256": r.checksum_sha256,
              "provenance": json.loads(r.provenance_json), "imported_at": r.imported_at.isoformat()}
-            for r in rows]
+            for r in rows], "offset": offset, "limit": limit, "total": total, "has_more": offset + len(rows) < total}
 
-@router.post("/admin/network-admins", status_code=201)
-def grant_network_admin(payload: NetworkAdminGrantIn, request: Request,
-                        db: Session = Depends(get_db), me: User = Depends(get_current_active_user)):
-    if me.role != Role.SUPERADMIN:
-        raise HTTPException(403, "Platform superadmin required")
-    if (payload.network_id is None) == (payload.tenant_id is None):
-        raise HTTPException(422, "Provide exactly one network_id or tenant_id")
-    user = db.get(User, payload.user_id)
-    if not user or not user.is_active or user.role == Role.PATIENT:
-        raise HTTPException(404, "Active staff user not found")
-    if payload.network_id is not None:
-        from app.models import TenantNetwork
-        if not db.get(TenantNetwork, payload.network_id):
-            raise HTTPException(404, "Network not found")
-        scope = {"network_id": payload.network_id, "tenant_id": None, "user_id": user.id}
-    else:
-        if not db.get(Tenant, payload.tenant_id):
-            raise HTTPException(404, "Clinic not found")
-        scope = {"network_id": None, "tenant_id": payload.tenant_id, "user_id": user.id}
-    existing = db.query(TenantNetworkAdmin).filter_by(**scope).first()
-    if existing: existing.is_active = True
-    else: db.add(TenantNetworkAdmin(**scope, is_active=True))
-    db.commit()
-    log_activity(db, user_id=me.id, action="patient.record_transfer.network_admin_granted",
-                 entity="tenant_network_admin", metadata={"user_id": user.id, **scope}, request=request)
-    return {"user_id": user.id, **scope, "active": True}
 
-@router.delete("/admin/network-admins/{grant_id}")
-def revoke_network_admin(grant_id: int, request: Request, db: Session = Depends(get_db),
-                         me: User = Depends(get_current_active_user)):
-    if me.role != Role.SUPERADMIN:
-        raise HTTPException(403, "Platform superadmin required")
-    grant = db.get(TenantNetworkAdmin, grant_id)
-    if not grant:
-        raise HTTPException(404, "Network administrator grant not found")
-    grant.is_active = False
-    db.commit()
-    log_activity(db, user_id=me.id, action="patient.record_transfer.network_admin_revoked",
-                 entity="tenant_network_admin", entity_id=grant.id, request=request)
-    return {"id": grant.id, "active": False}
