@@ -1,10 +1,12 @@
 from types import SimpleNamespace
 
 from app.api.v1.endpoints.patient_record_transfers import (
+    _as_utc,
     _decision_allowed,
     _next_transfer_status,
     _same_network,
     _snapshot,
+    _snapshot_payload,
 )
 from app.models import PatientDocument
 
@@ -124,3 +126,31 @@ def test_every_transfer_allowlist_field_exists_on_its_source_model():
     for resource_type, fields in TRANSFER_FIELDS.items():
         missing = sorted(field for field in fields if not hasattr(models[resource_type], field))
         assert not missing, f"{resource_type} contains unknown export fields: {missing}"
+
+
+
+def test_naive_database_expiry_datetime_is_normalized_as_utc():
+    from datetime import datetime, timezone
+
+    naive = datetime(2026, 12, 24, 1, 0, 0)
+    normalized = _as_utc(naive)
+    assert normalized.tzinfo == timezone.utc
+    assert normalized == datetime(2026, 12, 24, 1, 0, 0, tzinfo=timezone.utc)
+
+
+def test_aware_database_expiry_datetime_is_converted_to_utc():
+    from datetime import datetime, timedelta, timezone
+
+    local = timezone(timedelta(hours=-5))
+    value = datetime(2026, 12, 23, 20, 0, 0, tzinfo=local)
+    assert _as_utc(value) == datetime(2026, 12, 24, 1, 0, 0, tzinfo=timezone.utc)
+
+
+def test_transfer_preview_checksum_matches_canonical_snapshot():
+    import hashlib
+    from types import SimpleNamespace
+
+    record = SimpleNamespace(title="Synthetic document", description="Synthetic preview")
+    payload, serialized, checksum = _snapshot_payload(record, "patient_document")
+    assert payload == {"description": "Synthetic preview", "title": "Synthetic document"}
+    assert checksum == hashlib.sha256(serialized.encode("utf-8")).hexdigest()
