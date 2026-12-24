@@ -113,3 +113,14 @@ def test_network_admin_grant_is_limited_to_its_exact_network_scope():
                 db.delete(row)
         db.commit()
         db.close()
+
+
+def test_every_transfer_allowlist_field_exists_on_its_source_model():
+    from app.api.v1.endpoints.patient_record_transfers import DIRECT, NESTED, TRANSFER_FIELDS
+
+    models = dict(DIRECT)
+    models.update({kind: definition[0] for kind, definition in NESTED.items()})
+    assert set(TRANSFER_FIELDS) == set(models)
+    for resource_type, fields in TRANSFER_FIELDS.items():
+        missing = sorted(field for field in fields if not hasattr(models[resource_type], field))
+        assert not missing, f"{resource_type} contains unknown export fields: {missing}"
