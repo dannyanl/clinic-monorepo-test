@@ -11,7 +11,7 @@ from app.core.permissions import Role
 from app.core.security import decode_token
 from app.core.tenant_context import resolve_tenant
 from app.database.database import get_db
-from app.models import ClinicRole, Tenant, TenantMembership, User
+from app.models import ClinicRole, Tenant, TenantMembership, TenantNetworkAdmin, User
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{settings.API_V1_PREFIX}/auth/login")
 
@@ -120,6 +120,25 @@ def get_current_user(
             TenantMembership.tenant_id == _tenant.id,
         ).first()
         if not membership or membership.status not in ({"active", "pending"} if is_acceptance else {"active"}):
+            # Network administrators receive a narrowly scoped authentication
+            # exception for the transfer workflow only. This must not grant
+            # access to any other clinic API or clinical module.
+            transfer_route = request.url.path.startswith(f"{settings.API_V1_PREFIX}/patient-record-transfers")
+            network_admin = None
+            if transfer_route:
+                scope_query = db.query(TenantNetworkAdmin).filter(
+                    TenantNetworkAdmin.user_id == user.id,
+                    TenantNetworkAdmin.is_active.is_(True),
+                )
+                if _tenant.network_id is not None:
+                    scope_query = scope_query.filter(TenantNetworkAdmin.network_id == _tenant.network_id)
+                else:
+                    scope_query = scope_query.filter(TenantNetworkAdmin.tenant_id == _tenant.id)
+                network_admin = scope_query.first()
+            if network_admin:
+                request.state.tenant_id = _tenant.id
+                request.state.effective_role = "network_admin"
+                return user
             raise HTTPException(status.HTTP_403_FORBIDDEN, "No active membership in selected clinic")
         if membership.role not in SYSTEM_ROLE_KEYS:
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Invalid clinic membership role")
