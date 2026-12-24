@@ -143,7 +143,7 @@ def get_me_patient(request: Request, db: Session = Depends(get_db), me: User = D
         raise HTTPException(404, "Not a patient")
     log_phi(db, user_id=me.id, patient_id=p.id, action="read",
             resource="patient", resource_id=p.id, tenant_id=me.tenant_id, request=request)
-    return _to_out(p, include_clinical=(p.tenant_id == me.tenant_id))
+    return _to_out(p, include_clinical=_clinical_visible_in_active_clinic(p, me))
 
 
 @router.get("/{patient_id}", response_model=PatientOut,
@@ -282,7 +282,7 @@ def update_patient(patient_id: int, payload: PatientUpdate, request: Request, db
     log_phi(db, user_id=me.id, patient_id=p.id, action="update",
             resource="patient", resource_id=p.id, tenant_id=me.tenant_id, request=request)
     db.refresh(p)
-    return _to_out(p)
+    return _to_out(p, include_clinical=_clinical_visible_in_active_clinic(p, me))
 
 
 @router.get("/{patient_id}/history", response_model=list[AppointmentOut],
