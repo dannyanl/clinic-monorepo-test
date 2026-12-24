@@ -1,7 +1,6 @@
 """API-level authorization and membership checks for cross-network transfers."""
 from uuid import uuid4
 
-from app.core.security import decode_token
 from app.database.database import SessionLocal
 from app.models import Tenant, User
 
