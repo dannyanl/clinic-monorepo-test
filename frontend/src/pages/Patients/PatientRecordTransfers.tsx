@@ -3,7 +3,7 @@ import { useLocation } from "react-router-dom";
 import { useAuth } from "../../hooks/useAuth";
 import {
   createRecordTransfer, decideRecordTransfer, getImportedRecords, getMyRecordTransfers,
-  getTransferCandidates, getTransferInbox, type ImportedRecord, type TransferCandidate, type TransferRequest,
+  getTransferCandidates, getTransferInbox, getMyClinics, type ImportedRecord, type PatientClinic, type TransferCandidate, type TransferRequest,
 } from "../../services/patientRecordTransfers";
 
 export default function PatientRecordTransfers() {
@@ -12,6 +12,7 @@ export default function PatientRecordTransfers() {
   const isPatient = user?.role === "patient";
   const isPatientRoute = location.pathname.startsWith("/my-record-transfers");
   const [destination, setDestination] = useState("");
+  const [clinics, setClinics] = useState<PatientClinic[]>([]);
   const [reason, setReason] = useState("");
   const [consent, setConsent] = useState(false);
   const [mine, setMine] = useState<TransferRequest[]>([]);
@@ -28,9 +29,10 @@ export default function PatientRecordTransfers() {
   async function refresh() {
     setError("");
     if (isPatient) {
-      const results = await Promise.allSettled([getMyRecordTransfers(), getImportedRecords()]);
+      const results = await Promise.allSettled([getMyRecordTransfers(), getImportedRecords(), getMyClinics()]);
       if (results[0].status === "fulfilled") setMine(results[0].value);
       if (results[1].status === "fulfilled") setImports(results[1].value);
+      if (results[2].status === "fulfilled") setClinics(results[2].value);
       const failed = results.find((r) => r.status === "rejected") as PromiseRejectedResult | undefined;
       if (failed) setError(failed.reason?.response?.data?.detail || "No se pudo cargar la información de transferencias.");
       return;
@@ -102,8 +104,17 @@ export default function PatientRecordTransfers() {
       <section className="rounded-lg border p-4 space-y-3">
         <h2 className="text-lg font-medium">Solicitar transferencia</h2>
         <form onSubmit={submit} className="space-y-3">
-          <label className="block text-sm">ID de la clínica de destino
-            <input className="mt-1 w-full rounded border p-2" type="number" min="1" required value={destination} onChange={e => setDestination(e.target.value)} />
+          <label className="block text-sm">Clínica de destino
+            <select className="mt-1 w-full rounded border p-2" required value={destination} onChange={e => setDestination(e.target.value)}>
+              <option value="">Selecciona una clínica vinculada</option>
+              {clinics.filter(c => {
+                const source = clinics.find(item => item.is_active);
+                if (!source) return false;
+                if (source.network_id !== null) return c.network_id !== source.network_id;
+                return c.tenant_id !== source.tenant_id;
+              }).map(c => <option key={c.tenant_id} value={c.tenant_id}>{c.tenant_name}</option>)}
+            </select>
+            <span className="mt-1 block text-xs text-muted-foreground">Solo aparecen clínicas vinculadas que pertenecen a otra red. Si la clínica todavía no aparece, primero debes vincularte a ella desde tu perfil.</span>
           </label>
           <label className="block text-sm">Motivo (opcional)
             <textarea className="mt-1 w-full rounded border p-2" maxLength={1000} value={reason} onChange={e => setReason(e.target.value)} />
