@@ -37,7 +37,7 @@ def test_snapshot_exposes_safe_attachment_metadata_but_excludes_storage_referenc
     )
     snapshot = _snapshot(document, "patient_document")
     assert snapshot == {"file_name": "referral.pdf", "title": "Synthetic referral"}
-    assert not {"id", "patient_id", "tenant_id", "file_path", "file_name",
+    assert not {"id", "patient_id", "tenant_id", "file_path",
                 "file_data", "storage_backend"}.intersection(snapshot)
 
 
