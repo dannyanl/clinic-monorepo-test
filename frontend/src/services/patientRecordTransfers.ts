@@ -1,6 +1,13 @@
 import { api } from "./api";
 
-export type TransferCandidate = { resource_type: string; record_id: string; summary: string; recorded_at?: string | null };
+export type TransferCandidate = {
+  resource_type: string;
+  record_id: string;
+  summary: string;
+  recorded_at?: string | null;
+  preview: Record<string, unknown>;
+  preview_checksum: string;
+};
 export type TransferRequest = { id: number; patient_id?: number; source_tenant_id: number; destination_tenant_id: number; status: string; submitted_at: string; expires_at: string; clarification_message?: string | null };
 export type ImportedRecord = { id: number; source_tenant_id: number; source_resource_type: string; source_record_id: string; payload: Record<string, unknown>; checksum_sha256: string; provenance: Record<string, unknown>; imported_at: string };
 
@@ -20,7 +27,7 @@ export async function getTransferCandidates(id: number): Promise<TransferCandida
   const { data } = await api.get(`/patient-record-transfers/origin/${id}/available-records`);
   return data;
 }
-export async function decideRecordTransfer(id: number, input: { decision: "approve" | "reject" | "clarification"; selections?: { resource_type: string; record_id: string }[]; message?: string }) {
+export async function decideRecordTransfer(id: number, input: { decision: "approve" | "reject" | "clarification"; selections?: { resource_type: string; record_id: string; preview_checksum: string }[]; message?: string }) {
   const { data } = await api.post(`/patient-record-transfers/origin/${id}/decision`, input);
   return data;
 }
