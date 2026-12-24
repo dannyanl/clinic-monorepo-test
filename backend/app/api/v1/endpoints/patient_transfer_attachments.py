@@ -123,17 +123,6 @@ def approve_and_copy_attachment(
     transfer = _origin_request(db, request_id, me)
     if transfer.status not in {"approved_partially", "transferred"}:
         raise HTTPException(409, "The clinical record selection must be approved first")
-    existing = db.query(PatientTransferredAttachment).filter_by(
-        destination_tenant_id=transfer.destination_tenant_id,
-        source_tenant_id=transfer.source_tenant_id,
-        source_document_id=document_id,
-    ).first()
-    if existing:
-        if existing.patient_id != transfer.patient_id:
-            raise HTTPException(409, "Attachment transfer identity conflict")
-        return {"id": existing.id, "status": "already_transferred",
-                "checksum_sha256": existing.checksum_sha256}
-
     document = db.query(PatientDocument).filter_by(
         id=document_id, patient_id=transfer.patient_id,
         tenant_id=transfer.source_tenant_id,
@@ -153,6 +142,17 @@ def approve_and_copy_attachment(
     ).first()
     if not item or not imported_record:
         raise HTTPException(403, "The document metadata has not been explicitly approved for this transfer")
+
+    existing = db.query(PatientTransferredAttachment).filter_by(
+        destination_tenant_id=transfer.destination_tenant_id,
+        source_tenant_id=transfer.source_tenant_id,
+        source_document_id=document_id,
+    ).first()
+    if existing:
+        if existing.patient_id != transfer.patient_id:
+            raise HTTPException(409, "Attachment transfer identity conflict")
+        return {"id": existing.id, "status": "already_transferred",
+                "checksum_sha256": existing.checksum_sha256}
 
     source = db.get(Tenant, transfer.source_tenant_id)
     destination = db.get(Tenant, transfer.destination_tenant_id)
