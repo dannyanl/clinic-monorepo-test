@@ -125,8 +125,8 @@ def test_patient_must_join_destination_clinic_before_requesting_transfer(client,
         source_tenant = db.query(Tenant).filter(Tenant.slug == source_slug).one()
         db.add(TenantNetworkAdmin(
             user_id=reviewer.id,
-            network_id=source_tenant.network_id,
-            tenant_id=None if source_tenant.network_id is not None else source_tenant.id,
+            network_id=None,
+            tenant_id=source_tenant.id,
             is_active=True,
         ))
         db.commit()
@@ -158,13 +158,21 @@ def test_patient_cannot_open_source_administration_inbox(client, admin_token):
 
 
 
-def test_destination_clinical_imports_are_staff_only_and_tenant_scoped(client, admin_token):
+def test_destination_clinical_imports_are_staff_only_and_tenant_scoped(client, admin_token, receptionist_token):
     allowed = client.get(
         "/api/v1/patient-record-transfers/destination/clinical-imports",
         headers=_auth(admin_token),
     )
     assert allowed.status_code == 200, allowed.text
-    assert isinstance(allowed.json(), list)
+    assert isinstance(allowed.json()["items"], list)
+    assert allowed.json()["offset"] == 0
+    assert allowed.json()["has_more"] is False
+
+    receptionist_denied = client.get(
+        "/api/v1/patient-record-transfers/destination/clinical-imports",
+        headers=_auth(receptionist_token),
+    )
+    assert receptionist_denied.status_code == 403, receptionist_denied.text
 
     suffix = uuid4().hex[:10]
     email = f"transfer-destination-patient-{suffix}@example.com"
