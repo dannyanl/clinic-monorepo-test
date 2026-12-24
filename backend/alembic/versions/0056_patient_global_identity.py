@@ -17,6 +17,16 @@ depends_on = None
 def upgrade():
     op.add_column("patients", sa.Column("global_id", sa.String(length=36), nullable=True))
     op.add_column("patients", sa.Column("identity_country_code", sa.String(length=2), nullable=True))
+    # A normalized, country-scoped document identifier is unique when supplied.
+    # Partial indexes are supported by the production PostgreSQL and test SQLite databases.
+    op.create_index(
+        "uq_patients_identity_country_dni",
+        "patients",
+        [sa.text("lower(dni)"), sa.text("upper(identity_country_code)")],
+        unique=True,
+        postgresql_where=sa.text("dni IS NOT NULL AND identity_country_code IS NOT NULL AND deleted_at IS NULL"),
+        sqlite_where=sa.text("dni IS NOT NULL AND identity_country_code IS NOT NULL AND deleted_at IS NULL"),
+    )
     connection = op.get_bind()
     patient_ids = connection.execute(sa.text("SELECT id FROM patients")).scalars().all()
     for patient_id in patient_ids:
@@ -91,6 +101,7 @@ def downgrade():
     op.drop_table("patient_clinic_memberships")
     op.drop_index("ix_users_active_tenant_id", table_name="users")
     op.drop_column("users", "active_tenant_id")
+    op.drop_index("uq_patients_identity_country_dni", table_name="patients")
     op.drop_index("ix_patients_global_id", table_name="patients")
     with op.batch_alter_table("patients") as batch_op:
         batch_op.drop_column("identity_country_code")
