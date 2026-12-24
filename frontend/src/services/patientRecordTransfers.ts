@@ -131,3 +131,40 @@ export async function downloadTransferredAttachment(attachmentId: number, fileNa
   anchor.remove();
   URL.revokeObjectURL(url);
 }
+
+export type PendingTransferredAttachment = {
+  request_id: number;
+  document_id: number;
+  patient_id: number;
+  destination_tenant_id: number;
+  source_tenant_id: number;
+  file_name: string;
+  mime_type: string | null;
+  file_size: number | null;
+};
+
+type PendingTransferredAttachmentPage = {
+  items: PendingTransferredAttachment[];
+  offset: number;
+  limit: number;
+  total: number;
+  has_more: boolean;
+};
+
+export async function getPendingTransferredAttachments(): Promise<PendingTransferredAttachment[]> {
+  const items: PendingTransferredAttachment[] = [];
+  let offset = 0;
+  let hasMore = true;
+  while (hasMore) {
+    const { data } = await api.get<PendingTransferredAttachmentPage>(
+      "/patient-record-transfers/origin/pending-attachments",
+      { params: { offset, limit: 100 } },
+    );
+    if (!Array.isArray(data.items)) throw new Error("Invalid pending-attachment page response");
+    items.push(...data.items);
+    offset = data.offset + data.items.length;
+    hasMore = Boolean(data.has_more);
+    if (data.items.length === 0 && hasMore) throw new Error("Pending-attachment pagination did not advance");
+  }
+  return items;
+}
