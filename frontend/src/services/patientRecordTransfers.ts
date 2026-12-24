@@ -117,7 +117,7 @@ export async function getTransferredAttachments(): Promise<TransferredAttachment
   return items;
 }
 
-export async function downloadTransferredAttachment(attachmentId: number) {
+export async function downloadTransferredAttachment(attachmentId: number, fileName: string) {
   const { data } = await api.get(
     `/patient-record-transfers/destination/attachments/${attachmentId}/download`,
     { responseType: "blob" },
@@ -125,7 +125,7 @@ export async function downloadTransferredAttachment(attachmentId: number) {
   const url = URL.createObjectURL(data);
   const anchor = document.createElement("a");
   anchor.href = url;
-  anchor.download = "medical-attachment";
+  anchor.download = fileName || "medical-attachment";
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
