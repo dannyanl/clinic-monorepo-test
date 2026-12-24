@@ -118,6 +118,24 @@ def test_patient_must_join_destination_clinic_before_requesting_transfer(client,
     )
     assert unrelated_denied.status_code == 403, unrelated_denied.text
 
+    # A specific grant for the request's source clinic unlocks only this source-side review.
+    db = SessionLocal()
+    try:
+        reviewer = db.query(User).filter(User.email == unrelated_email).one()
+        source_tenant = db.query(Tenant).filter(Tenant.slug == source_slug).one()
+        db.add(TenantNetworkAdmin(
+            user_id=reviewer.id, network_id=None, tenant_id=source_tenant.id, is_active=True,
+        ))
+        db.commit()
+    finally:
+        db.close()
+
+    source_allowed = client.get(
+        f"/api/v1/patient-record-transfers/origin/{request_id}/available-records",
+        headers=unrelated_headers,
+    )
+    assert source_allowed.status_code == 200, source_allowed.text
+
 
 def test_patient_cannot_open_source_administration_inbox(client, admin_token):
     suffix = uuid4().hex[:10]
