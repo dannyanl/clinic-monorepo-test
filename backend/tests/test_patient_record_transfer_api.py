@@ -352,6 +352,8 @@ def test_source_admin_can_approve_exact_record_and_export_audit_is_atomic(client
         destination_id = destination.id
         source_id = source.id
         record_id = record.id
+        owner_id = owner.id
+        patient_id = patient.id
     finally:
         db.close()
 
@@ -405,7 +407,7 @@ def test_source_admin_can_approve_exact_record_and_export_audit_is_atomic(client
             source_resource_type="medical_record", source_record_id=str(record_id),
         ).one()
         audit = db.query(PHIAccessLog).filter_by(
-            user_id=owner.id, patient_id=patient.id, tenant_id=source_id,
+            user_id=owner_id, patient_id=patient_id, tenant_id=source_id,
             action="export", resource="transfer_export_medical_record",
             resource_id=record_id,
         ).one_or_none()
