@@ -120,6 +120,14 @@ def test_source_approved_attachment_is_copied_and_downloaded_only_in_destination
     assert approved.status_code == 200, approved.text
     assert approved.json()["transferred_records"] == 1
 
+    pending = client.get(
+        "/api/v1/patient-record-transfers/origin/pending-attachments",
+        headers=_headers(admin_token),
+    )
+    assert pending.status_code == 200, pending.text
+    assert any(item["request_id"] == request_id and item["document_id"] == document_id
+               for item in pending.json()["items"])
+
     # Same-size binary replacement after review must be rejected.
     db = SessionLocal()
     try:
@@ -150,6 +158,14 @@ def test_source_approved_attachment_is_copied_and_downloaded_only_in_destination
     assert copied.json()["status"] == "transferred"
     assert copied.json()["checksum_sha256"] == sha256(binary).hexdigest()
     assert "storage_path" not in copied.json()
+
+    pending_after_copy = client.get(
+        "/api/v1/patient-record-transfers/origin/pending-attachments",
+        headers=_headers(admin_token),
+    )
+    assert pending_after_copy.status_code == 200, pending_after_copy.text
+    assert not any(item["request_id"] == request_id and item["document_id"] == document_id
+                   for item in pending_after_copy.json()["items"])
 
     retry = client.post(
         f"/api/v1/patient-record-transfers/origin/{request_id}/attachments/{document_id}/approve",
