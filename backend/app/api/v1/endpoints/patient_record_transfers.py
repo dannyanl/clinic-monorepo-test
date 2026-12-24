@@ -401,7 +401,11 @@ def decide(request_id: int, payload: TransferDecisionIn, request: Request,
     candidate_keys = {(x["resource_type"], x["record_id"]) for x in _available(db, patient, source)}
     row.status = _next_transfer_status(candidate_keys, imported_keys)
     row.reviewed_by_id = me.id; row.reviewed_at = now
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "A selected record was imported by another approved transfer. Reload the candidates and review the remaining records.")
     log_activity(db, user_id=me.id, action="patient.record_transfer.approved_and_imported",
                  entity="patient_record_transfer_request", entity_id=row.id,
                  metadata={"approved_item_count": count, "destination_tenant_id": dest.id}, request=request)
@@ -429,7 +433,7 @@ def destination_imports(request: Request, db: Session = Depends(get_db), me: Use
 @router.get("/destination/clinical-imports")
 def destination_clinical_imports(request: Request, db: Session = Depends(get_db),
                                  me: User = Depends(get_current_active_user)):
-    if me.role not in STAFF_ROLES and me.role != Role.SUPERADMIN:
+    if me.role not in {Role.ADMIN, Role.DOCTOR, Role.NURSE, Role.PHARMACIST, Role.SUPERADMIN}:
         raise HTTPException(403, "Authorized destination clinic staff required")
     tenant_id = getattr(me, "active_tenant_id", None) or me.tenant_id
     if not tenant_id:
