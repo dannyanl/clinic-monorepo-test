@@ -154,3 +154,31 @@ def test_transfer_preview_checksum_matches_canonical_snapshot():
     payload, serialized, checksum = _snapshot_payload(record, "patient_document")
     assert payload == {"description": "Synthetic preview", "title": "Synthetic document"}
     assert checksum == hashlib.sha256(serialized.encode("utf-8")).hexdigest()
+
+
+
+def test_destination_import_deduplication_keys_include_patient_scope():
+    from app.api.v1.endpoints.patient_record_transfers import _destination_import_keys
+
+    class FakeQuery:
+        def __init__(self):
+            self.filters = None
+        def filter_by(self, **kwargs):
+            self.filters = kwargs
+            return self
+        def all(self):
+            return [("medical_record", "12")]
+
+    class FakeDB:
+        def __init__(self):
+            self.query_result = FakeQuery()
+        def query(self, *_columns):
+            return self.query_result
+
+    db = FakeDB()
+    keys = _destination_import_keys(db, destination_tenant_id=20,
+                                    source_tenant_id=10, patient_id=7)
+    assert keys == {("medical_record", "12")}
+    assert db.query_result.filters == {
+        "destination_tenant_id": 20, "source_tenant_id": 10, "patient_id": 7
+    }
