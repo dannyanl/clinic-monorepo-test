@@ -295,3 +295,122 @@ def test_doctor_only_sees_imported_records_for_patients_in_their_care(client, ad
     assert after_assignment.status_code == 200, after_assignment.text
     assert len(after_assignment.json()["items"]) == 1
     assert after_assignment.json()["items"][0]["patient_id"] > 0
+
+
+def test_source_admin_can_approve_exact_record_and_export_audit_is_atomic(client, admin_token):
+    from datetime import datetime, timedelta, timezone
+    from uuid import uuid4
+    from app.core.security import decode_token, hash_password
+    from app.database.database import SessionLocal
+    from app.models import (
+        Doctor, MedicalRecord, Patient, PatientRecordTransferRequest,
+        PatientTransferredRecord, PatientClinicMembership, Specialty,
+        Tenant, TenantNetworkAdmin, User, PHIAccessLog,
+    )
+
+    suffix = uuid4().hex[:10]
+    patient_email = f"transfer-e2e-patient-{suffix}@example.com"
+    created = client.post("/api/v1/patients/", headers=_auth(admin_token), json={
+        "email": patient_email, "full_name": "Synthetic Transfer Patient",
+        "password": "PatientPass!123",
+    })
+    assert created.status_code == 201, created.text
+
+    db = SessionLocal()
+    try:
+        owner = db.get(User, int(decode_token(admin_token)["sub"]))
+        source = db.get(Tenant, owner.tenant_id)
+        destination = Tenant(
+            slug=f"transfer-e2e-dest-{suffix}", name="Synthetic Destination",
+            plan="starter", status="active",
+        )
+        specialty = Specialty(name=f"Transfer E2E Specialty {suffix}")
+        doctor_user = User(
+            email=f"transfer-e2e-doctor-{suffix}@example.com",
+            full_name="Synthetic Source Doctor",
+            hashed_password=hash_password("Doctor!12345"),
+            role="doctor", tenant_id=source.id, is_active=True, email_verified=True,
+        )
+        db.add_all([destination, specialty, doctor_user])
+        db.flush()
+        doctor = Doctor(user_id=doctor_user.id, tenant_id=source.id,
+                        specialty_id=specialty.id, license_number=f"E2E-{suffix}")
+        db.add(doctor)
+        db.flush()
+        patient = db.query(Patient).join(User).filter(User.email == patient_email).one()
+        record = MedicalRecord(
+            patient_id=patient.id, doctor_id=doctor.id,
+            chief_complaint="Synthetic transfer test",
+            diagnosis="Synthetic diagnosis only",
+            notes="No real patient information",
+        )
+        db.add(record)
+        db.add(TenantNetworkAdmin(
+            user_id=owner.id, network_id=None, tenant_id=source.id, is_active=True,
+        ))
+        db.commit()
+        destination_id = destination.id
+        source_id = source.id
+        record_id = record.id
+    finally:
+        db.close()
+
+    patient_login = client.post("/api/v1/auth/login", json={
+        "email": patient_email, "password": "PatientPass!123",
+    })
+    assert patient_login.status_code == 200, patient_login.text
+    patient_headers = _auth(patient_login.json()["access_token"])
+    linked = client.post(
+        f"/api/v1/patients/me/clinics/{destination_id}",
+        headers=patient_headers,
+        json={"current_password": "PatientPass!123"},
+    )
+    assert linked.status_code == 201, linked.text
+
+    submitted = client.post("/api/v1/patient-record-transfers/requests",
+        headers=patient_headers, json={
+            "destination_tenant_id": destination_id,
+            "consent_confirmed": True,
+            "idempotency_key": f"transfer-e2e-{suffix}",
+        })
+    assert submitted.status_code == 201, submitted.text
+    request_id = submitted.json()["id"]
+
+    candidates = client.get(
+        f"/api/v1/patient-record-transfers/origin/{request_id}/available-records",
+        headers=_auth(admin_token),
+    )
+    assert candidates.status_code == 200, candidates.text
+    candidate = next(item for item in candidates.json()["items"]
+                     if item["resource_type"] == "medical_record"
+                     and item["record_id"] == str(record_id))
+
+    approved = client.post(
+        f"/api/v1/patient-record-transfers/origin/{request_id}/decision",
+        headers=_auth(admin_token),
+        json={"decision": "approve", "selections": [{
+            "resource_type": "medical_record",
+            "record_id": str(record_id),
+            "preview_checksum": candidate["preview_checksum"],
+        }]},
+    )
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["status"] == "transferred"
+    assert approved.json()["transferred_records"] == 1
+
+    db = SessionLocal()
+    try:
+        imported = db.query(PatientTransferredRecord).filter_by(
+            destination_tenant_id=destination_id, source_tenant_id=source_id,
+            source_resource_type="medical_record", source_record_id=str(record_id),
+        ).one()
+        audit = db.query(PHIAccessLog).filter_by(
+            user_id=owner.id, patient_id=patient.id, tenant_id=source_id,
+            action="export", resource="transfer_export_medical_record",
+            resource_id=record_id,
+        ).one_or_none()
+        assert imported.checksum_sha256
+        assert audit is not None
+        assert db.query(PatientRecordTransferRequest).filter_by(id=request_id).one().status == "transferred"
+    finally:
+        db.close()
