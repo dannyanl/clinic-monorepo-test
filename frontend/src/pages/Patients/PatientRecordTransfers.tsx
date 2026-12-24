@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import {
   createRecordTransfer, decideRecordTransfer, getImportedRecords, getMyRecordTransfers,
   getTransferCandidates, getTransferInbox, type ImportedRecord, type TransferCandidate, type TransferRequest,
-} from "../services/patientRecordTransfers";
+} from "../../services/patientRecordTransfers";
 
 export default function PatientRecordTransfers() {
   const [destination, setDestination] = useState("");
