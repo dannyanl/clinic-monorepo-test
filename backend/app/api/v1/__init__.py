@@ -8,7 +8,7 @@ from .endpoints import (
     inventory, prescriptions_pdf, surveys, calendar, templates, branding,
     trash, policies, prescription_verify,
     clinic_roles, tenant_networks, patient_documents, patient_clinics, staff, medical_certificates, support, inpatient,
-    certificate_verify, billing, clinic_billing, fhir, clinic_services, clinical, surgical, emergency, laboratory, imaging, pathology, ai_assistant, pharmacy, pharmacy_operations, pharmacy_prescriptions, pharmacy_administration, pharmacy_pos, pharmacy_insights,
+    certificate_verify, billing, clinic_billing, fhir, clinic_services, clinical, surgical, emergency, laboratory, imaging, pathology, ai_assistant, pharmacy, pharmacy_operations, pharmacy_prescriptions, pharmacy_administration, pharmacy_pos, pharmacy_insights, patient_record_transfers,
 )
 
 api_router = APIRouter()
@@ -20,6 +20,7 @@ api_router.include_router(locations.router, prefix="/locations", tags=["location
 api_router.include_router(doctors.router, prefix="/doctors", tags=["doctors"])
 api_router.include_router(patients.router, prefix="/patients", tags=["patients"])
 api_router.include_router(patient_clinics.router, prefix="/patients", tags=["patient-clinics"])
+api_router.include_router(patient_record_transfers.router, prefix="/patient-record-transfers", tags=["patient-record-transfers"])
 api_router.include_router(appointments.router, prefix="/appointments", tags=["appointments"])
 api_router.include_router(waiting_list.router, prefix="/waiting-list", tags=["waiting-list"])
 api_router.include_router(waiting_room.router, prefix="/waiting-room", tags=["waiting-room"])

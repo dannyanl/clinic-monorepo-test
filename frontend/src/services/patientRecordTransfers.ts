@@ -1,0 +1,30 @@
+import { api } from "./api";
+
+export type TransferCandidate = { resource_type: string; record_id: string; summary: string; recorded_at?: string | null };
+export type TransferRequest = { id: number; source_tenant_id: number; destination_tenant_id: number; status: string; submitted_at: string; expires_at: string; clarification_message?: string | null };
+export type ImportedRecord = { id: number; source_tenant_id: number; source_resource_type: string; source_record_id: string; payload: Record<string, unknown>; checksum_sha256: string; provenance: Record<string, unknown>; imported_at: string };
+
+export async function createRecordTransfer(input: { destination_tenant_id: number; reason?: string; consent_confirmed: boolean; idempotency_key: string }) {
+  const { data } = await api.post("/patient-record-transfers/requests", input);
+  return data;
+}
+export async function getMyRecordTransfers(): Promise<TransferRequest[]> {
+  const { data } = await api.get("/patient-record-transfers/requests/me");
+  return data;
+}
+export async function getTransferInbox(): Promise<TransferRequest[]> {
+  const { data } = await api.get("/patient-record-transfers/origin/inbox");
+  return data;
+}
+export async function getTransferCandidates(id: number): Promise<TransferCandidate[]> {
+  const { data } = await api.get(`/patient-record-transfers/origin/${id}/available-records`);
+  return data;
+}
+export async function decideRecordTransfer(id: number, input: { decision: "approve" | "reject" | "clarification"; selections?: { resource_type: string; record_id: string }[]; message?: string }) {
+  const { data } = await api.post(`/patient-record-transfers/origin/${id}/decision`, input);
+  return data;
+}
+export async function getImportedRecords(): Promise<ImportedRecord[]> {
+  const { data } = await api.get("/patient-record-transfers/destination/imports");
+  return data;
+}

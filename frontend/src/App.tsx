@@ -33,6 +33,7 @@ const DoctorProfile = lazy(() => import("./pages/Doctors/DoctorProfile"));
 const MySchedulePage = lazy(() => import("./pages/Doctors/MySchedulePage"));
 const PatientsList = lazy(() => import("./pages/Patients/PatientsList"));
 const PatientDetail = lazy(() => import("./pages/Patients/PatientDetail"));
+const PatientRecordTransfers = lazy(() => import("./pages/Patients/PatientRecordTransfers"));
 const MedicalRecords = lazy(() => import("./pages/MedicalRecords"));
 const ClinicalEncounters = lazy(() => import("./pages/ClinicalEncounters"));
 const SurgicalCases = lazy(() => import("./pages/SurgicalCases"));
@@ -108,6 +109,8 @@ export default function App() {
             <Route path="/support" element={<SupportPage />} />
             <Route path="/my-health" element={<PatientHealth />} />
             <Route path="/my-documents" element={<PatientDocuments />} />
+            <Route path="/my-record-transfers" element={<PatientRecordTransfers />} />
+            <Route path="/network/record-transfers" element={<PatientRecordTransfers />} />
             <Route path="/onboarding" element={<ClinicOnboardingPage />} />
 
             {/* Turnos */}
