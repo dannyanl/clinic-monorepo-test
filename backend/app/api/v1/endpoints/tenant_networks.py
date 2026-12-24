@@ -31,7 +31,10 @@ def _revoke_network_patient_memberships(db: Session, tenant_id: int) -> None:
 
     for patient_id in patient_ids:
         patient = db.get(Patient, patient_id)
-        if not patient or not patient.user or patient.user.active_tenant_id != tenant_id:
+        if not patient or not patient.user:
+            continue
+        active_tenant_id = patient.user.active_tenant_id or patient.user.tenant_id
+        if active_tenant_id != tenant_id:
             continue
         fallback = db.query(PatientClinicMembership).join(
             Tenant, Tenant.id == PatientClinicMembership.tenant_id
@@ -262,6 +265,11 @@ def assign_to_network(nid: int, tid: int, request: Request,
                 source="network",
                 is_primary=False,
             ))
+        elif existing.status != "active":
+            existing.status = "active"
+            existing.source = "network"
+            existing.is_primary = False
+            existing.revoked_at = None
     db.commit()
     log_activity(db, user_id=user.id, action="network.assign_tenant",
                  entity="tenant", entity_id=tid,
