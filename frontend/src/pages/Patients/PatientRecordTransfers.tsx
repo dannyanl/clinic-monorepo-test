@@ -3,7 +3,9 @@ import { useLocation } from "react-router-dom";
 import { useAuth } from "../../hooks/useAuth";
 import {
   createRecordTransfer, decideRecordTransfer, getImportedRecords, getMyRecordTransfers,
-  getTransferCandidates, getTransferInbox, getMyClinics, getClinicalImportedRecords, type ImportedRecord, type PatientClinic, type TransferCandidate, type TransferRequest,
+  getTransferCandidates, getTransferInbox, getMyClinics, getClinicalImportedRecords,
+  approveTransferredAttachment, getTransferredAttachments, downloadTransferredAttachment,
+  type ImportedRecord, type PatientClinic, type TransferCandidate, type TransferRequest, type TransferredAttachment,
 } from "../../services/patientRecordTransfers";
 
 export default function PatientRecordTransfers() {
@@ -20,6 +22,7 @@ export default function PatientRecordTransfers() {
   const [canReviewOrigin, setCanReviewOrigin] = useState(false);
   const [imports, setImports] = useState<ImportedRecord[]>([]);
   const [clinicalImports, setClinicalImports] = useState<ImportedRecord[]>([]);
+  const [transferredAttachments, setTransferredAttachments] = useState<TransferredAttachment[]>([]);
   const [candidateOffset, setCandidateOffset] = useState(0);
   const [candidateTotal, setCandidateTotal] = useState(0);
   const [candidateHasMore, setCandidateHasMore] = useState(false);
@@ -35,15 +38,17 @@ export default function PatientRecordTransfers() {
   async function refresh() {
     setError("");
     if (isPatient) {
-      const results = await Promise.allSettled([getMyRecordTransfers(), getImportedRecords(), getMyClinics()]);
+      const results = await Promise.allSettled([getMyRecordTransfers(), getImportedRecords(), getMyClinics(), getTransferredAttachments()]);
       if (results[0].status === "fulfilled") setMine(results[0].value);
       if (results[1].status === "fulfilled") setImports(results[1].value);
       if (results[2].status === "fulfilled") setClinics(results[2].value);
+      if (results[3].status === "fulfilled") setTransferredAttachments(results[3].value);
       const failed = results.find((r) => r.status === "rejected") as PromiseRejectedResult | undefined;
       if (failed) setError(failed.reason?.response?.data?.detail || "No se pudo cargar la información de transferencias.");
       return;
     }
-    const results = await Promise.allSettled([getTransferInbox(), getClinicalImportedRecords()]);
+    const attachmentRequest = user?.role === "admin" || user?.role === "doctor" ? getTransferredAttachments() : Promise.resolve([] as TransferredAttachment[]);
+    const results = await Promise.allSettled([getTransferInbox(), getClinicalImportedRecords(), attachmentRequest]);
     if (results[0].status === "fulfilled") {
       setInbox(results[0].value);
       setCanReviewOrigin(true);
@@ -63,6 +68,8 @@ export default function PatientRecordTransfers() {
         setError(err?.response?.data?.detail || "No se pudieron cargar los expedientes autorizados.");
       }
     }
+    if (results[2].status === "fulfilled") setTransferredAttachments(results[2].value);
+    else setTransferredAttachments([]);
   }
 
   useEffect(() => { void refresh(); }, [isPatient]);
@@ -101,7 +108,15 @@ export default function PatientRecordTransfers() {
           : [],
         message: decision === "clarification" ? message : undefined,
       });
-      setSelected(null); setCandidates([]); setChosen([]); setReviewed([]); setCandidateOffset(0); setCandidateTotal(0); setCandidateHasMore(false); setMessage(""); await refresh();
+      let attachmentFailures = 0;
+      if (decision === "approve") {
+        const approvedDocuments = candidates.filter(c => c.resource_type === "patient_document" && chosen.includes(c.resource_type + ":" + c.record_id));
+        const attachmentResults = await Promise.allSettled(approvedDocuments.map(c => approveTransferredAttachment(selected, Number(c.record_id))));
+        attachmentFailures = attachmentResults.filter(r => r.status === "rejected").length;
+      }
+      setSelected(null); setCandidates([]); setChosen([]); setReviewed([]); setCandidateOffset(0); setCandidateTotal(0); setCandidateHasMore(false); setMessage("");
+      await refresh();
+      if (attachmentFailures > 0) setError("Los metadatos clínicos se aprobaron, pero falló la copia de " + attachmentFailures + " archivo(s). Reabre la solicitud y reintenta la transferencia del adjunto.");
     } catch (err: any) { setError(err?.response?.data?.detail || "No se pudo procesar la decisión."); }
     finally { setBusy(false); }
   }
@@ -120,6 +135,11 @@ export default function PatientRecordTransfers() {
   }
 
   const toggle = (key: string) => setChosen(old => old.includes(key) ? old.filter(x => x !== key) : [...old, key]);
+
+  async function downloadAttachment(id: number) {
+    try { await downloadTransferredAttachment(id); }
+    catch (err: any) { setError(err?.response?.data?.detail || "No se pudo descargar el archivo médico."); }
+  }
 
   if (!user) return null;
   if (isPatientRoute && !isPatient) return <div className="p-6 text-sm" role="alert">Esta sección está reservada a la cuenta del paciente.</div>;
@@ -170,7 +190,7 @@ export default function PatientRecordTransfers() {
         {imports.length === 0 ? <p className="text-sm text-muted-foreground">No hay registros importados para la clínica activa.</p> : imports.map(r =>
           <details key={r.id} className="rounded border p-3 text-sm"><summary className="cursor-pointer font-medium">{r.source_resource_type} · origen #{r.source_tenant_id} · registro #{r.source_record_id}</summary>
             <p className="mt-2 break-all text-xs">SHA-256: {r.checksum_sha256}</p><pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap">{JSON.stringify(r.payload, null, 2)}</pre>
-            <p className="mt-2 text-xs text-muted-foreground">Aprobado por usuario #{String(r.provenance.approved_by_user_id)} · {r.imported_at}</p></details>)}
+            <p className="mt-2 text-xs text-muted-foreground">Aprobado por usuario #{String(r.provenance.approved_by_user_id)} · {r.imported_at}</p>{transferredAttachments.filter(a => a.transferred_record_id === r.id).map(a => <div key={a.id} className="mt-2 flex items-center justify-between gap-2 border-t pt-2"><span>{a.file_name} · {Math.ceil(a.file_size / 1024)} KB</span><button type="button" className="rounded border px-2 py-1" onClick={() => void downloadAttachment(a.id)}>Descargar adjunto</button></div>)}</details>)}
       </section>
     </> : <>
       {canReviewOrigin && <section className="space-y-3"><h2 className="text-lg font-medium">Bandeja administrativa de la red de origen</h2>
@@ -186,11 +206,11 @@ export default function PatientRecordTransfers() {
             <p className="mt-2 text-xs text-muted-foreground">Registro de origen #{r.source_record_id} · importado {new Date(r.imported_at).toLocaleString()}</p>
             <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words">{JSON.stringify(r.payload, null, 2)}</pre>
             <p className="mt-2 break-all text-xs text-muted-foreground">SHA-256: {r.checksum_sha256}</p>
-            <p className="mt-1 text-xs text-muted-foreground">Procedencia: aprobación registrada de la red de origen. Consulta limitada a esta clínica.</p></details>)}
+            <p className="mt-1 text-xs text-muted-foreground">Procedencia: aprobación registrada de la red de origen. Consulta limitada a esta clínica.</p>{transferredAttachments.filter(a => a.transferred_record_id === r.id).map(a => <div key={a.id} className="mt-2 flex items-center justify-between gap-2 border-t pt-2"><span>{a.file_name} · {Math.ceil(a.file_size / 1024)} KB</span><button type="button" className="rounded border px-2 py-1" onClick={() => void downloadAttachment(a.id)}>Descargar adjunto</button></div>)}</details>)}
       </section>
       {selected !== null && <section className="rounded-lg border p-4 space-y-3">
         <h2 className="text-lg font-medium">Selección autorizada · Solicitud #{selected}</h2>
-        <p className="text-sm text-muted-foreground">Abre e inspecciona el contenido de cada registro antes de marcarlo. La selección queda habilitada después de abrir su vista previa y la aprobación se rechazará si el registro cambia después de esta revisión. Solo se copiarán los campos mostrados; los archivos binarios y adjuntos no se transfieren en esta versión.</p>
+        <p className="text-sm text-muted-foreground">Abre e inspecciona el contenido de cada registro antes de marcarlo. La selección queda habilitada después de abrir su vista previa y la aprobación se rechazará si el registro cambia después de esta revisión. Los archivos adjuntos solo se copian cuando su documento se selecciona y aprueba explícitamente; se almacenan como una copia privada en la clínica de destino y se verifican mediante SHA-256.</p>
         <p className="text-xs text-muted-foreground">Mostrando {candidates.length} de {candidateTotal} registros disponibles.</p>
         {candidates.length === 0 ? <p className="text-sm">No hay registros disponibles para seleccionar.</p> : candidates.map(c => {
           const key = c.resource_type + ":" + c.record_id;
