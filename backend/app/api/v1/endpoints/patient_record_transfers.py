@@ -429,7 +429,7 @@ def destination_imports(request: Request, db: Session = Depends(get_db), me: Use
 @router.get("/destination/clinical-imports")
 def destination_clinical_imports(request: Request, db: Session = Depends(get_db),
                                  me: User = Depends(get_current_active_user)):
-    if me.role not in STAFF_ROLES:
+    if me.role not in STAFF_ROLES and me.role != Role.SUPERADMIN:
         raise HTTPException(403, "Authorized destination clinic staff required")
     tenant_id = getattr(me, "active_tenant_id", None) or me.tenant_id
     if not tenant_id:
