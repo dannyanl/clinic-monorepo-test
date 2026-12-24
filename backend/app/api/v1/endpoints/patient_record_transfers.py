@@ -5,7 +5,7 @@ import json
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.api.v1.dependencies.auth import get_current_active_user
 from app.core.audit import log_activity
-from app.core.permissions import Role
+from app.core.permissions import Role, STAFF_ROLES
 from app.database.database import get_db
 from app.models import (
     ClinicalEncounter, ClinicalOrder, EmergencyVisit, ImagingReport, ImagingStudy,
@@ -134,6 +134,14 @@ def _snapshot_payload(record, kind):
 def _has_imported_items(db, row):
     return db.query(PatientTransferredRecord.id).filter_by(request_id=row.id).first() is not None
 
+
+def _destination_import_keys(db, destination_tenant_id, source_tenant_id):
+    rows = db.query(PatientTransferredRecord.source_resource_type,
+                    PatientTransferredRecord.source_record_id).filter_by(
+        destination_tenant_id=destination_tenant_id, source_tenant_id=source_tenant_id
+    ).all()
+    return {(kind, record_id) for kind, record_id in rows}
+
 def _next_transfer_status(candidate_keys, imported_keys):
     return "transferred" if candidate_keys and candidate_keys.issubset(imported_keys) else "approved_partially"
 
@@ -172,7 +180,7 @@ def _available(db, patient, source):
             q = q.filter(model.tenant_id == source.id)
         elif model is MedicalRecord and patient.tenant_id != source.id:
             continue
-        for rec in q.order_by(model.id.desc()).limit(250).all():
+        for rec in q.order_by(model.id.desc()).all():
             data, _, digest = _snapshot_payload(rec, kind)
             summary = data.get("title") or data.get("study_name") or data.get("procedure_name") or data.get("chief_complaint") or data.get("encounter_type") or kind
             out.append({"resource_type": kind, "record_id": str(rec.id), "summary": str(summary)[:180],
@@ -186,7 +194,7 @@ def _available(db, patient, source):
             summary = data.get("diagnosis") or data.get("impression") or data.get("interpretation") or data.get("value_text") or kind
             out.append({"resource_type": kind, "record_id": str(rec.id), "summary": str(summary)[:180],
                         "recorded_at": data.get("created_at"), "preview": data, "preview_checksum": digest})
-    return out[:1000]
+    return out
 
 @router.post("/requests", status_code=201)
 def create_request(payload: TransferRequestIn, request: Request, db: Session = Depends(get_db),
@@ -288,8 +296,9 @@ def origin_inbox(db: Session = Depends(get_db), me: User = Depends(get_current_a
              "submitted_at": r.submitted_at.isoformat(), "expires_at": r.expires_at.isoformat()} for r in rows]
 
 @router.get("/origin/{request_id}/available-records")
-def available_records(request_id: int, request: Request, db: Session = Depends(get_db),
-                      me: User = Depends(get_current_active_user)):
+def available_records(request_id: int, request: Request, offset: int = Query(0, ge=0),
+                      limit: int = Query(100, ge=1, le=250),
+                      db: Session = Depends(get_db), me: User = Depends(get_current_active_user)):
     row = _origin_request(db, request_id, me)
     if row.status not in {"submitted", "under_review", "needs_clarification", "approved_partially"}:
         raise HTTPException(409, "Request is no longer reviewable")
@@ -299,18 +308,18 @@ def available_records(request_id: int, request: Request, db: Session = Depends(g
     if row.status != "approved_partially":
         row.status = "under_review"
     db.commit()
-    imported_keys = {
-        (item.source_resource_type, item.source_record_id)
-        for item in db.query(PatientTransferredRecord).filter_by(request_id=row.id).all()
-    }
+    source, destination = db.get(Tenant, row.source_tenant_id), db.get(Tenant, row.destination_tenant_id)
+    imported_keys = _destination_import_keys(db, destination.id, source.id)
     records = [
-        item for item in _available(db, db.get(Patient, row.patient_id), db.get(Tenant, row.source_tenant_id))
+        item for item in _available(db, db.get(Patient, row.patient_id), source)
         if (item["resource_type"], item["record_id"]) not in imported_keys
     ]
+    page = records[offset:offset + limit]
     log_activity(db, user_id=me.id, action="patient.record_transfer.records_reviewed",
                  entity="patient_record_transfer_request", entity_id=row.id,
-                 metadata={"candidate_count": len(records)}, request=request)
-    return records
+                 metadata={"candidate_count": len(page), "offset": offset, "total": len(records)}, request=request)
+    return {"items": page, "offset": offset, "limit": limit, "total": len(records),
+            "has_more": offset + len(page) < len(records)}
 
 @router.post("/origin/{request_id}/decision")
 def decide(request_id: int, payload: TransferDecisionIn, request: Request,
@@ -351,8 +360,7 @@ def decide(request_id: int, payload: TransferDecisionIn, request: Request,
     if not source_membership or not destination_membership:
         raise HTTPException(409, "Patient clinic membership changed; request cannot be approved")
     seen, count = set(), 0
-    imported_keys = {(x.source_resource_type, x.source_record_id)
-        for x in db.query(PatientTransferredRecord).filter_by(request_id=row.id).all()}
+    imported_keys = _destination_import_keys(db, dest.id, source.id)
     for selection in payload.selections:
         kind, rid = str(selection.get("resource_type", "")), str(selection.get("record_id", ""))
         if (kind, rid) in seen or not rid.isdigit():
@@ -398,8 +406,22 @@ def decide(request_id: int, payload: TransferDecisionIn, request: Request,
                  metadata={"approved_item_count": count, "destination_tenant_id": dest.id}, request=request)
     return {"id": row.id, "status": row.status, "transferred_records": count}
 
+def _serialize_imports(rows, me, tenant_id, request=None):
+    for imported in rows:
+        actual = hashlib.sha256(imported.payload_json.encode("utf-8")).hexdigest()
+        if not hmac.compare_digest(actual, imported.checksum_sha256):
+            raise HTTPException(500, "Imported record integrity verification failed")
+    log_activity(db=None, user_id=me.id, action="patient.record_transfer.imports_accessed",
+                 entity="patient_transferred_record", metadata={"count": len(rows), "destination_tenant_id": tenant_id},
+                 request=request)
+    return [{"id": r.id, "source_tenant_id": r.source_tenant_id, "source_resource_type": r.source_resource_type,
+             "source_record_id": r.source_record_id, "payload": json.loads(r.payload_json),
+             "checksum_sha256": r.checksum_sha256, "provenance": json.loads(r.provenance_json),
+             "imported_at": r.imported_at.isoformat()} for r in rows]
+
+
 @router.get("/destination/imports")
-def destination_imports(db: Session = Depends(get_db), me: User = Depends(get_current_active_user)):
+def destination_imports(request: Request, db: Session = Depends(get_db), me: User = Depends(get_current_active_user)):
     patient = _patient(db, me)
     tenant_id = getattr(me, "active_tenant_id", None) or me.tenant_id
     if not tenant_id:
@@ -407,14 +429,41 @@ def destination_imports(db: Session = Depends(get_db), me: User = Depends(get_cu
     rows = db.query(PatientTransferredRecord).filter_by(patient_id=patient.id, destination_tenant_id=tenant_id).order_by(PatientTransferredRecord.imported_at.desc()).limit(500).all()
     for imported in rows:
         actual = hashlib.sha256(imported.payload_json.encode("utf-8")).hexdigest()
-        if actual != imported.checksum_sha256:
+        if not hmac.compare_digest(actual, imported.checksum_sha256):
             raise HTTPException(500, "Imported record integrity verification failed")
     log_activity(db, user_id=me.id, action="patient.record_transfer.imports_accessed",
-                 entity="patient_transferred_record", metadata={"count": len(rows), "destination_tenant_id": tenant_id})
+                 entity="patient_transferred_record", metadata={"count": len(rows), "destination_tenant_id": tenant_id}, request=request)
     return [{"id": r.id, "source_tenant_id": r.source_tenant_id, "source_resource_type": r.source_resource_type,
              "source_record_id": r.source_record_id, "payload": json.loads(r.payload_json),
              "checksum_sha256": r.checksum_sha256, "provenance": json.loads(r.provenance_json),
              "imported_at": r.imported_at.isoformat()} for r in rows]
+
+
+@router.get("/destination/clinical-imports")
+def destination_clinical_imports(request: Request, db: Session = Depends(get_db),
+                                 me: User = Depends(get_current_active_user)):
+    if me.role not in STAFF_ROLES:
+        raise HTTPException(403, "Authorized destination clinic staff required")
+    tenant_id = getattr(me, "active_tenant_id", None) or me.tenant_id
+    if not tenant_id:
+        raise HTTPException(409, "Select the destination clinic")
+    tenant = db.get(Tenant, tenant_id)
+    if not tenant or tenant.status != "active" or me.role != Role.SUPERADMIN and me.tenant_id != tenant_id:
+        raise HTTPException(403, "Destination clinic access denied")
+    rows = db.query(PatientTransferredRecord).filter_by(
+        destination_tenant_id=tenant_id
+    ).order_by(PatientTransferredRecord.imported_at.desc()).limit(500).all()
+    for imported in rows:
+        actual = hashlib.sha256(imported.payload_json.encode("utf-8")).hexdigest()
+        if not hmac.compare_digest(actual, imported.checksum_sha256):
+            raise HTTPException(500, "Imported record integrity verification failed")
+    log_activity(db, user_id=me.id, action="patient.record_transfer.clinical_imports_accessed",
+                 entity="patient_transferred_record", metadata={"count": len(rows), "destination_tenant_id": tenant_id}, request=request)
+    return [{"id": r.id, "patient_id": r.patient_id, "source_tenant_id": r.source_tenant_id,
+             "source_resource_type": r.source_resource_type, "source_record_id": r.source_record_id,
+             "payload": json.loads(r.payload_json), "checksum_sha256": r.checksum_sha256,
+             "provenance": json.loads(r.provenance_json), "imported_at": r.imported_at.isoformat()}
+            for r in rows]
 
 @router.post("/admin/network-admins", status_code=201)
 def grant_network_admin(payload: NetworkAdminGrantIn, request: Request,
