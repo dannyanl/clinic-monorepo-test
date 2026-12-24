@@ -109,9 +109,7 @@ export default function App() {
             <Route path="/support" element={<SupportPage />} />
             <Route path="/my-health" element={<PatientHealth />} />
             <Route path="/my-documents" element={<PatientDocuments />} />
-            <Route element={<RequirePermission resource="patients" allow={["patient"]} />}>
-              <Route path="/my-record-transfers" element={<PatientRecordTransfers />} />
-            </Route>
+            <Route path="/my-record-transfers" element={<PatientRecordTransfers />} />
             <Route path="/network/record-transfers" element={<PatientRecordTransfers />} />
             <Route path="/onboarding" element={<ClinicOnboardingPage />} />
 
