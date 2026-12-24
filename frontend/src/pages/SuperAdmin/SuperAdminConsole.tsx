@@ -6,6 +6,7 @@ import {
   listSupportTickets, updateAdminPlan, updateGlobalUserStatus, updatePlatformSettings, updateSupportTicket,
   type AdminPlan, type PlatformSettings,
 } from "../../services/superadminConsole";
+import NetworkAdminGrants from "./NetworkAdminGrants";
 
 type Tab = "plans" | "users" | "audit" | "operations" | "support" | "settings" | "network-admins";
 const money = (cents: number | null, currency = "USD") => cents == null ? "No configurado" :
