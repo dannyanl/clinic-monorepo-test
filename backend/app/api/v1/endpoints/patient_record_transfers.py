@@ -21,7 +21,7 @@ from app.models import (
     Appointment, ClinicalEncounter, ClinicalOrder, Doctor, EmergencyVisit, ImagingReport, ImagingStudy,
     InpatientAdmission, LabOrder, LabResult, MedicalRecord, Patient, PatientClinicMembership,
     PatientDocument, PathologyCase, PathologyReport, PatientRecordTransferItem,
-    PatientRecordTransferRequest, PatientTransferredRecord, SurgicalCase, Tenant,
+    PatientRecordTransferRequest, PatientTransferredRecord, PHIAccessLog, SurgicalCase, Tenant,
     TenantNetworkAdmin, User,
 )
 router = APIRouter()
@@ -454,17 +454,20 @@ def decide(request_id: int, payload: TransferDecisionIn, request: Request,
     candidate_keys = _candidate_keys(db, patient, source)
     row.status = _next_transfer_status(candidate_keys, imported_keys)
     row.reviewed_by_id = me.id; row.reviewed_at = now
+    # Persist each export audit event in the same transaction as the imported
+    # copies. A failed audit insert must roll back the transfer itself.
+    for kind, record_id in audit_accesses:
+        db.add(PHIAccessLog(
+            tenant_id=source.id, user_id=me.id, patient_id=row.patient_id,
+            action="export", resource=f"transfer_export_{kind}", resource_id=record_id,
+            ip=(request.client.host if request.client else None),
+            user_agent=request.headers.get("user-agent"),
+        ))
     try:
         db.commit()
     except IntegrityError:
         db.rollback()
         raise HTTPException(409, "A selected record was imported by another approved transfer. Reload the candidates and review the remaining records.")
-    for kind in {resource_type for resource_type, _record_id in audit_accesses}:
-        log_phi_batch(db, user_id=me.id, action="export",
-                      resource=f"transfer_export_{kind}",
-                      accesses=[{"patient_id": row.patient_id, "tenant_id": source.id, "resource_id": record_id}
-                                for resource_type, record_id in audit_accesses if resource_type == kind],
-                      request=request)
     log_activity(db, user_id=me.id, action="patient.record_transfer.approved_and_imported",
                  entity="patient_record_transfer_request", entity_id=row.id,
                  metadata={"approved_item_count": count, "destination_tenant_id": dest.id}, request=request)
