@@ -190,8 +190,8 @@ def _available(db, patient, source):
     for kind, (model, parent, fk) in NESTED.items():
         q = db.query(model).join(parent, getattr(model, fk) == parent.id).filter(
             parent.patient_id == patient.id, parent.tenant_id == source.id)
-        for rec in q.order_by(model.id.desc()).limit(250).all():
-            data, serialized, digest = _snapshot_payload(rec, kind)
+        for rec in q.order_by(model.id.desc()).all():
+            data, _, digest = _snapshot_payload(rec, kind)
             summary = data.get("diagnosis") or data.get("impression") or data.get("interpretation") or data.get("value_text") or kind
             out.append({"resource_type": kind, "record_id": str(rec.id), "summary": str(summary)[:180],
                         "recorded_at": data.get("created_at"), "preview": data, "preview_checksum": digest})
