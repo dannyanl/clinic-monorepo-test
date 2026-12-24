@@ -9,7 +9,8 @@ import {
 export default function PatientRecordTransfers() {
   const { user } = useAuth();
   const location = useLocation();
-  const isPatient = user?.role === "patient" && location.pathname.startsWith("/my-record-transfers");
+  const isPatient = user?.role === "patient";
+  const isPatientRoute = location.pathname.startsWith("/my-record-transfers");
   const [destination, setDestination] = useState("");
   const [reason, setReason] = useState("");
   const [consent, setConsent] = useState(false);
@@ -82,6 +83,8 @@ export default function PatientRecordTransfers() {
   const toggle = (key: string) => setChosen(old => old.includes(key) ? old.filter(x => x !== key) : [...old, key]);
 
   if (!user) return null;
+  if (isPatientRoute && !isPatient) return <div className="p-6 text-sm" role="alert">Esta sección está reservada a la cuenta del paciente.</div>;
+  if (!isPatientRoute && isPatient) return <div className="p-6 text-sm">Accede a la transferencia de tu expediente desde <a className="underline" href="/my-record-transfers">Mi expediente</a>.</div>;
 
   return <div className="mx-auto max-w-5xl space-y-8 p-4">
     <header>
