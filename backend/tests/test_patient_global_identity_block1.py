@@ -181,6 +181,11 @@ def test_patient_can_opt_in_to_another_network_and_switch_active_clinic(client, 
     assert switched.json()["active_tenant_id"] == external_id
 
     new_patient_token = switched.json()["access_token"]
+    refreshed = client.post("/api/v1/auth/refresh", json={
+        "refresh_token": switched.json()["refresh_token"],
+    })
+    assert refreshed.status_code == 200, refreshed.text
+    new_patient_token = refreshed.json()["access_token"]
     clinics = client.get("/api/v1/patients/me/clinics", headers=_auth(new_patient_token))
     assert clinics.status_code == 200, clinics.text
     active = next(item for item in clinics.json() if item["tenant_id"] == external_id)
