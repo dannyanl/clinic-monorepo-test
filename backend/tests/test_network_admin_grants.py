@@ -65,7 +65,8 @@ def test_superadmin_can_create_list_revoke_and_reactivate_exact_scope_grants(cli
 
     listed = client.get(base, headers=_auth(superadmin_token))
     assert listed.status_code == 200, listed.text
-    assert listed.json()["total"] == 1\n    assert any(row["id"] == grant_id and row["user_email"] == reviewer_email for row in listed.json()["items"])
+    assert listed.json()["total"] == 1
+    assert any(row["id"] == grant_id and row["user_email"] == reviewer_email for row in listed.json()["items"])
 
     revoked = client.delete(f"{base}/{grant_id}", headers=_auth(superadmin_token))
     assert revoked.status_code == 204, revoked.text
@@ -75,7 +76,18 @@ def test_superadmin_can_create_list_revoke_and_reactivate_exact_scope_grants(cli
     })
     assert reactivated.status_code == 201, reactivated.text
     assert reactivated.json()["id"] == grant_id
-    assert reactivated.json()["is_active"] is True\n\n    db = SessionLocal()\n    try:\n        actions = [row.action for row in db.query(ActivityLog).filter(\n            ActivityLog.entity == "tenant_network_admin", ActivityLog.entity_id == grant_id\n        ).order_by(ActivityLog.id.asc()).all()]\n        assert "network_admin.grant_created" in actions\n        assert "network_admin.grant_revoked" in actions\n        assert "network_admin.grant_reactivated" in actions\n    finally:\n        db.close()
+    assert reactivated.json()["is_active"] is True
+
+    db = SessionLocal()
+    try:
+        actions = [row.action for row in db.query(ActivityLog).filter(
+            ActivityLog.entity == "tenant_network_admin", ActivityLog.entity_id == grant_id
+        ).order_by(ActivityLog.id.asc()).all()]
+        assert "network_admin.grant_created" in actions
+        assert "network_admin.grant_revoked" in actions
+        assert "network_admin.grant_reactivated" in actions
+    finally:
+        db.close()
 
 
 def test_network_grant_requires_exactly_one_scope_and_active_admin_user(client):
