@@ -3,7 +3,7 @@ import { useLocation } from "react-router-dom";
 import { useAuth } from "../../hooks/useAuth";
 import {
   createRecordTransfer, decideRecordTransfer, getImportedRecords, getMyRecordTransfers,
-  getTransferCandidates, getTransferInbox, getMyClinics, type ImportedRecord, type PatientClinic, type TransferCandidate, type TransferRequest,
+  getTransferCandidates, getTransferInbox, getMyClinics, getClinicalImportedRecords, type ImportedRecord, type PatientClinic, type TransferCandidate, type TransferRequest,
 } from "../../services/patientRecordTransfers";
 
 export default function PatientRecordTransfers() {
@@ -18,6 +18,10 @@ export default function PatientRecordTransfers() {
   const [mine, setMine] = useState<TransferRequest[]>([]);
   const [inbox, setInbox] = useState<TransferRequest[]>([]);
   const [imports, setImports] = useState<ImportedRecord[]>([]);
+  const [clinicalImports, setClinicalImports] = useState<ImportedRecord[]>([]);
+  const [candidateOffset, setCandidateOffset] = useState(0);
+  const [candidateTotal, setCandidateTotal] = useState(0);
+  const [candidateHasMore, setCandidateHasMore] = useState(false);
   const [selected, setSelected] = useState<number | null>(null);
   const selectedRequest = inbox.find((r) => r.id === selected);
   const [candidates, setCandidates] = useState<TransferCandidate[]>([]);
@@ -38,7 +42,10 @@ export default function PatientRecordTransfers() {
       if (failed) setError(failed.reason?.response?.data?.detail || "No se pudo cargar la información de transferencias.");
       return;
     }
-    try { setInbox(await getTransferInbox()); }
+    try {
+      const [requests, received] = await Promise.all([getTransferInbox(), getClinicalImportedRecords()]);
+      setInbox(requests); setClinicalImports(received);
+    }
     catch (err: any) {
       setInbox([]);
       setError(err?.response?.status === 403
@@ -60,8 +67,12 @@ export default function PatientRecordTransfers() {
   }
 
   async function openRequest(id: number) {
-    setSelected(id); setChosen([]); setReviewed([]); setError(""); setBusy(true);
-    try { setCandidates(await getTransferCandidates(id)); }
+    setSelected(id); setChosen([]); setReviewed([]); setCandidates([]); setCandidateOffset(0); setCandidateTotal(0); setCandidateHasMore(false); setError(""); setBusy(true);
+    try {
+      const page = await getTransferCandidates(id, 0);
+      setCandidates(page.items); setCandidateOffset(page.items.length);
+      setCandidateTotal(page.total); setCandidateHasMore(page.has_more);
+    }
     catch (err: any) { setSelected(null); setError(err?.response?.data?.detail || "No se pudieron cargar los registros."); }
     finally { setBusy(false); }
   }
@@ -79,9 +90,22 @@ export default function PatientRecordTransfers() {
           : [],
         message: decision === "clarification" ? message : undefined,
       });
-      setSelected(null); setCandidates([]); setChosen([]); setReviewed([]); setMessage(""); await refresh();
+      setSelected(null); setCandidates([]); setChosen([]); setReviewed([]); setCandidateOffset(0); setCandidateTotal(0); setCandidateHasMore(false); setMessage(""); await refresh();
     } catch (err: any) { setError(err?.response?.data?.detail || "No se pudo procesar la decisión."); }
     finally { setBusy(false); }
+  }
+
+  async function loadMoreCandidates() {
+    if (selected === null || busy || !candidateHasMore) return;
+    setBusy(true); setError("");
+    try {
+      const page = await getTransferCandidates(selected, candidateOffset);
+      setCandidates(old => [...old, ...page.items]);
+      setCandidateOffset(candidateOffset + page.items.length);
+      setCandidateTotal(page.total); setCandidateHasMore(page.has_more);
+    } catch (err: any) {
+      setError(err?.response?.data?.detail || "No se pudieron cargar más registros.");
+    } finally { setBusy(false); }
   }
 
   const toggle = (key: string) => setChosen(old => old.includes(key) ? old.filter(x => x !== key) : [...old, key]);
@@ -145,9 +169,18 @@ export default function PatientRecordTransfers() {
             <button className="rounded border px-3 py-2" disabled={busy} onClick={() => void openRequest(r.id)}>Revisar registros</button>
           </div>)}
       </section>
+      <section className="space-y-3"><h2 className="text-lg font-medium">Expedientes recibidos para atención clínica</h2>
+        {clinicalImports.length === 0 ? <p className="text-sm text-muted-foreground">No hay registros importados en la clínica activa.</p> : clinicalImports.map(r =>
+          <details key={r.id} className="rounded border p-3 text-sm"><summary className="cursor-pointer font-medium">Paciente #{r.patient_id} · {r.source_resource_type} · red de origen #{r.source_tenant_id}</summary>
+            <p className="mt-2 text-xs text-muted-foreground">Registro de origen #{r.source_record_id} · importado {new Date(r.imported_at).toLocaleString()}</p>
+            <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words">{JSON.stringify(r.payload, null, 2)}</pre>
+            <p className="mt-2 break-all text-xs text-muted-foreground">SHA-256: {r.checksum_sha256}</p>
+            <p className="mt-1 text-xs text-muted-foreground">Procedencia: aprobación registrada de la red de origen. Consulta limitada a esta clínica.</p></details>)}
+      </section>
       {selected !== null && <section className="rounded-lg border p-4 space-y-3">
         <h2 className="text-lg font-medium">Selección autorizada · Solicitud #{selected}</h2>
         <p className="text-sm text-muted-foreground">Abre e inspecciona el contenido de cada registro antes de marcarlo. La selección queda habilitada después de abrir su vista previa y la aprobación se rechazará si el registro cambia después de esta revisión. Solo se copiarán los campos mostrados; los archivos binarios y adjuntos no se transfieren en esta versión.</p>
+        <p className="text-xs text-muted-foreground">Mostrando {candidates.length} de {candidateTotal} registros disponibles.</p>
         {candidates.length === 0 ? <p className="text-sm">No hay registros disponibles para seleccionar.</p> : candidates.map(c => {
           const key = c.resource_type + ":" + c.record_id;
           return <label key={key} className="flex gap-2 border-b py-2 text-sm">
@@ -166,6 +199,7 @@ export default function PatientRecordTransfers() {
             </span>
           </label>;
         })}
+        {candidateHasMore && <button type="button" disabled={busy} onClick={() => void loadMoreCandidates()} className="rounded border px-3 py-2">Cargar siguientes 100 registros</button>}
         <textarea className="w-full rounded border p-2" maxLength={1000} placeholder="Mensaje de aclaración (si procede)" value={message} onChange={e => setMessage(e.target.value)} />
         <div className="flex flex-wrap gap-2">
           <button disabled={busy || chosen.length === 0} onClick={() => void decide("approve")} className="rounded bg-primary px-3 py-2 text-white disabled:opacity-50">Aprobar seleccionados y copiar</button>
