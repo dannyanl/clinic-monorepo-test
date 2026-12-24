@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
-from sqlalchemy import Integer, and_, cast, or_
+from sqlalchemy import String, and_, cast, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -143,7 +143,7 @@ def list_pending_source_attachments(
     ).join(
         PatientDocument,
         and_(
-            PatientDocument.id == cast(PatientRecordTransferItem.source_record_id, Integer),
+            cast(PatientDocument.id, String) == PatientRecordTransferItem.source_record_id,
             PatientDocument.patient_id == PatientRecordTransferRequest.patient_id,
             PatientDocument.tenant_id == PatientRecordTransferRequest.source_tenant_id,
         ),
