@@ -158,7 +158,7 @@ def get_patient(patient_id: int, request: Request, db: Session = Depends(get_db)
     _guard_patient(p, me, db)
     log_phi(db, user_id=me.id, patient_id=p.id, action="read",
             resource="patient", resource_id=p.id, tenant_id=me.tenant_id, request=request)
-    return _to_out(p, include_clinical=(p.tenant_id == me.tenant_id))
+    return _to_out(p, include_clinical=_clinical_visible_in_active_clinic(p, me))
 
 
 @router.post("/", response_model=PatientOut, status_code=201,
