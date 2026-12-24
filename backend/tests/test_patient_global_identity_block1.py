@@ -190,6 +190,8 @@ def test_patient_can_opt_in_to_another_network_and_switch_active_clinic(client, 
     me = client.get("/api/v1/patients/me", headers=_auth(new_patient_token))
     assert me.status_code == 200, me.text
     assert me.json()["full_name"] == "Travelling Patient"
+    assert me.json()["allergies"] is None
+    assert me.json()["notes"] is None
 
     external_token = _login(client, external_email)
     listed = client.get(
