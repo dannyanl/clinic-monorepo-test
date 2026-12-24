@@ -240,7 +240,7 @@ def origin_inbox(db: Session = Depends(get_db), me: User = Depends(get_current_a
         if tenants:
             conditions.append(PatientRecordTransferRequest.source_tenant_id.in_(tenants))
         q = db.query(PatientRecordTransferRequest).filter(or_(*conditions))
-    rows = q.filter(PatientRecordTransferRequest.status.in_(["submitted", "under_review", "needs_clarification"])).order_by(PatientRecordTransferRequest.submitted_at.asc()).limit(200).all()
+    rows = q.filter(PatientRecordTransferRequest.status.in_(["submitted", "under_review", "needs_clarification", "approved_partially"])).order_by(PatientRecordTransferRequest.submitted_at.asc()).limit(200).all()
     return [{"id": r.id, "patient_id": r.patient_id, "source_tenant_id": r.source_tenant_id,
              "destination_tenant_id": r.destination_tenant_id, "status": r.status,
              "submitted_at": r.submitted_at.isoformat(), "expires_at": r.expires_at.isoformat()} for r in rows]
