@@ -157,6 +157,7 @@ def test_patient_can_opt_in_to_another_network_and_switch_active_clinic(client, 
         "allergies": "Home clinic only",
     })
     assert created.status_code == 201, created.text
+    patient_id = created.json()["id"]
 
     login = client.post("/api/v1/auth/login", json={
         "email": patient_email,
@@ -164,6 +165,9 @@ def test_patient_can_opt_in_to_another_network_and_switch_active_clinic(client, 
     })
     assert login.status_code == 200, login.text
     patient_token = login.json()["access_token"]
+    home_profile = client.get("/api/v1/patients/me", headers=_auth(patient_token))
+    assert home_profile.status_code == 200, home_profile.text
+    assert home_profile.json()["allergies"] == "Home clinic only"
 
     linked = client.post(
         f"/api/v1/patients/me/clinics/{external_id}",
@@ -197,6 +201,25 @@ def test_patient_can_opt_in_to_another_network_and_switch_active_clinic(client, 
     assert me.json()["full_name"] == "Travelling Patient"
     assert me.json()["allergies"] is None
     assert me.json()["notes"] is None
+
+    by_id = client.get(f"/api/v1/patients/{patient_id}", headers=_auth(new_patient_token))
+    assert by_id.status_code == 200, by_id.text
+    assert by_id.json()["allergies"] is None
+    assert by_id.json()["notes"] is None
+    assert by_id.json()["dni"] is None
+    assert by_id.json()["identity_country_code"] is None
+
+    patched = client.patch(
+        f"/api/v1/patients/{patient_id}",
+        headers=_auth(new_patient_token),
+        json={"full_name": "Travelling Patient Updated"},
+    )
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["full_name"] == "Travelling Patient Updated"
+    assert patched.json()["allergies"] is None
+    assert patched.json()["notes"] is None
+    assert patched.json()["dni"] is None
+    assert patched.json()["identity_country_code"] is None
 
     external_token = _login(client, external_email)
     listed = client.get(
