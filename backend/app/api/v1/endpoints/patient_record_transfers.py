@@ -37,7 +37,7 @@ TRANSFER_FIELDS = {
  "lab_order": {"status","priority","instructions","created_at"},
  "imaging_study": {"status","study_name","body_site","laterality","priority","instructions","scheduled_at","performed_at","estimated_duration_minutes","created_at"},
  "pathology_case": {"status","case_type","priority","clinical_history","received_at","created_at"},
- "patient_document": {"title","description","document_date","created_at"},
+ "patient_document": {"title","description","document_date","created_at","file_name","file_size","mime_type"},
  "lab_result": {"value_text","numeric_value","unit","reference_range","abnormal_flag","critical_flag","interpretation","status","verified_at","created_at"},
  "imaging_report": {"findings","impression","recommendations","status","signed_at","created_at"},
  "pathology_report": {"macroscopic_description","microscopic_description","diagnosis","comment","status","signed_at","created_at"},
