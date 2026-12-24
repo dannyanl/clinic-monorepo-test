@@ -70,3 +70,26 @@ class PatientTransferredRecord(Base):
         UniqueConstraint("transfer_item_id", name="uq_imported_transfer_item"),
         UniqueConstraint("destination_tenant_id", "source_tenant_id", "source_resource_type", "source_record_id", name="uq_imported_source_record_per_tenant"),
     )
+
+
+class PatientTransferredAttachment(Base):
+    """Private destination-owned copy of a source patient document attachment."""
+    __tablename__ = "patient_transferred_attachments"
+    id = Column(Integer, primary_key=True)
+    transferred_record_id = Column(Integer, ForeignKey("patient_transferred_records.id", ondelete="RESTRICT"), nullable=False, unique=True, index=True)
+    patient_id = Column(Integer, ForeignKey("patients.id", ondelete="RESTRICT"), nullable=False, index=True)
+    source_tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False)
+    destination_tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False, index=True)
+    source_document_id = Column(Integer, nullable=False)
+    storage_path = Column(String(700), nullable=False)
+    file_name = Column(String(255), nullable=False)
+    mime_type = Column(String(128), nullable=False)
+    file_size = Column(Integer, nullable=False)
+    checksum_sha256 = Column(String(64), nullable=False)
+    provenance_json = Column(Text, nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    __table_args__ = (
+        UniqueConstraint("destination_tenant_id", "source_tenant_id", "source_document_id",
+                         name="uq_transferred_attachment_source_per_destination"),
+        CheckConstraint("file_size > 0", name="ck_transferred_attachment_positive_size"),
+    )
