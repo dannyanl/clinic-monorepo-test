@@ -280,7 +280,14 @@ def available_records(request_id: int, request: Request, db: Session = Depends(g
     if row.status != "approved_partially":
         row.status = "under_review"
     db.commit()
-    records = _available(db, db.get(Patient, row.patient_id), db.get(Tenant, row.source_tenant_id))
+    imported_keys = {
+        (item.source_resource_type, item.source_record_id)
+        for item in db.query(PatientTransferredRecord).filter_by(request_id=row.id).all()
+    }
+    records = [
+        item for item in _available(db, db.get(Patient, row.patient_id), db.get(Tenant, row.source_tenant_id))
+        if (item["resource_type"], item["record_id"]) not in imported_keys
+    ]
     log_activity(db, user_id=me.id, action="patient.record_transfer.records_reviewed",
                  entity="patient_record_transfer_request", entity_id=row.id,
                  metadata={"candidate_count": len(records)}, request=request)
