@@ -498,11 +498,19 @@ def destination_clinical_imports(request: Request, offset: int = Query(0, ge=0),
     if not tenant or tenant.status != "active":
         raise HTTPException(403, "Destination clinic access denied")
     query = db.query(PatientTransferredRecord).join(
+        Patient, Patient.id == PatientTransferredRecord.patient_id,
+    ).join(
+        User, User.id == Patient.user_id,
+    ).join(
         PatientClinicMembership,
         (PatientClinicMembership.patient_id == PatientTransferredRecord.patient_id)
         & (PatientClinicMembership.tenant_id == tenant_id)
         & (PatientClinicMembership.status == "active"),
-    ).filter(PatientTransferredRecord.destination_tenant_id == tenant_id)
+    ).filter(
+        PatientTransferredRecord.destination_tenant_id == tenant_id,
+        Patient.deleted_at.is_(None),
+        User.deleted_at.is_(None),
+    )
     if me.role == Role.DOCTOR:
         doctor = db.query(Doctor).filter(Doctor.user_id == me.id, Doctor.tenant_id == tenant_id).first()
         if not doctor:
