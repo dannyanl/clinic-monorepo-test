@@ -59,7 +59,10 @@ def test_postgres_migrations_reach_current_head():
         ).scalar_one()
         assert revision == "0059_patient_transfer_attachments"
 
-        attachment_columns = {column["name"] for column in inspect(db.get_bind()).get_columns("patient_transferred_attachments")}\n        assert {"transferred_record_id", "patient_id", "source_tenant_id", "destination_tenant_id", "source_document_id", "storage_path", "file_name", "mime_type", "file_size", "checksum_sha256", "provenance_json"} <= attachment_columns\n\n        pharmacy_columns = {
+        attachment_columns = {column["name"] for column in inspect(db.get_bind()).get_columns("patient_transferred_attachments")}
+        assert {"transferred_record_id", "patient_id", "source_tenant_id", "destination_tenant_id", "source_document_id", "storage_path", "file_name", "mime_type", "file_size", "checksum_sha256", "provenance_json"} <= attachment_columns
+
+        pharmacy_columns = {
             column["name"]
             for column in inspect(db.get_bind()).get_columns("pharmacy_products")
         }
