@@ -192,7 +192,7 @@ export default function PatientRecordTransfers() {
             <textarea className="mt-1 w-full rounded border p-2" maxLength={1000} value={reason} onChange={e => setReason(e.target.value)} />
           </label>
           <label className="flex gap-2 text-sm items-start"><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} />
-            Confirmo que solicito esta transferencia y autorizo que la administración de origen revise la solicitud. Entiendo que solo se copiarán los registros que esa administración apruebe.</label>
+            Confirmo que solicito esta transferencia y autorizo que la administración de origen revise la solicitud. Entiendo que solo se copiarán los registros y archivos médicos que esa administración seleccione y apruebe expresamente.</label>
           <button disabled={busy || !consent || !destination} className="rounded bg-primary px-4 py-2 text-white disabled:opacity-50">Enviar solicitud</button>
         </form>
       </section>
