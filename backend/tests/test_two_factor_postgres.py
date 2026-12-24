@@ -57,7 +57,7 @@ def test_postgres_migrations_reach_current_head():
         revision = db.execute(
             text("SELECT version_num FROM alembic_version")
         ).scalar_one()
-        assert revision == "0059_patient_transfer_attachments"
+        assert revision == "0059_patient_transfer_files"
 
         attachment_columns = {column["name"] for column in inspect(db.get_bind()).get_columns("patient_transferred_attachments")}
         assert {"transferred_record_id", "patient_id", "source_tenant_id", "destination_tenant_id", "source_document_id", "storage_path", "file_name", "mime_type", "file_size", "checksum_sha256", "provenance_json"} <= attachment_columns
