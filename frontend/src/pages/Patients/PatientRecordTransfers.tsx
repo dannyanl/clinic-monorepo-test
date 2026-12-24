@@ -71,7 +71,8 @@ export default function PatientRecordTransfers() {
         decision,
         selections: decision === "approve"
           ? candidates.filter(c => chosen.includes(c.resource_type + ":" + c.record_id))
-              .map(c => ({ resource_type: c.resource_type, record_id: c.record_id }))
+              .map(c => ({ resource_type: c.resource_type, record_id: c.record_id,
+                preview_checksum: c.preview_checksum }))
           : [],
         message: decision === "clarification" ? message : undefined,
       });
@@ -134,12 +135,19 @@ export default function PatientRecordTransfers() {
       </section>
       {selected !== null && <section className="rounded-lg border p-4 space-y-3">
         <h2 className="text-lg font-medium">Selección autorizada · Solicitud #{selected}</h2>
-        <p className="text-sm text-muted-foreground">Marca únicamente los elementos que autorizas copiar. Los archivos binarios y adjuntos no se transfieren en esta versión.</p>
+        <p className="text-sm text-muted-foreground">Abre e inspecciona el contenido completo de cada registro antes de marcarlo. La aprobación se rechazará si el registro cambia después de esta revisión. Solo se copiarán los campos mostrados; los archivos binarios y adjuntos no se transfieren en esta versión.</p>
         {candidates.length === 0 ? <p className="text-sm">No hay registros disponibles para seleccionar.</p> : candidates.map(c => {
           const key = c.resource_type + ":" + c.record_id;
           return <label key={key} className="flex gap-2 border-b py-2 text-sm">
             <input type="checkbox" checked={chosen.includes(key)} onChange={() => toggle(key)} />
-            <span><strong>{c.resource_type}</strong> #{c.record_id} — {c.summary} {c.recorded_at ? "· " + c.recorded_at : ""}</span>
+            <span className="min-w-0 flex-1">
+              <strong>{c.resource_type}</strong> #{c.record_id} — {c.summary} {c.recorded_at ? "· " + c.recorded_at : ""}
+              <details className="mt-2 rounded border p-2">
+                <summary className="cursor-pointer font-medium">Inspeccionar contenido clínico que se copiará</summary>
+                <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words text-xs">{JSON.stringify(c.preview, null, 2)}</pre>
+                <p className="mt-2 break-all text-xs text-muted-foreground">Huella de revisión: {c.preview_checksum}</p>
+              </details>
+            </span>
           </label>;
         })}
         <textarea className="w-full rounded border p-2" maxLength={1000} placeholder="Mensaje de aclaración (si procede)" value={message} onChange={e => setMessage(e.target.value)} />
