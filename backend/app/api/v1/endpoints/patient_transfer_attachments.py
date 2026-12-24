@@ -11,7 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.v1.dependencies.auth import get_current_active_user, require_permission
-from app.api.v1.endpoints.patient_record_transfers import _origin_request
+from app.api.v1.endpoints.patient_record_transfers import _origin_request, _snapshot_payload
 from app.config.settings import settings
 from app.core.audit import log_activity
 from app.core.permissions import Role
@@ -143,6 +143,10 @@ def approve_and_copy_attachment(
     if not item or not imported_record:
         raise HTTPException(403, "The document metadata has not been explicitly approved for this transfer")
 
+    reviewed_payload, _serialized, current_review_checksum = _snapshot_payload(document, "patient_document")
+    if not item.source_checksum or not hmac.compare_digest(current_review_checksum, item.source_checksum):
+        raise HTTPException(409, "The source attachment changed after review; reload and approve it again")
+
     existing = db.query(PatientTransferredAttachment).filter_by(
         destination_tenant_id=transfer.destination_tenant_id,
         source_tenant_id=transfer.source_tenant_id,
@@ -169,6 +173,9 @@ def approve_and_copy_attachment(
     try:
         payload = _read_document(document)
         digest = hashlib.sha256(payload).hexdigest()
+        reviewed_binary_digest = reviewed_payload.get("attachment_sha256")
+        if not isinstance(reviewed_binary_digest, str) or not hmac.compare_digest(digest, reviewed_binary_digest):
+            raise HTTPException(409, "The source attachment bytes changed after review")
         stored_path, stored_size = save_bytes(
             payload,
             subdir=f"tenant_{destination.id}/patient_{transfer.patient_id}/transferred_attachments",
