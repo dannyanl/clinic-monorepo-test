@@ -114,7 +114,7 @@ export default function AppLayout() {
   ];
 
   const ADMIN_NAV: NavItemDef[] = [
-    { to: "/network/record-transfers", labelKey: "nav.record_transfers", icon: Globe, roles: ["superadmin","admin","doctor","receptionist","nurse","pharmacist"] },
+    { to: "/network/record-transfers", labelKey: "nav.record_transfers", icon: Globe, roles: ["superadmin","admin","doctor"] },
     { to: "/admin",           labelKey: "nav.admin",          icon: ShieldCheck,      roles: ["admin"], resource: "admin" },
     { to: "/billing",         labelKey: "nav.billing",        icon: CreditCard,       roles: ["admin"], resource: "admin" },
     { to: "/admin/phi-logs",  labelKey: "nav.phi_audit",      icon: FileSearch,       roles: ["admin"], resource: "admin" },
