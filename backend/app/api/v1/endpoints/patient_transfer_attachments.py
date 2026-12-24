@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
-from sqlalchemy import or_
+from sqlalchemy import Integer, and_, cast, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -22,7 +22,7 @@ from app.models import (
     Appointment, Doctor, MedicalRecord, Patient, PatientClinicMembership,
     PatientDocument, PatientRecordTransferItem,
     PatientTransferredAttachment, PatientTransferredRecord, PHIAccessLog,
-    Tenant, User,
+    Tenant, TenantNetworkAdmin, User,
 )
 from app.services.medical_file_validation import validate_medical_upload
 from app.services.storage_service import delete_stored_file, read_stored_file, save_bytes
@@ -109,6 +109,101 @@ def _destination_scope(db: Session, user: User, patient_id: int, tenant_id: int)
         if not record_patient and not appointment_patient:
             raise HTTPException(403, "Access denied to this patient's transferred attachments")
     return patient
+
+
+@router.get("/origin/pending-attachments")
+def list_pending_source_attachments(
+    request: Request,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=100),
+    db: Session = Depends(get_db),
+    me: User = Depends(get_current_active_user),
+):
+    """List approved patient-document binaries that still need a destination copy."""
+    grants = db.query(TenantNetworkAdmin).filter_by(user_id=me.id, is_active=True).all()
+    if not grants:
+        raise HTTPException(403, "Explicit source-network or source-clinic grant required")
+    networks = [grant.network_id for grant in grants if grant.network_id is not None]
+    tenants = [grant.tenant_id for grant in grants if grant.tenant_id is not None]
+    scopes = []
+    if networks:
+        scopes.append(PatientRecordTransferRequest.source_network_id.in_(networks))
+    if tenants:
+        scopes.append(PatientRecordTransferRequest.source_tenant_id.in_(tenants))
+    if not scopes:
+        raise HTTPException(403, "Explicit source-network or source-clinic grant required")
+
+    query = db.query(
+        PatientRecordTransferRequest,
+        PatientRecordTransferItem,
+        PatientDocument,
+    ).join(
+        PatientRecordTransferItem,
+        PatientRecordTransferItem.request_id == PatientRecordTransferRequest.id,
+    ).join(
+        PatientDocument,
+        and_(
+            PatientDocument.id == cast(PatientRecordTransferItem.source_record_id, Integer),
+            PatientDocument.patient_id == PatientRecordTransferRequest.patient_id,
+            PatientDocument.tenant_id == PatientRecordTransferRequest.source_tenant_id,
+        ),
+    ).join(
+        PatientTransferredRecord,
+        and_(
+            PatientTransferredRecord.request_id == PatientRecordTransferRequest.id,
+            PatientTransferredRecord.patient_id == PatientRecordTransferRequest.patient_id,
+            PatientTransferredRecord.destination_tenant_id == PatientRecordTransferRequest.destination_tenant_id,
+            PatientTransferredRecord.source_tenant_id == PatientRecordTransferRequest.source_tenant_id,
+            PatientTransferredRecord.source_resource_type == "patient_document",
+            PatientTransferredRecord.source_record_id == PatientRecordTransferItem.source_record_id,
+        ),
+    ).outerjoin(
+        PatientTransferredAttachment,
+        and_(
+            PatientTransferredAttachment.destination_tenant_id == PatientRecordTransferRequest.destination_tenant_id,
+            PatientTransferredAttachment.source_tenant_id == PatientRecordTransferRequest.source_tenant_id,
+            PatientTransferredAttachment.source_document_id == PatientDocument.id,
+        ),
+    ).filter(
+        or_(*scopes),
+        PatientRecordTransferItem.resource_type == "patient_document",
+        PatientRecordTransferItem.approved.is_(True),
+        PatientTransferredAttachment.id.is_(None),
+        PatientRecordTransferRequest.status.in_(["approved_partially", "transferred"]),
+        PatientRecordTransferRequest.expires_at > datetime.now(timezone.utc),
+    )
+    total = query.count()
+    rows = query.order_by(
+        PatientRecordTransferRequest.submitted_at.asc(),
+        PatientRecordTransferItem.id.asc(),
+    ).offset(offset).limit(limit).all()
+    for transfer, item, document in rows:
+        db.add(PHIAccessLog(
+            tenant_id=transfer.source_tenant_id,
+            user_id=me.id,
+            patient_id=transfer.patient_id,
+            action="read",
+            resource="transfer_attachment_pending",
+            resource_id=document.id,
+            ip=(request.client.host if request.client else None),
+            user_agent=request.headers.get("user-agent"),
+        ))
+    if rows:
+        db.commit()
+    return {
+        "items": [{
+            "request_id": transfer.id,
+            "document_id": document.id,
+            "patient_id": transfer.patient_id,
+            "destination_tenant_id": transfer.destination_tenant_id,
+            "file_name": _safe_name(document.file_name),
+            "mime_type": document.mime_type,
+            "file_size": document.file_size,
+            "source_tenant_id": transfer.source_tenant_id,
+        } for transfer, _item, document in rows],
+        "offset": offset, "limit": limit, "total": total,
+        "has_more": offset + len(rows) < total,
+    }
 
 
 @router.post("/origin/{request_id}/attachments/{document_id}/approve", status_code=201)
