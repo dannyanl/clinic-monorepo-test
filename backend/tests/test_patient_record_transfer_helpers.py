@@ -68,3 +68,48 @@ def test_untransferred_request_can_be_rejected_or_clarified():
 def test_terminal_transfer_request_cannot_be_changed():
     row = SimpleNamespace(status="transferred")
     assert _decision_allowed(row, "approve", True) is False
+
+
+def test_network_admin_grant_is_limited_to_its_exact_network_scope():
+    from uuid import uuid4
+    from app.database.database import SessionLocal
+    from app.models import Tenant, TenantNetwork, TenantNetworkAdmin, User
+    from app.api.v1.endpoints.patient_record_transfers import _is_admin
+
+    db = SessionLocal()
+    created_ids = {"tenants": [], "networks": [], "grants": []}
+    try:
+        user = db.query(User).filter(User.role != "superadmin").first()
+        assert user is not None
+        network_a = TenantNetwork(name=f"transfer-a-{uuid4().hex[:8]}")
+        network_b = TenantNetwork(name=f"transfer-b-{uuid4().hex[:8]}")
+        db.add_all([network_a, network_b])
+        db.flush()
+        clinic_a = Tenant(slug=f"transfer-a-{uuid4().hex[:8]}", name="Transfer A",
+                          plan="starter", status="active", network_id=network_a.id)
+        clinic_b = Tenant(slug=f"transfer-b-{uuid4().hex[:8]}", name="Transfer B",
+                          plan="starter", status="active", network_id=network_b.id)
+        db.add_all([clinic_a, clinic_b])
+        db.flush()
+        grant = TenantNetworkAdmin(user_id=user.id, network_id=network_a.id, tenant_id=None, is_active=True)
+        db.add(grant)
+        db.commit()
+        created_ids = {"tenants": [clinic_a.id, clinic_b.id],
+                       "networks": [network_a.id, network_b.id], "grants": [grant.id]}
+        assert _is_admin(db, user, clinic_a) is True
+        assert _is_admin(db, user, clinic_b) is False
+    finally:
+        for grant_id in created_ids["grants"]:
+            row = db.get(TenantNetworkAdmin, grant_id)
+            if row:
+                db.delete(row)
+        for tenant_id in created_ids["tenants"]:
+            row = db.get(Tenant, tenant_id)
+            if row:
+                db.delete(row)
+        for network_id in created_ids["networks"]:
+            row = db.get(TenantNetwork, network_id)
+            if row:
+                db.delete(row)
+        db.commit()
+        db.close()
