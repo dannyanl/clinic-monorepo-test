@@ -42,16 +42,17 @@ export default function PatientRecordTransfers() {
       if (failed) setError(failed.reason?.response?.data?.detail || "No se pudo cargar la información de transferencias.");
       return;
     }
-    try {
-      const [requests, received] = await Promise.all([getTransferInbox(), getClinicalImportedRecords()]);
-      setInbox(requests); setClinicalImports(received);
-    }
-    catch (err: any) {
+    const results = await Promise.allSettled([getTransferInbox(), getClinicalImportedRecords()]);
+    if (results[0].status === "fulfilled") setInbox(results[0].value);
+    else {
       setInbox([]);
+      const err = results[0].reason;
       setError(err?.response?.status === 403
         ? "Tu cuenta no tiene autorización administrativa sobre la red de origen de estas solicitudes."
         : err?.response?.data?.detail || "No se pudo cargar la bandeja de transferencias.");
     }
+    if (results[1].status === "fulfilled") setClinicalImports(results[1].value);
+    else setClinicalImports([]);
   }
 
   useEffect(() => { void refresh(); }, [isPatient]);
