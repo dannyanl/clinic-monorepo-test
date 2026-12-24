@@ -106,6 +106,16 @@ def _json(v):
         return str(v)
     return v
 
+
+def _as_utc(value):
+    """Normalize database datetimes (including SQLite naive values) to UTC."""
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
 def _snapshot(record, kind=None):
     kind = kind or next((k for k, model in DIRECT.items() if isinstance(record, model)), None)
     if kind is None:
@@ -113,6 +123,12 @@ def _snapshot(record, kind=None):
     allowed = TRANSFER_FIELDS.get(kind, set())
     return {name: _json(getattr(record, name)) for name in sorted(allowed)
             if hasattr(record, name) and getattr(record, name) is not None}
+
+def _snapshot_payload(record, kind):
+    payload = _snapshot(record, kind)
+    serialized = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return payload, serialized, hashlib.sha256(serialized.encode("utf-8")).hexdigest()
+
 
 def _has_imported_items(db, row):
     return db.query(PatientTransferredRecord.id).filter_by(request_id=row.id).first() is not None
@@ -156,17 +172,19 @@ def _available(db, patient, source):
         elif model is MedicalRecord and patient.tenant_id != source.id:
             continue
         for rec in q.order_by(model.id.desc()).limit(250).all():
-            data = _snapshot(rec, kind)
+            data, serialized, digest = _snapshot_payload(rec, kind)
             summary = data.get("title") or data.get("study_name") or data.get("procedure_name") or data.get("chief_complaint") or data.get("encounter_type") or kind
             out.append({"resource_type": kind, "record_id": str(rec.id), "summary": str(summary)[:180],
-                        "recorded_at": data.get("created_at") or data.get("started_at") or data.get("admitted_at")})
+                        "recorded_at": data.get("created_at") or data.get("started_at") or data.get("admitted_at"),
+                        "preview": data, "preview_checksum": digest})
     for kind, (model, parent, fk) in NESTED.items():
         q = db.query(model).join(parent, getattr(model, fk) == parent.id).filter(
             parent.patient_id == patient.id, parent.tenant_id == source.id)
         for rec in q.order_by(model.id.desc()).limit(250).all():
-            data = _snapshot(rec, kind)
-            out.append({"resource_type": kind, "record_id": str(rec.id), "summary": kind,
-                        "recorded_at": data.get("created_at")})
+            data, serialized, digest = _snapshot_payload(rec, kind)
+            summary = data.get("diagnosis") or data.get("impression") or data.get("interpretation") or data.get("value_text") or kind
+            out.append({"resource_type": kind, "record_id": str(rec.id), "summary": str(summary)[:180],
+                        "recorded_at": data.get("created_at"), "preview": data, "preview_checksum": digest})
     return out[:1000]
 
 @router.post("/requests", status_code=201)
@@ -274,7 +292,7 @@ def available_records(request_id: int, request: Request, db: Session = Depends(g
     row = _origin_request(db, request_id, me)
     if row.status not in {"submitted", "under_review", "needs_clarification", "approved_partially"}:
         raise HTTPException(409, "Request is no longer reviewable")
-    if row.expires_at <= datetime.now(timezone.utc):
+    if _as_utc(row.expires_at) <= datetime.now(timezone.utc):
         row.status = "expired"; db.commit()
         raise HTTPException(410, "Request expired")
     if row.status != "approved_partially":
@@ -344,8 +362,12 @@ def decide(request_id: int, payload: TransferDecisionIn, request: Request,
         rec = _find_record(db, kind, int(rid), patient, source)
         if not rec:
             raise HTTPException(404, "Selected record not found in source clinic")
-        data = json.dumps(_snapshot(rec, kind), sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-        digest = hashlib.sha256(data.encode("utf-8")).hexdigest()
+        _, data, digest = _snapshot_payload(rec, kind)
+        reviewed_checksum = selection.get("preview_checksum")
+        if not isinstance(reviewed_checksum, str) or not reviewed_checksum:
+            raise HTTPException(422, "The reviewed record checksum is required")
+        if not hashlib.compare_digest(digest, reviewed_checksum):
+            raise HTTPException(409, "The clinical record changed after review. Reload the candidates before approving it.")
         item = db.query(PatientRecordTransferItem).filter_by(
             request_id=row.id, resource_type=kind, source_record_id=rid).with_for_update().first()
         if item and item.approved:
