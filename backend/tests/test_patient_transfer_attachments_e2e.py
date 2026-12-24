@@ -64,13 +64,16 @@ def test_source_approved_attachment_is_copied_and_downloaded_only_in_destination
             file_name="synthetic-referral.pdf", file_size=len(binary),
             mime_type="application/pdf",
         )
-        db.add_all([
-            destination_admin,
-            document,
-            TenantNetworkAdmin(
+        db.add_all([destination_admin, document])
+        existing_grant = db.query(TenantNetworkAdmin).filter_by(
+            user_id=owner.id, network_id=None, tenant_id=source.id
+        ).first()
+        if existing_grant:
+            existing_grant.is_active = True
+        else:
+            db.add(TenantNetworkAdmin(
                 user_id=owner.id, network_id=None, tenant_id=source.id, is_active=True,
-            ),
-        ])
+            ))
         db.commit()
         destination_id = destination.id
         source_id = source.id
