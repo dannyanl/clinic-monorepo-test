@@ -360,6 +360,13 @@ def available_records(request_id: int, request: Request, offset: int = Query(0, 
     source, destination = db.get(Tenant, row.source_tenant_id), db.get(Tenant, row.destination_tenant_id)
     patient = db.get(Patient, row.patient_id)
     page, total = _available_page(db, patient, source, destination, offset, limit)
+    for kind in {item["resource_type"] for item in page}:
+        log_phi_batch(db, user_id=me.id, action="read",
+                      resource=f"transfer_candidate_{kind}",
+                      accesses=[{"patient_id": row.patient_id, "tenant_id": source.id,
+                                 "resource_id": int(item["record_id"])}
+                                for item in page if item["resource_type"] == kind],
+                      request=request)
     log_activity(db, user_id=me.id, action="patient.record_transfer.records_reviewed",
                  entity="patient_record_transfer_request", entity_id=row.id,
                  metadata={"candidate_count": len(page), "offset": offset, "total": total}, request=request)
@@ -405,6 +412,7 @@ def decide(request_id: int, payload: TransferDecisionIn, request: Request,
     if not source_membership or not destination_membership:
         raise HTTPException(409, "Patient clinic membership changed; request cannot be approved")
     seen, count = set(), 0
+    audit_accesses = []
     imported_keys = _destination_import_keys(db, dest.id, source.id, row.patient_id)
     for selection in payload.selections:
         kind, rid = str(selection.get("resource_type", "")), str(selection.get("record_id", ""))
@@ -441,6 +449,7 @@ def decide(request_id: int, payload: TransferDecisionIn, request: Request,
             source_record_id=rid, payload_json=data, checksum_sha256=digest, approved_by_id=me.id,
             approved_at=now, provenance_json=json.dumps(provenance, sort_keys=True)))
         imported_keys.add((kind, rid))
+        audit_accesses.append((kind, int(rid)))
         count += 1
     candidate_keys = _candidate_keys(db, patient, source)
     row.status = _next_transfer_status(candidate_keys, imported_keys)
@@ -450,6 +459,12 @@ def decide(request_id: int, payload: TransferDecisionIn, request: Request,
     except IntegrityError:
         db.rollback()
         raise HTTPException(409, "A selected record was imported by another approved transfer. Reload the candidates and review the remaining records.")
+    for kind in {resource_type for resource_type, _record_id in audit_accesses}:
+        log_phi_batch(db, user_id=me.id, action="export",
+                      resource=f"transfer_export_{kind}",
+                      accesses=[{"patient_id": row.patient_id, "tenant_id": source.id, "resource_id": record_id}
+                                for resource_type, record_id in audit_accesses if resource_type == kind],
+                      request=request)
     log_activity(db, user_id=me.id, action="patient.record_transfer.approved_and_imported",
                  entity="patient_record_transfer_request", entity_id=row.id,
                  metadata={"approved_item_count": count, "destination_tenant_id": dest.id}, request=request)
