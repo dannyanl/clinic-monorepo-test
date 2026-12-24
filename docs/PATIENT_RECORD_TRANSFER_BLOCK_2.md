@@ -1,6 +1,6 @@
 # Patient record transfer — Block 2
 
-The patient initiates a request from an active source clinic and explicitly confirms consent. Same-network transfers are rejected because clinic memberships already provide the intended identity scope. Consent does not release records.
+The patient initiates a request from an active source clinic and explicitly confirms consent. The patient must already have an active membership in the destination clinic; linking alone never transfers records. Same-network transfers are rejected because clinic memberships already provide the intended identity scope. Consent does not release records.
 
 A platform superadmin separately grants a network administrator scope (network-wide) or standalone-clinic administrator scope. Only that source-side administrator can inspect the request and candidate records. The reviewer selects exact resource types and record IDs; the API revalidates patient and source-tenant ownership at approval time.
 
