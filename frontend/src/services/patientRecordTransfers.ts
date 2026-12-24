@@ -1,5 +1,16 @@
 import { api } from "./api";
 
+export type PatientClinic = {
+  tenant_id: number;
+  tenant_slug: string;
+  tenant_name: string;
+  network_id: number | null;
+  status: string;
+  source: string;
+  is_primary: boolean;
+  is_active: boolean;
+};
+
 export type TransferCandidate = {
   resource_type: string;
   record_id: string;
@@ -10,6 +21,11 @@ export type TransferCandidate = {
 };
 export type TransferRequest = { id: number; patient_id?: number; source_tenant_id: number; destination_tenant_id: number; status: string; submitted_at: string; expires_at: string; clarification_message?: string | null };
 export type ImportedRecord = { id: number; source_tenant_id: number; source_resource_type: string; source_record_id: string; payload: Record<string, unknown>; checksum_sha256: string; provenance: Record<string, unknown>; imported_at: string };
+
+export async function getMyClinics(): Promise<PatientClinic[]> {
+  const { data } = await api.get("/patients/me/clinics");
+  return data;
+}
 
 export async function createRecordTransfer(input: { destination_tenant_id: number; reason?: string; consent_confirmed: boolean; idempotency_key: string }) {
   const { data } = await api.post("/patient-record-transfers/requests", input);
