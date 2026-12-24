@@ -216,7 +216,7 @@ def create_patient(payload: PatientCreate, request: Request, db: Session = Depen
     db.add(user); db.flush()
     p = Patient(
         user_id=user.id, tenant_id=me.tenant_id,
-        dni=payload.dni,
+        dni=payload.dni.strip() if payload.dni else None,
         country_code=payload.country_code.strip().upper() if payload.country_code else None,
         identity_country_code=payload.identity_country_code.strip().upper() if payload.identity_country_code else None,
         birth_date=payload.birth_date,
