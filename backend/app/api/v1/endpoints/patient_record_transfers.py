@@ -320,7 +320,7 @@ def decide(request_id: int, payload: TransferDecisionIn, request: Request,
     if not _decision_allowed(row, payload.decision, has_imports):
         raise HTTPException(409, "Request state does not allow this decision")
     now = datetime.now(timezone.utc)
-    if row.expires_at <= now:
+    if _as_utc(row.expires_at) <= now:
         row.status = "expired"; db.commit()
         raise HTTPException(410, "Request expired")
     if payload.decision == "clarification":
