@@ -135,10 +135,11 @@ def _has_imported_items(db, row):
     return db.query(PatientTransferredRecord.id).filter_by(request_id=row.id).first() is not None
 
 
-def _destination_import_keys(db, destination_tenant_id, source_tenant_id):
+def _destination_import_keys(db, destination_tenant_id, source_tenant_id, patient_id):
     rows = db.query(PatientTransferredRecord.source_resource_type,
                     PatientTransferredRecord.source_record_id).filter_by(
-        destination_tenant_id=destination_tenant_id, source_tenant_id=source_tenant_id
+        destination_tenant_id=destination_tenant_id, source_tenant_id=source_tenant_id,
+        patient_id=patient_id
     ).all()
     return {(kind, record_id) for kind, record_id in rows}
 
@@ -309,7 +310,7 @@ def available_records(request_id: int, request: Request, offset: int = Query(0, 
         row.status = "under_review"
     db.commit()
     source, destination = db.get(Tenant, row.source_tenant_id), db.get(Tenant, row.destination_tenant_id)
-    imported_keys = _destination_import_keys(db, destination.id, source.id)
+    imported_keys = _destination_import_keys(db, destination.id, source.id, row.patient_id)
     records = [
         item for item in _available(db, db.get(Patient, row.patient_id), source)
         if (item["resource_type"], item["record_id"]) not in imported_keys
@@ -360,7 +361,7 @@ def decide(request_id: int, payload: TransferDecisionIn, request: Request,
     if not source_membership or not destination_membership:
         raise HTTPException(409, "Patient clinic membership changed; request cannot be approved")
     seen, count = set(), 0
-    imported_keys = _destination_import_keys(db, dest.id, source.id)
+    imported_keys = _destination_import_keys(db, dest.id, source.id, row.patient_id)
     for selection in payload.selections:
         kind, rid = str(selection.get("resource_type", "")), str(selection.get("record_id", ""))
         if (kind, rid) in seen or not rid.isdigit():
@@ -405,20 +406,6 @@ def decide(request_id: int, payload: TransferDecisionIn, request: Request,
                  entity="patient_record_transfer_request", entity_id=row.id,
                  metadata={"approved_item_count": count, "destination_tenant_id": dest.id}, request=request)
     return {"id": row.id, "status": row.status, "transferred_records": count}
-
-def _serialize_imports(rows, me, tenant_id, request=None):
-    for imported in rows:
-        actual = hashlib.sha256(imported.payload_json.encode("utf-8")).hexdigest()
-        if not hmac.compare_digest(actual, imported.checksum_sha256):
-            raise HTTPException(500, "Imported record integrity verification failed")
-    log_activity(db=None, user_id=me.id, action="patient.record_transfer.imports_accessed",
-                 entity="patient_transferred_record", metadata={"count": len(rows), "destination_tenant_id": tenant_id},
-                 request=request)
-    return [{"id": r.id, "source_tenant_id": r.source_tenant_id, "source_resource_type": r.source_resource_type,
-             "source_record_id": r.source_record_id, "payload": json.loads(r.payload_json),
-             "checksum_sha256": r.checksum_sha256, "provenance": json.loads(r.provenance_json),
-             "imported_at": r.imported_at.isoformat()} for r in rows]
-
 
 @router.get("/destination/imports")
 def destination_imports(request: Request, db: Session = Depends(get_db), me: User = Depends(get_current_active_user)):
