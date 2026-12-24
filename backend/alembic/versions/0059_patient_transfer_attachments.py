@@ -2,7 +2,7 @@
 from alembic import op
 import sqlalchemy as sa
 
-revision = "0059_patient_transfer_attachments"
+revision = "0059_patient_transfer_files"
 down_revision = "0058_network_admin_grant_unique"
 branch_labels = None
 depends_on = None
