@@ -7,6 +7,7 @@ from decimal import Decimal
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import or_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.v1.dependencies.auth import get_current_active_user
@@ -199,7 +200,18 @@ def create_request(payload: TransferRequestIn, request: Request, db: Session = D
         reason=payload.reason, patient_consent_at=now, expires_at=now + timedelta(days=EXPIRY_DAYS),
         idempotency_key=payload.idempotency_key)
     db.add(row)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        existing = db.query(PatientRecordTransferRequest).filter_by(
+            patient_id=patient.id, idempotency_key=payload.idempotency_key
+        ).first()
+        if not existing:
+            raise
+        if existing.source_tenant_id != source.id or existing.destination_tenant_id != dest.id:
+            raise HTTPException(409, "Idempotency key was already used for a different transfer")
+        return {"id": existing.id, "status": existing.status, "expires_at": existing.expires_at.isoformat()}
     log_activity(db, user_id=me.id, action="patient.record_transfer.submitted", entity="patient_record_transfer_request",
                  entity_id=row.id, metadata={"source_tenant_id": source.id, "destination_tenant_id": dest.id}, request=request)
     db.refresh(row)
@@ -210,10 +222,12 @@ def create_request(payload: TransferRequestIn, request: Request, db: Session = D
 def cancel_request(request_id: int, request: Request, db: Session = Depends(get_db),
                    me: User = Depends(get_current_active_user)):
     patient = _patient(db, me)
-    row = db.query(PatientRecordTransferRequest).filter_by(id=request_id, patient_id=patient.id).first()
+    row = db.query(PatientRecordTransferRequest).filter_by(
+        id=request_id, patient_id=patient.id
+    ).with_for_update().first()
     if not row:
         raise HTTPException(404, "Transfer request not found")
-    if row.status not in {"submitted", "under_review", "needs_clarification"}:
+    if row.status not in {"submitted", "under_review", "needs_clarification"} or _has_imported_items(db, row):
         raise HTTPException(409, "This request can no longer be cancelled")
     row.status = "cancelled"
     db.commit()
