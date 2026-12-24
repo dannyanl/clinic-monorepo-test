@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, CheckConstraint, Column, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import Boolean, CheckConstraint, Column, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, func, text
 from app.database.database import Base
 
 class TenantNetworkAdmin(Base):
@@ -12,6 +12,8 @@ class TenantNetworkAdmin(Base):
     __table_args__ = (
         CheckConstraint("(network_id IS NOT NULL AND tenant_id IS NULL) OR (network_id IS NULL AND tenant_id IS NOT NULL)", name="ck_network_admin_exact_scope"),
         UniqueConstraint("network_id", "tenant_id", "user_id", name="uq_network_admin_scope_user"),
+        Index("uq_network_admin_network_user", "network_id", "user_id", unique=True, postgresql_where=text("network_id IS NOT NULL"), sqlite_where=text("network_id IS NOT NULL")),
+        Index("uq_network_admin_tenant_user", "tenant_id", "user_id", unique=True, postgresql_where=text("tenant_id IS NOT NULL"), sqlite_where=text("tenant_id IS NOT NULL")),
     )
 
 class PatientRecordTransferRequest(Base):
