@@ -123,6 +123,7 @@ export default function AppLayout() {
 
   const SUPERADMIN_NAV: NavItemDef[] = [
     { to: "/superadmin",      labelKey: "nav.superadmin",     icon: Globe,            roles: ["superadmin"], resource: "admin" },
+    { to: "/network/record-transfers", labelKey: "nav.record_transfers", icon: Globe, roles: ["superadmin"] },
   ] as const as NavItemDef[];
 
   const ACCOUNT_NAV = [
