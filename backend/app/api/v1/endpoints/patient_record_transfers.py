@@ -321,8 +321,16 @@ def decide(request_id: int, payload: TransferDecisionIn, request: Request,
     if not payload.selections:
         raise HTTPException(422, "At least one explicitly selected record is required")
     patient, source, dest = db.get(Patient, row.patient_id), db.get(Tenant, row.source_tenant_id), db.get(Tenant, row.destination_tenant_id)
-    if not source or not dest or _same_network(source, dest):
+    if not source or source.status != "active" or not dest or dest.status != "active" or _same_network(source, dest):
         raise HTTPException(409, "Network relationship changed; request cannot be approved")
+    source_membership = db.query(PatientClinicMembership).filter_by(
+        patient_id=row.patient_id, tenant_id=source.id, status="active"
+    ).first()
+    destination_membership = db.query(PatientClinicMembership).filter_by(
+        patient_id=row.patient_id, tenant_id=dest.id, status="active"
+    ).first()
+    if not source_membership or not destination_membership:
+        raise HTTPException(409, "Patient clinic membership changed; request cannot be approved")
     seen, count = set(), 0
     imported_keys = {(x.source_resource_type, x.source_record_id)
         for x in db.query(PatientTransferredRecord).filter_by(request_id=row.id).all()}
