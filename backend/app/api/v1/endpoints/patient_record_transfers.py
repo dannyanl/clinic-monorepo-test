@@ -13,10 +13,12 @@ from sqlalchemy.orm import Session
 
 from app.api.v1.dependencies.auth import get_current_active_user, require_permission
 from app.core.audit import log_activity
+from app.config.settings import settings
 from app.core.phi_audit import log_phi_batch
 from app.core.tenant_guard import block_superadmin_phi
 from app.core.permissions import Role, STAFF_ROLES
 from app.database.database import get_db
+from app.services.storage_service import read_stored_file
 from app.models import (
     Appointment, ClinicalEncounter, ClinicalOrder, Doctor, EmergencyVisit, ImagingReport, ImagingStudy,
     InpatientAdmission, LabOrder, LabResult, MedicalRecord, Patient, PatientClinicMembership,
@@ -131,6 +133,21 @@ def _snapshot(record, kind=None):
 
 def _snapshot_payload(record, kind):
     payload = _snapshot(record, kind)
+    # Bind the reviewed patient-document metadata to the exact binary bytes.
+    # Never expose a storage path or bucket key in the transfer payload.
+    if kind == "patient_document" and hasattr(record, "file_data") and hasattr(record, "file_path"):
+        try:
+            binary = bytes(record.file_data) if record.file_data is not None else read_stored_file(record.file_path)
+        except (FileNotFoundError, PermissionError, ValueError) as exc:
+            raise HTTPException(409, "The source attachment is unavailable for review") from exc
+        except (OSError, RuntimeError) as exc:
+            raise HTTPException(503, "Private source attachment storage is temporarily unavailable") from exc
+        if not binary:
+            raise HTTPException(409, "The source attachment is empty and cannot be transferred")
+        if len(binary) > settings.MAX_UPLOAD_MB * 1024 * 1024:
+            raise HTTPException(413, "The source attachment exceeds the configured transfer limit")
+        payload["attachment_sha256"] = hashlib.sha256(binary).hexdigest()
+        payload["attachment_size"] = len(binary)
     serialized = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return payload, serialized, hashlib.sha256(serialized.encode("utf-8")).hexdigest()
 
