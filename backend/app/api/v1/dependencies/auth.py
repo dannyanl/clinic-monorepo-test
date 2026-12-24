@@ -11,7 +11,7 @@ from app.core.permissions import Role
 from app.core.security import decode_token
 from app.core.tenant_context import resolve_tenant
 from app.database.database import get_db
-from app.models import ClinicRole, Tenant, TenantMembership, TenantNetworkAdmin, User
+from app.models import ClinicRole, PatientRecordTransferRequest, Tenant, TenantMembership, TenantNetworkAdmin, User
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{settings.API_V1_PREFIX}/auth/login")
 
@@ -123,20 +123,32 @@ def get_current_user(
             # Network administrators receive a narrowly scoped authentication
             # exception for the transfer workflow only. This must not grant
             # access to any other clinic API or clinical module.
-            transfer_route = request.url.path.startswith(f"{settings.API_V1_PREFIX}/patient-record-transfers")
+            origin_prefix = f"{settings.API_V1_PREFIX}/patient-record-transfers/origin/"
+            origin_route = request.url.path.startswith(origin_prefix)
             network_admin = None
-            if transfer_route:
+            if origin_route:
                 scope_query = db.query(TenantNetworkAdmin).filter(
                     TenantNetworkAdmin.user_id == user.id,
                     TenantNetworkAdmin.is_active.is_(True),
                 )
-                if _tenant.network_id is not None:
-                    scope_query = scope_query.filter(TenantNetworkAdmin.network_id == _tenant.network_id)
-                else:
-                    scope_query = scope_query.filter(TenantNetworkAdmin.tenant_id == _tenant.id)
+                source_tenant = None
+                suffix = request.url.path[len(origin_prefix):].split("/", 1)[0]
+                if suffix != "inbox":
+                    try:
+                        transfer_id = int(suffix)
+                    except (TypeError, ValueError):
+                        transfer_id = None
+                    transfer_request = db.get(PatientRecordTransferRequest, transfer_id) if transfer_id else None
+                    source_tenant = db.get(Tenant, transfer_request.source_tenant_id) if transfer_request else None
+                    if source_tenant and source_tenant.network_id is not None:
+                        scope_query = scope_query.filter(TenantNetworkAdmin.network_id == source_tenant.network_id)
+                    elif source_tenant:
+                        scope_query = scope_query.filter(TenantNetworkAdmin.tenant_id == source_tenant.id)
+                    else:
+                        scope_query = scope_query.filter(TenantNetworkAdmin.id == -1)
                 network_admin = scope_query.first()
             if network_admin:
-                request.state.tenant_id = _tenant.id
+                request.state.tenant_id = source_tenant.id if source_tenant else _tenant.id
                 request.state.effective_role = "network_admin"
                 return user
             raise HTTPException(status.HTTP_403_FORBIDDEN, "No active membership in selected clinic")
