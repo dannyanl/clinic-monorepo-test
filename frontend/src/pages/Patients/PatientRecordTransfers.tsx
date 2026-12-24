@@ -22,6 +22,7 @@ export default function PatientRecordTransfers() {
   const selectedRequest = inbox.find((r) => r.id === selected);
   const [candidates, setCandidates] = useState<TransferCandidate[]>([]);
   const [chosen, setChosen] = useState<string[]>([]);
+  const [reviewed, setReviewed] = useState<string[]>([]);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -59,7 +60,7 @@ export default function PatientRecordTransfers() {
   }
 
   async function openRequest(id: number) {
-    setSelected(id); setChosen([]); setError(""); setBusy(true);
+    setSelected(id); setChosen([]); setReviewed([]); setError(""); setBusy(true);
     try { setCandidates(await getTransferCandidates(id)); }
     catch (err: any) { setSelected(null); setError(err?.response?.data?.detail || "No se pudieron cargar los registros."); }
     finally { setBusy(false); }
@@ -78,7 +79,7 @@ export default function PatientRecordTransfers() {
           : [],
         message: decision === "clarification" ? message : undefined,
       });
-      setSelected(null); setCandidates([]); setChosen([]); setMessage(""); await refresh();
+      setSelected(null); setCandidates([]); setChosen([]); setReviewed([]); setMessage(""); await refresh();
     } catch (err: any) { setError(err?.response?.data?.detail || "No se pudo procesar la decisión."); }
     finally { setBusy(false); }
   }
@@ -146,17 +147,21 @@ export default function PatientRecordTransfers() {
       </section>
       {selected !== null && <section className="rounded-lg border p-4 space-y-3">
         <h2 className="text-lg font-medium">Selección autorizada · Solicitud #{selected}</h2>
-        <p className="text-sm text-muted-foreground">Abre e inspecciona el contenido completo de cada registro antes de marcarlo. La aprobación se rechazará si el registro cambia después de esta revisión. Solo se copiarán los campos mostrados; los archivos binarios y adjuntos no se transfieren en esta versión.</p>
+        <p className="text-sm text-muted-foreground">Abre e inspecciona el contenido de cada registro antes de marcarlo. La selección queda habilitada después de abrir su vista previa y la aprobación se rechazará si el registro cambia después de esta revisión. Solo se copiarán los campos mostrados; los archivos binarios y adjuntos no se transfieren en esta versión.</p>
         {candidates.length === 0 ? <p className="text-sm">No hay registros disponibles para seleccionar.</p> : candidates.map(c => {
           const key = c.resource_type + ":" + c.record_id;
           return <label key={key} className="flex gap-2 border-b py-2 text-sm">
-            <input type="checkbox" checked={chosen.includes(key)} onChange={() => toggle(key)} />
+            <input type="checkbox" checked={chosen.includes(key)} disabled={!reviewed.includes(key)}
+              onChange={() => toggle(key)} aria-label={`Autorizar copia de ${c.resource_type} ${c.record_id}`} />
             <span className="min-w-0 flex-1">
               <strong>{c.resource_type}</strong> #{c.record_id} — {c.summary} {c.recorded_at ? "· " + c.recorded_at : ""}
-              <details className="mt-2 rounded border p-2">
+              <details className="mt-2 rounded border p-2" onToggle={(event) => {
+                if (event.currentTarget.open) setReviewed(old => old.includes(key) ? old : [...old, key]);
+              }}>
                 <summary className="cursor-pointer font-medium">Inspeccionar contenido clínico que se copiará</summary>
                 <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words text-xs">{JSON.stringify(c.preview, null, 2)}</pre>
                 <p className="mt-2 break-all text-xs text-muted-foreground">Huella de revisión: {c.preview_checksum}</p>
+                <p className="mt-1 text-xs text-muted-foreground">Al abrir esta vista queda habilitada la selección de este registro.</p>
               </details>
             </span>
           </label>;
