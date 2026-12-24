@@ -82,6 +82,7 @@ export default function AppLayout() {
     { to: "/support",         labelKey: "nav.support",      icon: HelpCircle,        roles: ["superadmin","admin","doctor","receptionist","patient","nurse","pharmacist"] },
     { to: "/my-health",       labelKey: "nav.my_health",              icon: HeartPulse,        roles: ["patient"] },
     { to: "/my-documents",    labelKey: "nav.my_documents",        icon: FolderOpen,        roles: ["patient"] },
+    { to: "/my-record-transfers", labelKey: "nav.record_transfers", icon: Globe, roles: ["patient"] },
     { to: "/appointments",    labelKey: "nav.appointments",   icon: CalendarDays,     roles: ["admin","doctor","receptionist","patient"], resource: "appointments" },
     { to: "/calendar",        labelKey: "nav.calendar",       icon: Calendar,         roles: ["admin","doctor","receptionist"], resource: "appointments" },
     { to: "/waiting-room",    labelKey: "nav.waiting_room",   icon: Clock,            roles: ["admin","doctor","receptionist"], resource: "appointments" },
@@ -113,6 +114,7 @@ export default function AppLayout() {
   ];
 
   const ADMIN_NAV: NavItemDef[] = [
+    { to: "/network/record-transfers", labelKey: "nav.record_transfers", icon: Globe, roles: ["admin"] },
     { to: "/admin",           labelKey: "nav.admin",          icon: ShieldCheck,      roles: ["admin"], resource: "admin" },
     { to: "/billing",         labelKey: "nav.billing",        icon: CreditCard,       roles: ["admin"], resource: "admin" },
     { to: "/admin/phi-logs",  labelKey: "nav.phi_audit",      icon: FileSearch,       roles: ["admin"], resource: "admin" },
