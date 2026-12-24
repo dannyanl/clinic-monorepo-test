@@ -29,6 +29,17 @@ def _to_out(p: Patient, *, include_clinical: bool = True) -> PatientOut:
     )
 
 
+def _clinical_visible_in_active_clinic(p: Patient, user: User) -> bool:
+    # Patient accounts can switch active clinics without changing their
+    # demographic home. Clinical details remain visible only in that home
+    # clinic context; linking another network never imports clinical data.
+    active_tenant_id = (
+        getattr(user, "active_tenant_id", None) or user.tenant_id
+        if user.role == Role.PATIENT else user.tenant_id
+    )
+    return p.tenant_id == active_tenant_id
+
+
 def _guard_patient(p: Patient, user: User, db: Session) -> None:
     """Raise 403 if patient doesn't belong to user's clinic chain or to the patient themselves."""
     if (p.deleted_at is not None or not p.user or p.user.deleted_at is not None):
@@ -118,7 +129,7 @@ def list_patients(
         ],
         request=request,
     )
-    return [_to_out(p, include_clinical=(p.tenant_id == me.tenant_id)) for p in patients]
+    return [_to_out(p, include_clinical=_clinical_visible_in_active_clinic(p, me)) for p in patients]
 
 
 @router.get("/me", response_model=PatientOut)
