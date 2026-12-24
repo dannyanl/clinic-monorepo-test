@@ -124,7 +124,10 @@ def test_patient_must_join_destination_clinic_before_requesting_transfer(client,
         reviewer = db.query(User).filter(User.email == unrelated_email).one()
         source_tenant = db.query(Tenant).filter(Tenant.slug == source_slug).one()
         db.add(TenantNetworkAdmin(
-            user_id=reviewer.id, network_id=None, tenant_id=source_tenant.id, is_active=True,
+            user_id=reviewer.id,
+            network_id=source_tenant.network_id,
+            tenant_id=None if source_tenant.network_id is not None else source_tenant.id,
+            is_active=True,
         ))
         db.commit()
     finally:
