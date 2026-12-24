@@ -89,16 +89,21 @@ def test_network_admin_grant_is_limited_to_its_exact_network_scope():
         db.flush()
         clinic_a = Tenant(slug=f"transfer-a-{uuid4().hex[:8]}", name="Transfer A",
                           plan="starter", status="active", network_id=network_a.id)
+        clinic_a_sibling = Tenant(slug=f"transfer-a2-{uuid4().hex[:8]}", name="Transfer A sibling",
+                                  plan="starter", status="active", network_id=network_a.id)
         clinic_b = Tenant(slug=f"transfer-b-{uuid4().hex[:8]}", name="Transfer B",
                           plan="starter", status="active", network_id=network_b.id)
-        db.add_all([clinic_a, clinic_b])
+        db.add_all([clinic_a, clinic_a_sibling, clinic_b])
         db.flush()
-        grant = TenantNetworkAdmin(user_id=user.id, network_id=network_a.id, tenant_id=None, is_active=True)
+        # A tenant-specific grant inside a network must work for that clinic
+        # without silently becoming a network-wide grant.
+        grant = TenantNetworkAdmin(user_id=user.id, network_id=None, tenant_id=clinic_a.id, is_active=True)
         db.add(grant)
         db.commit()
-        created_ids = {"tenants": [clinic_a.id, clinic_b.id],
+        created_ids = {"tenants": [clinic_a.id, clinic_a_sibling.id, clinic_b.id],
                        "networks": [network_a.id, network_b.id], "grants": [grant.id]}
         assert _is_admin(db, user, clinic_a) is True
+        assert _is_admin(db, user, clinic_a_sibling) is False
         assert _is_admin(db, user, clinic_b) is False
     finally:
         for grant_id in created_ids["grants"]:
