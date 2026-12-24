@@ -17,6 +17,7 @@ export default function PatientRecordTransfers() {
   const [consent, setConsent] = useState(false);
   const [mine, setMine] = useState<TransferRequest[]>([]);
   const [inbox, setInbox] = useState<TransferRequest[]>([]);
+  const [canReviewOrigin, setCanReviewOrigin] = useState(false);
   const [imports, setImports] = useState<ImportedRecord[]>([]);
   const [clinicalImports, setClinicalImports] = useState<ImportedRecord[]>([]);
   const [candidateOffset, setCandidateOffset] = useState(0);
@@ -43,16 +44,25 @@ export default function PatientRecordTransfers() {
       return;
     }
     const results = await Promise.allSettled([getTransferInbox(), getClinicalImportedRecords()]);
-    if (results[0].status === "fulfilled") setInbox(results[0].value);
-    else {
+    if (results[0].status === "fulfilled") {
+      setInbox(results[0].value);
+      setCanReviewOrigin(true);
+    } else {
       setInbox([]);
+      setCanReviewOrigin(false);
       const err = results[0].reason;
-      setError(err?.response?.status === 403
-        ? "Tu cuenta no tiene autorización administrativa sobre la red de origen de estas solicitudes."
-        : err?.response?.data?.detail || "No se pudo cargar la bandeja de transferencias.");
+      if (err?.response?.status !== 403) {
+        setError(err?.response?.data?.detail || "No se pudo cargar la bandeja de transferencias.");
+      }
     }
     if (results[1].status === "fulfilled") setClinicalImports(results[1].value);
-    else setClinicalImports([]);
+    else {
+      setClinicalImports([]);
+      const err = results[1].reason;
+      if (err?.response?.status !== 403) {
+        setError(err?.response?.data?.detail || "No se pudieron cargar los expedientes autorizados.");
+      }
+    }
   }
 
   useEffect(() => { void refresh(); }, [isPatient]);
@@ -163,13 +173,13 @@ export default function PatientRecordTransfers() {
             <p className="mt-2 text-xs text-muted-foreground">Aprobado por usuario #{String(r.provenance.approved_by_user_id)} · {r.imported_at}</p></details>)}
       </section>
     </> : <>
-      <section className="space-y-3"><h2 className="text-lg font-medium">Bandeja de la red de origen</h2>
+      {canReviewOrigin && <section className="space-y-3"><h2 className="text-lg font-medium">Bandeja administrativa de la red de origen</h2>
         {inbox.length === 0 ? <p className="text-sm text-muted-foreground">No hay solicitudes pendientes dentro de tus ámbitos autorizados.</p> : inbox.map(r =>
           <div key={r.id} className="flex items-center justify-between gap-3 rounded border p-3 text-sm">
             <div><div className="font-medium">Solicitud #{r.id} · {r.status}</div><div>Paciente #{r.patient_id} · destino #{r.destination_tenant_id}</div><div>Caduca: {new Date(r.expires_at).toLocaleString()}</div></div>
             <button className="rounded border px-3 py-2" disabled={busy} onClick={() => void openRequest(r.id)}>Revisar registros</button>
           </div>)}
-      </section>
+      </section>}
       <section className="space-y-3"><h2 className="text-lg font-medium">Expedientes recibidos para atención clínica</h2>
         {clinicalImports.length === 0 ? <p className="text-sm text-muted-foreground">No hay registros importados en la clínica activa.</p> : clinicalImports.map(r =>
           <details key={r.id} className="rounded border p-3 text-sm"><summary className="cursor-pointer font-medium">Paciente #{r.patient_id} · {r.source_resource_type} · red de origen #{r.source_tenant_id}</summary>
