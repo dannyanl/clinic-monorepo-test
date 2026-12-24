@@ -173,6 +173,22 @@ def create_request(payload: TransferRequestIn, request: Request, db: Session = D
     db.refresh(row)
     return {"id": row.id, "status": row.status, "expires_at": row.expires_at.isoformat()}
 
+
+@router.post("/requests/{request_id}/cancel")
+def cancel_request(request_id: int, request: Request, db: Session = Depends(get_db),
+                   me: User = Depends(get_current_active_user)):
+    patient = _patient(db, me)
+    row = db.query(PatientRecordTransferRequest).filter_by(id=request_id, patient_id=patient.id).first()
+    if not row:
+        raise HTTPException(404, "Transfer request not found")
+    if row.status not in {"submitted", "under_review", "needs_clarification"}:
+        raise HTTPException(409, "This request can no longer be cancelled")
+    row.status = "cancelled"
+    db.commit()
+    log_activity(db, user_id=me.id, action="patient.record_transfer.cancelled",
+                 entity="patient_record_transfer_request", entity_id=row.id, request=request)
+    return {"id": row.id, "status": row.status}
+
 @router.get("/requests/me")
 def my_requests(db: Session = Depends(get_db), me: User = Depends(get_current_active_user)):
     p = _patient(db, me)
@@ -269,7 +285,9 @@ def decide(request_id: int, payload: TransferDecisionIn, request: Request,
             source_record_id=rid, payload_json=data, checksum_sha256=digest, approved_by_id=me.id,
             approved_at=now, provenance_json=json.dumps(provenance, sort_keys=True)))
         count += 1
-    row.status = "transferred"; row.reviewed_by_id = me.id; row.reviewed_at = now
+    candidate_keys = {(x["resource_type"], x["record_id"]) for x in _available(db, patient, source)}
+    row.status = "transferred" if candidate_keys.issubset(seen) else "approved_partially"
+    row.reviewed_by_id = me.id; row.reviewed_at = now
     db.commit()
     log_activity(db, user_id=me.id, action="patient.record_transfer.approved_and_imported",
                  entity="patient_record_transfer_request", entity_id=row.id,
@@ -283,6 +301,10 @@ def destination_imports(db: Session = Depends(get_db), me: User = Depends(get_cu
     if not tenant_id:
         raise HTTPException(409, "Select the destination clinic")
     rows = db.query(PatientTransferredRecord).filter_by(patient_id=patient.id, destination_tenant_id=tenant_id).order_by(PatientTransferredRecord.imported_at.desc()).limit(500).all()
+    for imported in rows:
+        actual = hashlib.sha256(imported.payload_json.encode("utf-8")).hexdigest()
+        if actual != imported.checksum_sha256:
+            raise HTTPException(500, "Imported record integrity verification failed")
     log_activity(db, user_id=me.id, action="patient.record_transfer.imports_accessed",
                  entity="patient_transferred_record", metadata={"count": len(rows), "destination_tenant_id": tenant_id})
     return [{"id": r.id, "source_tenant_id": r.source_tenant_id, "source_resource_type": r.source_resource_type,
@@ -316,3 +338,17 @@ def grant_network_admin(payload: NetworkAdminGrantIn, request: Request,
     log_activity(db, user_id=me.id, action="patient.record_transfer.network_admin_granted",
                  entity="tenant_network_admin", metadata={"user_id": user.id, **scope}, request=request)
     return {"user_id": user.id, **scope, "active": True}
+
+@router.delete("/admin/network-admins/{grant_id}")
+def revoke_network_admin(grant_id: int, request: Request, db: Session = Depends(get_db),
+                         me: User = Depends(get_current_active_user)):
+    if me.role != Role.SUPERADMIN:
+        raise HTTPException(403, "Platform superadmin required")
+    grant = db.get(TenantNetworkAdmin, grant_id)
+    if not grant:
+        raise HTTPException(404, "Network administrator grant not found")
+    grant.is_active = False
+    db.commit()
+    log_activity(db, user_id=me.id, action="patient.record_transfer.network_admin_revoked",
+                 entity="tenant_network_admin", entity_id=grant.id, request=request)
+    return {"id": grant.id, "active": False}
