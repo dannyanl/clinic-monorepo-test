@@ -248,6 +248,21 @@ def update_patient(patient_id: int, payload: PatientUpdate, request: Request, db
         raise HTTPException(403, "Patients may only update their contact details")
     if me.role != Role.PATIENT and p.tenant_id != me.tenant_id:
         raise HTTPException(403, "Shared patient demographics can only be changed by the patient or home clinic")
+    if "dni" in data:
+        data["dni"] = data["dni"].strip() if data["dni"] else None
+    if "identity_country_code" in data:
+        data["identity_country_code"] = data["identity_country_code"].strip().upper() if data["identity_country_code"] else None
+    candidate_dni = data.get("dni", p.dni)
+    candidate_country = data.get("identity_country_code", p.identity_country_code)
+    if candidate_dni and candidate_country:
+        duplicate = db.query(Patient.id).filter(
+            Patient.id != p.id,
+            Patient.deleted_at.is_(None),
+            func.lower(Patient.dni) == candidate_dni.lower(),
+            func.upper(Patient.identity_country_code) == candidate_country.upper(),
+        ).first()
+        if duplicate:
+            raise HTTPException(409, "Another patient already uses this document number for the issuing country")
     for k in ("full_name", "phone"):
         if k in data:
             setattr(p.user, k, data.pop(k))
