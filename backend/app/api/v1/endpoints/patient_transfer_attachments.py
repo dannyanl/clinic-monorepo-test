@@ -1,0 +1,326 @@
+"""Controlled binary attachment transfer and destination-only retrieval."""
+import hashlib
+import hmac
+import json
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import Response
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.api.v1.dependencies.auth import get_current_active_user, require_permission
+from app.api.v1.endpoints.patient_record_transfers import _origin_request
+from app.config.settings import settings
+from app.core.audit import log_activity
+from app.core.permissions import Role
+from app.core.phi_audit import log_phi_batch
+from app.core.tenant_guard import block_superadmin_phi
+from app.database.database import get_db
+from app.models import (
+    Appointment, Doctor, MedicalRecord, Patient, PatientClinicMembership,
+    PatientDocument, PatientRecordTransferItem, PatientRecordTransferRequest,
+    PatientTransferredAttachment, PatientTransferredRecord, PHIAccessLog,
+    Tenant, User,
+)
+from app.services.medical_file_validation import validate_medical_upload
+from app.services.storage_service import delete_stored_file, read_stored_file, save_bytes
+
+router = APIRouter()
+_ALLOWED_MIME = {
+    "application/pdf", "image/jpeg", "image/png", "image/webp",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+}
+
+
+def _safe_name(value: str | None) -> str:
+    name = (value or "medical-document").replace("\\\\", "/").split("/")[-1].strip()
+    if not name or name in {".", ".."}:
+        return "medical-document"
+    return name[:255]
+
+
+def _read_document(document: PatientDocument) -> bytes:
+    if document.file_data is not None:
+        payload = bytes(document.file_data)
+    else:
+        payload = read_stored_file(document.file_path)
+    if not payload:
+        raise HTTPException(422, "The source attachment is empty")
+    if len(payload) > settings.MAX_UPLOAD_MB * 1024 * 1024:
+        raise HTTPException(413, "The source attachment exceeds the configured transfer limit")
+    mime = document.mime_type or ""
+    if mime not in _ALLOWED_MIME or not validate_medical_upload(document.file_name, mime, payload):
+        raise HTTPException(415, "The source attachment failed medical-file validation")
+    if document.file_size is not None and document.file_size != len(payload):
+        raise HTTPException(409, "The source attachment size changed; review it again")
+    return payload
+
+
+def _destination_scope(db: Session, user: User, patient_id: int, tenant_id: int):
+    block_superadmin_phi(user)
+    patient = db.query(Patient).filter(
+        Patient.id == patient_id, Patient.deleted_at.is_(None),
+        Patient.user.has(User.deleted_at.is_(None)),
+    ).first()
+    tenant = db.get(Tenant, tenant_id)
+    if not patient or not tenant or tenant.status != "active":
+        raise HTTPException(404, "Transferred attachment not found")
+
+    membership = db.query(PatientClinicMembership).filter_by(
+        patient_id=patient.id, tenant_id=tenant_id, status="active"
+    ).first()
+    if not membership:
+        raise HTTPException(403, "Active destination clinic membership required")
+
+    if user.role == Role.PATIENT:
+        if patient.user_id != user.id:
+            raise HTTPException(404, "Transferred attachment not found")
+        return patient
+
+    if user.role not in {Role.ADMIN, Role.DOCTOR}:
+        raise HTTPException(403, "No patient-level attachment access policy is defined for this role")
+    if user.tenant_id != tenant_id:
+        raise HTTPException(403, "Destination clinic access denied")
+    require_permission("patients", "read", Role.ADMIN, Role.DOCTOR)(user, db)
+    if user.role == Role.DOCTOR:
+        doctor = db.query(Doctor).filter(
+            Doctor.user_id == user.id, Doctor.tenant_id == tenant_id
+        ).first()
+        if not doctor:
+            raise HTTPException(403, "Doctor profile required")
+        record_patient = db.query(MedicalRecord.id).filter(
+            MedicalRecord.patient_id == patient.id,
+            MedicalRecord.doctor_id == doctor.id,
+        ).first()
+        appointment_patient = db.query(Appointment.id).filter(
+            Appointment.patient_id == patient.id,
+            Appointment.doctor_id == doctor.id,
+            Appointment.tenant_id == tenant_id,
+            Appointment.deleted_at.is_(None),
+        ).first()
+        if not record_patient and not appointment_patient:
+            raise HTTPException(403, "Access denied to this patient's transferred attachments")
+    return patient
+
+
+@router.post("/origin/{request_id}/attachments/{document_id}/approve", status_code=201)
+def approve_and_copy_attachment(
+    request_id: int,
+    document_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    me: User = Depends(get_current_active_user),
+):
+    """Copy one patient document only after a source administrator explicitly approves it."""
+    transfer = _origin_request(db, request_id, me)
+    if transfer.status not in {"approved_partially", "transferred"}:
+        raise HTTPException(409, "The clinical record selection must be approved first")
+    existing = db.query(PatientTransferredAttachment).filter_by(
+        destination_tenant_id=transfer.destination_tenant_id,
+        source_tenant_id=transfer.source_tenant_id,
+        source_document_id=document_id,
+    ).first()
+    if existing:
+        if existing.patient_id != transfer.patient_id:
+            raise HTTPException(409, "Attachment transfer identity conflict")
+        return {"id": existing.id, "status": "already_transferred",
+                "checksum_sha256": existing.checksum_sha256}
+
+    document = db.query(PatientDocument).filter_by(
+        id=document_id, patient_id=transfer.patient_id,
+        tenant_id=transfer.source_tenant_id,
+    ).first()
+    if not document:
+        raise HTTPException(404, "Source attachment not found")
+
+    item = db.query(PatientRecordTransferItem).filter_by(
+        request_id=transfer.id, resource_type="patient_document",
+        source_record_id=str(document.id), approved=True,
+    ).first()
+    imported_record = db.query(PatientTransferredRecord).filter_by(
+        request_id=transfer.id, patient_id=transfer.patient_id,
+        source_tenant_id=transfer.source_tenant_id,
+        destination_tenant_id=transfer.destination_tenant_id,
+        source_resource_type="patient_document", source_record_id=str(document.id),
+    ).first()
+    if not item or not imported_record:
+        raise HTTPException(403, "The document metadata has not been explicitly approved for this transfer")
+
+    source = db.get(Tenant, transfer.source_tenant_id)
+    destination = db.get(Tenant, transfer.destination_tenant_id)
+    if not source or source.status != "active" or not destination or destination.status != "active":
+        raise HTTPException(409, "Source or destination clinic is no longer active")
+    if not db.query(PatientClinicMembership).filter_by(
+        patient_id=transfer.patient_id, tenant_id=source.id, status="active"
+    ).first() or not db.query(PatientClinicMembership).filter_by(
+        patient_id=transfer.patient_id, tenant_id=destination.id, status="active"
+    ).first():
+        raise HTTPException(409, "Patient membership changed; attachment transfer is blocked")
+
+    stored_path = None
+    try:
+        payload = _read_document(document)
+        digest = hashlib.sha256(payload).hexdigest()
+        stored_path, stored_size = save_bytes(
+            payload,
+            subdir=f"tenant_{destination.id}/patient_{transfer.patient_id}/transferred_attachments",
+            filename=document.file_name,
+            content_type=document.mime_type,
+        )
+        provenance = {
+            "transfer_request_id": transfer.id,
+            "transferred_record_id": imported_record.id,
+            "source_tenant_id": source.id,
+            "destination_tenant_id": destination.id,
+            "source_document_id": document.id,
+            "approved_by_user_id": me.id,
+            "approved_at": imported_record.approved_at.isoformat(),
+            "copied_by_user_id": me.id,
+            "copied_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
+            "integrity": "sha256",
+        }
+        attachment = PatientTransferredAttachment(
+            transferred_record_id=imported_record.id,
+            patient_id=transfer.patient_id,
+            source_tenant_id=source.id,
+            destination_tenant_id=destination.id,
+            source_document_id=document.id,
+            storage_path=stored_path,
+            file_name=_safe_name(document.file_name),
+            mime_type=document.mime_type,
+            file_size=stored_size,
+            checksum_sha256=digest,
+            provenance_json=json.dumps(provenance, sort_keys=True),
+        )
+        db.add(attachment)
+        db.add(PHIAccessLog(
+            tenant_id=source.id, user_id=me.id, patient_id=transfer.patient_id,
+            action="export", resource="transfer_attachment_export",
+            resource_id=document.id,
+            ip=(request.client.host if request.client else None),
+            user_agent=request.headers.get("user-agent"),
+        ))
+        db.flush()
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        if stored_path:
+            try:
+                delete_stored_file(stored_path)
+            except Exception:
+                pass
+        existing = db.query(PatientTransferredAttachment).filter_by(
+            destination_tenant_id=transfer.destination_tenant_id,
+            source_tenant_id=transfer.source_tenant_id,
+            source_document_id=document_id,
+        ).first()
+        if existing:
+            return {"id": existing.id, "status": "already_transferred",
+                    "checksum_sha256": existing.checksum_sha256}
+        raise HTTPException(409, "Attachment was transferred concurrently; reload the transfer")
+    except Exception:
+        db.rollback()
+        if stored_path:
+            try:
+                delete_stored_file(stored_path)
+            except Exception:
+                pass
+        raise
+
+    log_activity(
+        db, user_id=me.id, action="patient.record_transfer.attachment_copied",
+        entity="patient_transferred_attachment", entity_id=attachment.id,
+        metadata={"transfer_request_id": transfer.id,
+                  "destination_tenant_id": destination.id,
+                  "file_size": stored_size, "checksum_sha256": digest},
+        request=request,
+    )
+    return {"id": attachment.id, "status": "transferred",
+            "file_size": stored_size, "checksum_sha256": digest}
+
+
+@router.get("/destination/attachments")
+def list_destination_attachments(
+    request: Request,
+    transferred_record_id: int | None = Query(None, ge=1),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=100),
+    db: Session = Depends(get_db),
+    me: User = Depends(get_current_active_user),
+):
+    tenant_id = getattr(me, "active_tenant_id", None) or me.tenant_id
+    if not tenant_id:
+        raise HTTPException(409, "Select the destination clinic")
+    query = db.query(PatientTransferredAttachment).filter(
+        PatientTransferredAttachment.destination_tenant_id == tenant_id
+    )
+    if transferred_record_id is not None:
+        query = query.filter(PatientTransferredAttachment.transferred_record_id == transferred_record_id)
+    total = query.count()
+    rows = query.order_by(
+        PatientTransferredAttachment.created_at.desc(),
+        PatientTransferredAttachment.id.desc(),
+    ).offset(offset).limit(limit).all()
+    visible = []
+    for row in rows:
+        _destination_scope(db, me, row.patient_id, tenant_id)
+        visible.append(row)
+    log_phi_batch(
+        db, user_id=me.id, action="read", resource="patient_transferred_attachment",
+        accesses=[{"patient_id": row.patient_id, "tenant_id": tenant_id,
+                   "resource_id": row.id} for row in visible],
+        request=request,
+    )
+    return {
+        "items": [{
+            "id": row.id, "transferred_record_id": row.transferred_record_id,
+            "file_name": row.file_name, "mime_type": row.mime_type,
+            "file_size": row.file_size, "checksum_sha256": row.checksum_sha256,
+            "provenance": json.loads(row.provenance_json),
+            "created_at": row.created_at.isoformat(),
+        } for row in visible],
+        "offset": offset, "limit": limit, "total": total,
+        "has_more": offset + len(rows) < total,
+    }
+
+
+@router.get("/destination/attachments/{attachment_id}/download")
+def download_destination_attachment(
+    attachment_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    me: User = Depends(get_current_active_user),
+):
+    tenant_id = getattr(me, "active_tenant_id", None) or me.tenant_id
+    attachment = db.query(PatientTransferredAttachment).filter_by(
+        id=attachment_id, destination_tenant_id=tenant_id
+    ).first()
+    if not attachment:
+        raise HTTPException(404, "Transferred attachment not found")
+    _destination_scope(db, me, attachment.patient_id, tenant_id)
+    try:
+        payload = read_stored_file(attachment.storage_path)
+    except (FileNotFoundError, PermissionError, ValueError):
+        raise HTTPException(404, "Transferred attachment file not found")
+    except (OSError, RuntimeError):
+        raise HTTPException(503, "Private attachment storage is temporarily unavailable")
+    actual = hashlib.sha256(payload).hexdigest()
+    if len(payload) != attachment.file_size or not hmac.compare_digest(actual, attachment.checksum_sha256):
+        raise HTTPException(500, "Transferred attachment integrity verification failed")
+    log_phi_batch(
+        db, user_id=me.id, action="download", resource="patient_transferred_attachment",
+        accesses=[{"patient_id": attachment.patient_id, "tenant_id": tenant_id,
+                   "resource_id": attachment.id}],
+        request=request,
+    )
+    return Response(
+        content=payload,
+        media_type=attachment.mime_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="{_safe_name(attachment.file_name)}"',
+            "Cache-Control": "no-store",
+            "Pragma": "no-cache",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
