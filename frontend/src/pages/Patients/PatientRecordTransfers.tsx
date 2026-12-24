@@ -223,7 +223,7 @@ export default function PatientRecordTransfers() {
             <p className="mt-2 text-xs text-muted-foreground">Registro de origen #{r.source_record_id} · importado {new Date(r.imported_at).toLocaleString()}</p>
             <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words">{JSON.stringify(r.payload, null, 2)}</pre>
             <p className="mt-2 break-all text-xs text-muted-foreground">SHA-256: {r.checksum_sha256}</p>
-            <p className="mt-1 text-xs text-muted-foreground">Procedencia: aprobación registrada de la red de origen. Consulta limitada a esta clínica.</p>{transferredAttachments.filter(a => a.transferred_record_id === r.id).map(a => <div key={a.id} className="mt-2 flex items-center justify-between gap-2 border-t pt-2"><span>{a.file_name} · {Math.ceil(a.file_size / 1024)} KB</span><button type="button" className="rounded border px-2 py-1" onClick={() => void downloadAttachment(a.id)}>Descargar adjunto</button></div>)}</details>)}
+            <p className="mt-1 text-xs text-muted-foreground">Procedencia: aprobación registrada de la red de origen. Consulta limitada a esta clínica.</p>{transferredAttachments.filter(a => a.transferred_record_id === r.id).map(a => <div key={a.id} className="mt-2 flex items-center justify-between gap-2 border-t pt-2"><span>{a.file_name} · {Math.ceil(a.file_size / 1024)} KB</span><button type="button" className="rounded border px-2 py-1" onClick={() => void downloadAttachment(a.id, a.file_name)}>Descargar adjunto</button></div>)}</details>)}
       </section>
       {selected !== null && <section className="rounded-lg border p-4 space-y-3">
         <h2 className="text-lg font-medium">Selección autorizada · Solicitud #{selected}</h2>
