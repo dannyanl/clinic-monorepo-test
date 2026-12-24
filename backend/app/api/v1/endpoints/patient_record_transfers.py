@@ -183,6 +183,11 @@ def create_request(payload: TransferRequestIn, request: Request, db: Session = D
         raise HTTPException(403, "Active source clinic membership required")
     if _same_network(source, dest):
         raise HTTPException(409, "No cross-network transfer is needed within the same network")
+    destination_membership = db.query(PatientClinicMembership).filter_by(
+        patient_id=patient.id, tenant_id=dest.id, status="active"
+    ).first()
+    if not destination_membership:
+        raise HTTPException(403, "Join the destination clinic before requesting a record transfer")
     existing = db.query(PatientRecordTransferRequest).filter_by(patient_id=patient.id, idempotency_key=payload.idempotency_key).first()
     if existing:
         if existing.source_tenant_id != source.id or existing.destination_tenant_id != dest.id:
@@ -240,7 +245,11 @@ def origin_inbox(db: Session = Depends(get_db), me: User = Depends(get_current_a
         if tenants:
             conditions.append(PatientRecordTransferRequest.source_tenant_id.in_(tenants))
         q = db.query(PatientRecordTransferRequest).filter(or_(*conditions))
-    rows = q.filter(PatientRecordTransferRequest.status.in_(["submitted", "under_review", "needs_clarification", "approved_partially"])).order_by(PatientRecordTransferRequest.submitted_at.asc()).limit(200).all()
+    now = datetime.now(timezone.utc)
+    rows = q.filter(
+        PatientRecordTransferRequest.status.in_(["submitted", "under_review", "needs_clarification", "approved_partially"]),
+        PatientRecordTransferRequest.expires_at > now,
+    ).order_by(PatientRecordTransferRequest.submitted_at.asc()).limit(200).all()
     return [{"id": r.id, "patient_id": r.patient_id, "source_tenant_id": r.source_tenant_id,
              "destination_tenant_id": r.destination_tenant_id, "status": r.status,
              "submitted_at": r.submitted_at.isoformat(), "expires_at": r.expires_at.isoformat()} for r in rows]
