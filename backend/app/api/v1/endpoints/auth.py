@@ -529,10 +529,16 @@ def refresh(request: Request, payload: RefreshRequest, db: Session = Depends(get
         ip=(request.client.host if request and request.client else None),
     ))
     db.commit()
+    token_tenant_id = (
+        getattr(user, "active_tenant_id", None) or user.tenant_id
+        if user.role == Role.PATIENT else user.tenant_id
+    )
+    selected_tenant = db.get(Tenant, token_tenant_id) if token_tenant_id is not None else None
     return Token(
         access_token=create_access_token(
-            user.id, user.role, getattr(user, "tenant_id", None),
+            user.id, user.role, token_tenant_id,
             token_version=user.token_version,
+            tenant_slug=selected_tenant.slug if selected_tenant else None,
         ),
         refresh_token=new_refresh,
     )
