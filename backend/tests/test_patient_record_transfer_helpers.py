@@ -41,6 +41,22 @@ def test_snapshot_exposes_safe_attachment_metadata_but_excludes_storage_referenc
                 "file_data", "storage_backend"}.intersection(snapshot)
 
 
+def test_patient_document_review_checksum_binds_binary_bytes_without_storage_paths():
+    import hashlib
+
+    document = PatientDocument(
+        id=9, patient_id=4, tenant_id=5, title="Synthetic referral",
+        file_path="private/internal/path", file_data=b"synthetic-pdf-bytes",
+        file_name="referral.pdf", file_size=19, mime_type="application/pdf",
+    )
+    payload, serialized, checksum = _snapshot_payload(document, "patient_document")
+    assert payload["attachment_sha256"] == hashlib.sha256(b"synthetic-pdf-bytes").hexdigest()
+    assert payload["attachment_size"] == 19
+    assert "file_path" not in payload
+    assert "file_data" not in payload
+    assert checksum == hashlib.sha256(serialized.encode("utf-8")).hexdigest()
+
+
 def test_unknown_resource_type_exports_nothing():
     obj = SimpleNamespace(id=1, patient_id=2, tenant_id=3, notes="private")
     assert _snapshot(obj, "unregistered_resource") == {}
