@@ -29,14 +29,14 @@ def test_standalone_clinics_are_independent_scopes():
     assert _same_network(a, b) is False
 
 
-def test_snapshot_uses_explicit_allowlist_and_excludes_storage_metadata():
+def test_snapshot_exposes_safe_attachment_metadata_but_excludes_storage_references():
     document = PatientDocument(
         id=3, patient_id=4, tenant_id=5, title="Synthetic referral",
         file_path="/private/internal/path", file_name="referral.pdf",
         file_data=b"synthetic-content", storage_backend="database",
     )
     snapshot = _snapshot(document, "patient_document")
-    assert snapshot == {"title": "Synthetic referral"}
+    assert snapshot == {"file_name": "referral.pdf", "title": "Synthetic referral"}
     assert not {"id", "patient_id", "tenant_id", "file_path", "file_name",
                 "file_data", "storage_backend"}.intersection(snapshot)
 
