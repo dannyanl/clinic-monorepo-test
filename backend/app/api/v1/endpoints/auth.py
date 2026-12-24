@@ -208,7 +208,7 @@ def register_patient(request: Request, payload: PatientRegisterRequest,
     db.add(user)
     db.flush()
     patient = Patient(
-        user_id=user.id, tenant_id=tenant_id, dni=payload.dni,
+        user_id=user.id, tenant_id=tenant_id, dni=payload.dni.strip() if payload.dni else None,
         country_code=payload.country_code.strip().upper() if payload.country_code else None,
         identity_country_code=payload.identity_country_code.strip().upper() if payload.identity_country_code else None,
         birth_date=payload.birth_date,
