@@ -1,5 +1,6 @@
 """Patient-controlled, source-network-approved cross-network record exchange."""
 import hashlib
+import hmac
 import json
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
@@ -172,7 +173,7 @@ def _available(db, patient, source):
         elif model is MedicalRecord and patient.tenant_id != source.id:
             continue
         for rec in q.order_by(model.id.desc()).limit(250).all():
-            data, serialized, digest = _snapshot_payload(rec, kind)
+            data, _, digest = _snapshot_payload(rec, kind)
             summary = data.get("title") or data.get("study_name") or data.get("procedure_name") or data.get("chief_complaint") or data.get("encounter_type") or kind
             out.append({"resource_type": kind, "record_id": str(rec.id), "summary": str(summary)[:180],
                         "recorded_at": data.get("created_at") or data.get("started_at") or data.get("admitted_at"),
@@ -366,7 +367,7 @@ def decide(request_id: int, payload: TransferDecisionIn, request: Request,
         reviewed_checksum = selection.get("preview_checksum")
         if not isinstance(reviewed_checksum, str) or not reviewed_checksum:
             raise HTTPException(422, "The reviewed record checksum is required")
-        if not hashlib.compare_digest(digest, reviewed_checksum):
+        if not hmac.compare_digest(digest, reviewed_checksum):
             raise HTTPException(409, "The clinical record changed after review. Reload the candidates before approving it.")
         item = db.query(PatientRecordTransferItem).filter_by(
             request_id=row.id, resource_type=kind, source_record_id=rid).with_for_update().first()
