@@ -132,7 +132,7 @@ def get_me_patient(request: Request, db: Session = Depends(get_db), me: User = D
         raise HTTPException(404, "Not a patient")
     log_phi(db, user_id=me.id, patient_id=p.id, action="read",
             resource="patient", resource_id=p.id, tenant_id=me.tenant_id, request=request)
-    return _to_out(p)
+    return _to_out(p, include_clinical=(p.tenant_id == me.tenant_id))
 
 
 @router.get("/{patient_id}", response_model=PatientOut,
@@ -147,7 +147,7 @@ def get_patient(patient_id: int, request: Request, db: Session = Depends(get_db)
     _guard_patient(p, me, db)
     log_phi(db, user_id=me.id, patient_id=p.id, action="read",
             resource="patient", resource_id=p.id, tenant_id=me.tenant_id, request=request)
-    return _to_out(p, include_clinical=(me.role == Role.PATIENT or p.tenant_id == me.tenant_id))
+    return _to_out(p, include_clinical=(p.tenant_id == me.tenant_id))
 
 
 @router.post("/", response_model=PatientOut, status_code=201,
@@ -190,14 +190,20 @@ def create_patient(payload: PatientCreate, request: Request, db: Session = Depen
                 if (home_tenant and current_tenant and home_tenant.network_id is not None
                         and home_tenant.network_id == current_tenant.network_id):
                     if membership:
-                        membership.status, membership.revoked_at, membership.source = "active", None, ("home" if existing_patient.tenant_id == me.tenant_id else "network")
+                        membership.status = "active"
+                        membership.revoked_at = None
+                        membership.source = "home" if existing_patient.tenant_id == me.tenant_id else "network"
+                    else:
+                        membership = PatientClinicMembership(
+                            patient_id=existing_patient.id,
+                            tenant_id=me.tenant_id,
+                            status="active",
+                            source="home" if existing_patient.tenant_id == me.tenant_id else "network",
+                            is_primary=(existing_patient.tenant_id == me.tenant_id),
+                        )
+                        db.add(membership)
                     if existing_patient.tenant_id == me.tenant_id:
                         membership.is_primary = True
-                    else:
-                        db.add(PatientClinicMembership(
-                            patient_id=existing_patient.id, tenant_id=me.tenant_id,
-                            status="active", source="network", is_primary=False,
-                        ))
                     db.commit()
                     db.refresh(existing_patient)
                     return _to_out(existing_patient, include_clinical=False)
