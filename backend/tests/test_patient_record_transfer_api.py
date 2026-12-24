@@ -1,8 +1,9 @@
 """API-level authorization and membership checks for cross-network transfers."""
 from uuid import uuid4
 
+from app.core.security import decode_token, hash_password
 from app.database.database import SessionLocal
-from app.models import Tenant, TenantNetwork
+from app.models import Tenant, TenantNetwork, TenantNetworkAdmin, User
 
 
 def _auth(token):
@@ -62,6 +63,60 @@ def test_patient_must_join_destination_clinic_before_requesting_transfer(client,
                            headers=_auth(patient_token), json=payload)
     assert accepted.status_code == 201, accepted.text
     assert accepted.json()["status"] == "submitted"
+    request_id = accepted.json()["id"]
+
+    patient_denied = client.get(
+        f"/api/v1/patient-record-transfers/origin/{request_id}/available-records",
+        headers=_auth(patient_token),
+    )
+    assert patient_denied.status_code == 403, patient_denied.text
+
+    db = SessionLocal()
+    try:
+        owner_id = int(decode_token(admin_token)["sub"])
+        source_admin = db.get(User, owner_id)
+        source_tenant = db.get(Tenant, source_admin.tenant_id)
+        unrelated_network = TenantNetwork(name=f"Unrelated Network {suffix}")
+        db.add(unrelated_network)
+        db.flush()
+        unrelated_tenant = Tenant(
+            slug=f"unrelated-{suffix}", name="Unrelated Clinic",
+            plan="starter", status="active", network_id=unrelated_network.id,
+        )
+        db.add(unrelated_tenant)
+        db.flush()
+        unrelated_user = User(
+            email=f"unrelated-admin-{suffix}@example.com",
+            full_name="Unrelated Network Admin",
+            hashed_password=hash_password("Unrelated!12345"),
+            role="admin", tenant_id=unrelated_tenant.id,
+            is_active=True, email_verified=True,
+        )
+        db.add(unrelated_user)
+        db.flush()
+        db.add(TenantNetworkAdmin(
+            user_id=unrelated_user.id, network_id=unrelated_network.id,
+            tenant_id=None, is_active=True,
+        ))
+        source_slug = source_tenant.slug
+        unrelated_email = unrelated_user.email
+        db.commit()
+    finally:
+        db.close()
+
+    unrelated_login = client.post("/api/v1/auth/login", json={
+        "email": unrelated_email, "password": "Unrelated!12345",
+    })
+    assert unrelated_login.status_code == 200, unrelated_login.text
+    unrelated_headers = {
+        **_auth(unrelated_login.json()["access_token"]),
+        "X-Tenant-Slug": source_slug,
+    }
+    unrelated_denied = client.get(
+        f"/api/v1/patient-record-transfers/origin/{request_id}/available-records",
+        headers=unrelated_headers,
+    )
+    assert unrelated_denied.status_code == 403, unrelated_denied.text
 
 
 def test_patient_cannot_open_source_administration_inbox(client, admin_token):
