@@ -20,7 +20,7 @@ Adds a second, explicit approval step for binary files attached to a patient-doc
 - Source-side copy requires the same explicit network/clinic reviewer grant as transfer review.
 - Binary copying is permitted only when the corresponding patient_document metadata was explicitly approved and imported for that same request.
 - Destination listing/download requires active destination membership. Patients can access only their own attachments. Clinic admins use the clinic patient-read permission. Doctors additionally need an appointment or medical-record relationship with the patient. Superadmins and roles without a defined patient-level policy are denied.
-- File type/structure is revalidated, configured upload size limits apply, and copied bytes are verified against SHA-256 and stored size on every download.
+- File type/structure is revalidated. The source-review checksum binds the metadata to the exact binary SHA-256 and size; the copy step rechecks that fingerprint, configured upload size limits apply, and copied bytes are verified against SHA-256 and stored size on every download.
 - Destination metadata records source document, source/destination clinic, transfer request, approver, copier, timestamp, size, and checksum. PHI export/read/download events are audited.
 - Duplicate copies for the same source document and destination clinic are prevented by a database uniqueness constraint. Concurrent duplicates return an existing result or a controlled conflict.
 - If database persistence fails after the object copy, the endpoint attempts compensating deletion of the copied object. Storage cleanup failures require operational reconciliation; no distributed transaction is claimed.
@@ -32,7 +32,7 @@ Adds a second, explicit approval step for binary files attached to a patient-doc
 - Pagination is bounded and visibility filtering is applied in the database before results are returned.
 
 ## Migration
-- Alembic revision: 0059_patient_transfer_attachments.
+- Alembic revision: 0059_patient_transfer_files.
 - Adds patient_transferred_attachments with unique destination/source/document identity and a positive-size check.
 - Does not modify or delete source patient_documents.
 
