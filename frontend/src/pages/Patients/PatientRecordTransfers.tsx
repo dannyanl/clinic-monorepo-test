@@ -23,6 +23,7 @@ export default function PatientRecordTransfers() {
   const [imports, setImports] = useState<ImportedRecord[]>([]);
   const [clinicalImports, setClinicalImports] = useState<ImportedRecord[]>([]);
   const [transferredAttachments, setTransferredAttachments] = useState<TransferredAttachment[]>([]);
+  const [attachmentRetry, setAttachmentRetry] = useState<{ requestId: number; documentIds: number[] } | null>(null);
   const [candidateOffset, setCandidateOffset] = useState(0);
   const [candidateTotal, setCandidateTotal] = useState(0);
   const [candidateHasMore, setCandidateHasMore] = useState(false);
@@ -108,15 +109,16 @@ export default function PatientRecordTransfers() {
           : [],
         message: decision === "clarification" ? message : undefined,
       });
-      let attachmentFailures = 0;
+      let failedAttachmentIds: number[] = [];
       if (decision === "approve") {
         const approvedDocuments = candidates.filter(c => c.resource_type === "patient_document" && chosen.includes(c.resource_type + ":" + c.record_id));
         const attachmentResults = await Promise.allSettled(approvedDocuments.map(c => approveTransferredAttachment(selected, Number(c.record_id))));
-        attachmentFailures = attachmentResults.filter(r => r.status === "rejected").length;
+        failedAttachmentIds = approvedDocuments.filter((_, index) => attachmentResults[index].status === "rejected").map(c => Number(c.record_id));
       }
+      setAttachmentRetry(failedAttachmentIds.length ? { requestId: selected, documentIds: failedAttachmentIds } : null);
       setSelected(null); setCandidates([]); setChosen([]); setReviewed([]); setCandidateOffset(0); setCandidateTotal(0); setCandidateHasMore(false); setMessage("");
       await refresh();
-      if (attachmentFailures > 0) setError("Los metadatos clínicos se aprobaron, pero falló la copia de " + attachmentFailures + " archivo(s). Reabre la solicitud y reintenta la transferencia del adjunto.");
+      if (failedAttachmentIds.length > 0) setError("Los metadatos clínicos se aprobaron, pero falló la copia de " + failedAttachmentIds.length + " archivo(s). Puedes reintentarla aquí.");
     } catch (err: any) { setError(err?.response?.data?.detail || "No se pudo procesar la decisión."); }
     finally { setBusy(false); }
   }
@@ -136,8 +138,22 @@ export default function PatientRecordTransfers() {
 
   const toggle = (key: string) => setChosen(old => old.includes(key) ? old.filter(x => x !== key) : [...old, key]);
 
-  async function downloadAttachment(id: number) {
-    try { await downloadTransferredAttachment(id); }
+  async function retryAttachmentCopies() {
+    if (!attachmentRetry || busy) return;
+    setBusy(true); setError("");
+    try {
+      const results = await Promise.allSettled(
+        attachmentRetry.documentIds.map(id => approveTransferredAttachment(attachmentRetry.requestId, id))
+      );
+      const failed = attachmentRetry.documentIds.filter((_, index) => results[index].status === "rejected");
+      setAttachmentRetry(failed.length ? { ...attachmentRetry, documentIds: failed } : null);
+      await refresh();
+      if (failed.length) setError("Todavía no se pudieron copiar " + failed.length + " adjunto(s).");
+    } finally { setBusy(false); }
+  }
+
+  async function downloadAttachment(id: number, fileName: string) {
+    try { await downloadTransferredAttachment(id, fileName); }
     catch (err: any) { setError(err?.response?.data?.detail || "No se pudo descargar el archivo médico."); }
   }
 
@@ -190,9 +206,10 @@ export default function PatientRecordTransfers() {
         {imports.length === 0 ? <p className="text-sm text-muted-foreground">No hay registros importados para la clínica activa.</p> : imports.map(r =>
           <details key={r.id} className="rounded border p-3 text-sm"><summary className="cursor-pointer font-medium">{r.source_resource_type} · origen #{r.source_tenant_id} · registro #{r.source_record_id}</summary>
             <p className="mt-2 break-all text-xs">SHA-256: {r.checksum_sha256}</p><pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap">{JSON.stringify(r.payload, null, 2)}</pre>
-            <p className="mt-2 text-xs text-muted-foreground">Aprobado por usuario #{String(r.provenance.approved_by_user_id)} · {r.imported_at}</p>{transferredAttachments.filter(a => a.transferred_record_id === r.id).map(a => <div key={a.id} className="mt-2 flex items-center justify-between gap-2 border-t pt-2"><span>{a.file_name} · {Math.ceil(a.file_size / 1024)} KB</span><button type="button" className="rounded border px-2 py-1" onClick={() => void downloadAttachment(a.id)}>Descargar adjunto</button></div>)}</details>)}
+            <p className="mt-2 text-xs text-muted-foreground">Aprobado por usuario #{String(r.provenance.approved_by_user_id)} · {r.imported_at}</p>{transferredAttachments.filter(a => a.transferred_record_id === r.id).map(a => <div key={a.id} className="mt-2 flex items-center justify-between gap-2 border-t pt-2"><span>{a.file_name} · {Math.ceil(a.file_size / 1024)} KB</span><button type="button" className="rounded border px-2 py-1" onClick={() => void downloadAttachment(a.id, a.file_name)}>Descargar adjunto</button></div>)}</details>)}
       </section>
     </> : <>
+      {attachmentRetry && <section className="rounded-lg border border-amber-300 p-4 space-y-2"><h2 className="font-medium">Adjuntos pendientes de copiar</h2><p className="text-sm">Solicitud #{attachmentRetry.requestId}: quedan {attachmentRetry.documentIds.length} archivo(s) aprobados cuya copia no terminó. Reintentar no crea duplicados.</p><button type="button" disabled={busy} onClick={() => void retryAttachmentCopies()} className="rounded border px-3 py-2">Reintentar copia de adjuntos</button></section>}
       {canReviewOrigin && <section className="space-y-3"><h2 className="text-lg font-medium">Bandeja administrativa de la red de origen</h2>
         {inbox.length === 0 ? <p className="text-sm text-muted-foreground">No hay solicitudes pendientes dentro de tus ámbitos autorizados.</p> : inbox.map(r =>
           <div key={r.id} className="flex items-center justify-between gap-3 rounded border p-3 text-sm">
