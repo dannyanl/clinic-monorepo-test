@@ -7,7 +7,7 @@ from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import or_
+from sqlalchemy import String, cast, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -175,6 +175,79 @@ def _find_record(db, kind, rid, patient, source):
         ).first()
     raise HTTPException(422, "Unsupported resource type")
 
+def _available_page(db, patient, source, destination, offset, limit):
+    """Fetch a stable, globally paginated candidate page without loading all PHI."""
+    definitions = []
+    for kind, model in DIRECT.items():
+        if not hasattr(model, "patient_id"):
+            continue
+        if model is MedicalRecord and patient.tenant_id != source.id:
+            continue
+        query = db.query(model).filter(model.patient_id == patient.id)
+        if hasattr(model, "tenant_id"):
+            query = query.filter(model.tenant_id == source.id)
+        already_imported = db.query(PatientTransferredRecord.id).filter(
+            PatientTransferredRecord.destination_tenant_id == destination.id,
+            PatientTransferredRecord.source_tenant_id == source.id,
+            PatientTransferredRecord.patient_id == patient.id,
+            PatientTransferredRecord.source_resource_type == kind,
+            PatientTransferredRecord.source_record_id == cast(model.id, String),
+        ).exists()
+        query = query.filter(~already_imported)
+        definitions.append((kind, model, query, query.count(), False))
+    for kind, (model, parent, fk) in NESTED.items():
+        query = db.query(model).join(parent, getattr(model, fk) == parent.id).filter(
+            parent.patient_id == patient.id, parent.tenant_id == source.id)
+        already_imported = db.query(PatientTransferredRecord.id).filter(
+            PatientTransferredRecord.destination_tenant_id == destination.id,
+            PatientTransferredRecord.source_tenant_id == source.id,
+            PatientTransferredRecord.patient_id == patient.id,
+            PatientTransferredRecord.source_resource_type == kind,
+            PatientTransferredRecord.source_record_id == cast(model.id, String),
+        ).exists()
+        query = query.filter(~already_imported)
+        definitions.append((kind, model, query, query.count(), True))
+    total = sum(item[3] for item in definitions)
+    remaining_skip = offset
+    remaining_take = limit
+    items = []
+    for kind, model, query, count, nested in definitions:
+        if remaining_take <= 0:
+            break
+        if remaining_skip >= count:
+            remaining_skip -= count
+            continue
+        local_offset = remaining_skip
+        remaining_skip = 0
+        records = query.order_by(model.id.desc()).offset(local_offset).limit(remaining_take).all()
+        for rec in records:
+            data, _, digest = _snapshot_payload(rec, kind)
+            summary = (data.get("title") or data.get("study_name") or data.get("procedure_name")
+                       or data.get("diagnosis") or data.get("impression") or data.get("interpretation")
+                       or data.get("value_text") or data.get("chief_complaint") or data.get("encounter_type") or kind)
+            items.append({"resource_type": kind, "record_id": str(rec.id), "summary": str(summary)[:180],
+                          "recorded_at": data.get("created_at") or data.get("started_at") or data.get("admitted_at"),
+                          "preview": data, "preview_checksum": digest})
+        remaining_take -= len(records)
+    return items, total
+
+
+def _candidate_keys(db, patient, source):
+    keys = set()
+    for kind, model in DIRECT.items():
+        if not hasattr(model, "patient_id") or (model is MedicalRecord and patient.tenant_id != source.id):
+            continue
+        query = db.query(model.id).filter(model.patient_id == patient.id)
+        if hasattr(model, "tenant_id"):
+            query = query.filter(model.tenant_id == source.id)
+        keys.update((kind, str(record_id)) for (record_id,) in query.all())
+    for kind, (model, parent, fk) in NESTED.items():
+        query = db.query(model.id).join(parent, getattr(model, fk) == parent.id).filter(
+            parent.patient_id == patient.id, parent.tenant_id == source.id)
+        keys.update((kind, str(record_id)) for (record_id,) in query.all())
+    return keys
+
+
 def _available(db, patient, source):
     out = []
     for kind, model in DIRECT.items():
@@ -314,17 +387,13 @@ def available_records(request_id: int, request: Request, offset: int = Query(0, 
         row.status = "under_review"
     db.commit()
     source, destination = db.get(Tenant, row.source_tenant_id), db.get(Tenant, row.destination_tenant_id)
-    imported_keys = _destination_import_keys(db, destination.id, source.id, row.patient_id)
-    records = [
-        item for item in _available(db, db.get(Patient, row.patient_id), source)
-        if (item["resource_type"], item["record_id"]) not in imported_keys
-    ]
-    page = records[offset:offset + limit]
+    patient = db.get(Patient, row.patient_id)
+    page, total = _available_page(db, patient, source, destination, offset, limit)
     log_activity(db, user_id=me.id, action="patient.record_transfer.records_reviewed",
                  entity="patient_record_transfer_request", entity_id=row.id,
-                 metadata={"candidate_count": len(page), "offset": offset, "total": len(records)}, request=request)
-    return {"items": page, "offset": offset, "limit": limit, "total": len(records),
-            "has_more": offset + len(page) < len(records)}
+                 metadata={"candidate_count": len(page), "offset": offset, "total": total}, request=request)
+    return {"items": page, "offset": offset, "limit": limit, "total": total,
+            "has_more": offset + len(page) < total}
 
 @router.post("/origin/{request_id}/decision")
 def decide(request_id: int, payload: TransferDecisionIn, request: Request,
@@ -402,7 +471,7 @@ def decide(request_id: int, payload: TransferDecisionIn, request: Request,
             approved_at=now, provenance_json=json.dumps(provenance, sort_keys=True)))
         imported_keys.add((kind, rid))
         count += 1
-    candidate_keys = {(x["resource_type"], x["record_id"]) for x in _available(db, patient, source)}
+    candidate_keys = _candidate_keys(db, patient, source)
     row.status = _next_transfer_status(candidate_keys, imported_keys)
     row.reviewed_by_id = me.id; row.reviewed_at = now
     try:
