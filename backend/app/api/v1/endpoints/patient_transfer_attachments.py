@@ -20,7 +20,7 @@ from app.core.tenant_guard import block_superadmin_phi
 from app.database.database import get_db
 from app.models import (
     Appointment, Doctor, MedicalRecord, Patient, PatientClinicMembership,
-    PatientDocument, PatientRecordTransferItem,
+    PatientDocument, PatientRecordTransferItem, PatientRecordTransferRequest,
     PatientTransferredAttachment, PatientTransferredRecord, PHIAccessLog,
     Tenant, TenantNetworkAdmin, User,
 )
