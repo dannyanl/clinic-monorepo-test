@@ -1,5 +1,5 @@
 from .tenant_network import TenantNetwork
-from .patient_record_transfer import TenantNetworkAdmin, PatientRecordTransferRequest, PatientRecordTransferItem, PatientTransferredRecord
+from .patient_record_transfer import TenantNetworkAdmin, PatientRecordTransferRequest, PatientRecordTransferItem, PatientTransferredRecord, PatientTransferredAttachment
 from .tenant import Tenant
 from .tenant_membership import TenantMembership
 from .clinic_role import ClinicRole, RolePermission
@@ -47,7 +47,7 @@ from .pathology import PathologyCase, PathologySpecimen, PathologyEvent, Patholo
 
 __all__ = [
     "TenantNetwork", "Tenant", "TenantMembership",
-    "TenantNetworkAdmin", "PatientRecordTransferRequest", "PatientRecordTransferItem", "PatientTransferredRecord",
+    "TenantNetworkAdmin", "PatientRecordTransferRequest", "PatientRecordTransferItem", "PatientTransferredRecord", "PatientTransferredAttachment",
     "ClinicRole", "RolePermission",
     "User", "Specialty", "Doctor", "Patient", "PatientClinicMembership", "PatientDocument",
     "Schedule", "Absence",
