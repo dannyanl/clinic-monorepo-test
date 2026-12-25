@@ -42,6 +42,15 @@ def _safe_name(value: str | None) -> str:
     return name[:255]
 
 
+def _ensure_transfer_not_expired(transfer: PatientRecordTransferRequest) -> None:
+    """Prevent attachment exports after the patient-approved transfer window."""
+    expires_at = transfer.expires_at
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    if expires_at <= datetime.now(timezone.utc):
+        raise HTTPException(410, "The patient-approved transfer request has expired")
+
+
 def _read_document(document: PatientDocument) -> bytes:
     try:
         if document.file_data is not None:
@@ -216,6 +225,7 @@ def approve_and_copy_attachment(
 ):
     """Copy one patient document only after a source administrator explicitly approves it."""
     transfer = _origin_request(db, request_id, me)
+    _ensure_transfer_not_expired(transfer)
     if transfer.status not in {"approved_partially", "transferred"}:
         raise HTTPException(409, "The clinical record selection must be approved first")
     document = db.query(PatientDocument).filter_by(
