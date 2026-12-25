@@ -49,3 +49,22 @@ def test_destination_attachment_listing_rejects_roles_without_patient_scope(clie
         headers={"Authorization": f"Bearer {receptionist_token}"},
     )
     assert response.status_code == 403, response.text
+
+
+from datetime import datetime, timedelta, timezone
+
+from app.api.v1.endpoints.patient_transfer_attachments import _ensure_transfer_not_expired
+
+
+def test_expired_patient_transfer_cannot_copy_attachment():
+    transfer = SimpleNamespace(expires_at=datetime.now(timezone.utc) - timedelta(seconds=1))
+    with pytest.raises(HTTPException) as exc:
+        _ensure_transfer_not_expired(transfer)
+    assert exc.value.status_code == 410
+
+
+def test_naive_expired_patient_transfer_cannot_copy_attachment():
+    transfer = SimpleNamespace(expires_at=datetime.utcnow() - timedelta(seconds=1))
+    with pytest.raises(HTTPException) as exc:
+        _ensure_transfer_not_expired(transfer)
+    assert exc.value.status_code == 410
