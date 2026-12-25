@@ -8,11 +8,13 @@ from app.core.permissions import Role
 from app.core.security import hash_password
 from app.core.tenant_guard import (
     assert_own_tenant,
+    assert_location_tenant,
     block_superadmin_phi,
     tenant_scope_ids,
 )
 from app.database.database import get_db
 from app.models import Absence, Appointment, AppointmentStatus, Doctor, Schedule, Specialty, User
+from app.services.saas_billing_service import assert_plan_limit
 from app.schemas import (
     AbsenceCreate,
     AbsenceOut,
@@ -25,6 +27,25 @@ from app.schemas import (
 )
 
 router = APIRouter()
+
+def _validate_schedule_conflicts(
+    db: Session, doctor_id: int, weekday: int, start_time, end_time,
+    location_id: int | None, exclude_id: int | None = None,
+) -> None:
+    query = db.query(Schedule).filter(
+        Schedule.doctor_id == doctor_id,
+        Schedule.weekday == weekday,
+        Schedule.start_time < end_time,
+        Schedule.end_time > start_time,
+        # A generic location schedule overlaps every location-specific schedule.
+        ((Schedule.location_id.is_(None)) | (Schedule.location_id == location_id) | (location_id is None)),
+    )
+    if exclude_id is not None:
+        query = query.filter(Schedule.id != exclude_id)
+    if query.first():
+        raise HTTPException(409, "Schedule overlaps another availability block")
+
+
 
 
 def _assert_doctor_access(user: User, doctor: Doctor, db: Session) -> None:
@@ -109,6 +130,10 @@ def get_doctor(doctor_id: int, db: Session = Depends(get_db),
 def create_doctor(payload: DoctorCreate, db: Session = Depends(get_db),
                   me: User = Depends(get_current_active_user)):
     block_superadmin_phi(me)
+    if me.tenant_id is None:
+        raise HTTPException(403, "Clinic membership required")
+    assert_plan_limit(db, me.tenant_id, "staff")
+    assert_plan_limit(db, me.tenant_id, "doctors")
     if not db.get(Specialty, payload.specialty_id):
         raise HTTPException(400, "Specialty not found")
     if db.query(User).filter(User.email == payload.email).first():
@@ -185,6 +210,10 @@ def add_schedule(doctor_id: int, payload: ScheduleCreate, db: Session = Depends(
     if not doc:
         raise HTTPException(404, "Doctor not found")
     _assert_doctor_access(me, doc, db)
+    assert_location_tenant(db, payload.location_id, doc.tenant_id)
+    _validate_schedule_conflicts(
+        db, doctor_id, payload.weekday, payload.start_time, payload.end_time, payload.location_id
+    )
     s = Schedule(doctor_id=doctor_id, **payload.model_dump())
     db.add(s); db.commit(); db.refresh(s)
     return s
@@ -201,6 +230,13 @@ def replace_schedules(doctor_id: int, payload: list[ScheduleCreate],
     if not doc:
         raise HTTPException(404, "Doctor not found")
     _assert_doctor_access(me, doc, db)
+    for index, item in enumerate(payload):
+        assert_location_tenant(db, item.location_id, doc.tenant_id)
+        for other in payload[index + 1:]:
+            same_scope = item.location_id is None or other.location_id is None or item.location_id == other.location_id
+            overlaps = item.weekday == other.weekday and item.start_time < other.end_time and item.end_time > other.start_time
+            if same_scope and overlaps:
+                raise HTTPException(409, "Submitted schedules contain overlapping availability blocks")
     db.query(Schedule).filter(Schedule.doctor_id == doctor_id).delete()
     new_schedules = []
     for s in payload:

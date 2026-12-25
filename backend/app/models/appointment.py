@@ -1,6 +1,6 @@
 from enum import StrEnum
 
-from sqlalchemy import Boolean, Column, Date, DateTime, ForeignKey, Index, Integer, String, Text, func
+from sqlalchemy import Boolean, Column, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, func
 from sqlalchemy.orm import relationship
 
 from app.database.database import Base
@@ -48,6 +48,11 @@ class Appointment(Base):
     doctor_id = Column(Integer, ForeignKey("doctors.id"), nullable=False)
     patient_id = Column(Integer, ForeignKey("patients.id"), nullable=False)
     location_id = Column(Integer, ForeignKey("locations.id"))
+    clinic_service_id = Column(Integer, ForeignKey("clinic_services.id", ondelete="SET NULL"))
+    clinic_service_name_snapshot = Column(String(160))
+    clinic_service_duration_snapshot = Column(Integer)
+    clinic_service_price_snapshot = Column(Numeric(12, 2))
+    clinic_service_currency_snapshot = Column(String(8))
     series_id = Column(Integer, ForeignKey("appointment_series.id"))
     starts_at = Column(DateTime(timezone=True), nullable=False, index=True)
     ends_at = Column(DateTime(timezone=True), nullable=False)
@@ -67,6 +72,7 @@ class Appointment(Base):
     doctor = relationship("Doctor", back_populates="appointments")
     patient = relationship("Patient", back_populates="appointments")
     location = relationship("Location")
+    clinic_service = relationship("ClinicService")
     medical_record = relationship("MedicalRecord", back_populates="appointment", uselist=False, cascade="all, delete-orphan")
     payment = relationship("Payment", back_populates="appointment", uselist=False)
     survey = relationship("SurveyResponse", uselist=False, cascade="all, delete-orphan")

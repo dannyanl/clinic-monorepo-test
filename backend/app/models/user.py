@@ -13,6 +13,8 @@ class User(Base):
     full_name = Column(String(255), nullable=False)
     phone = Column(String(40))
     tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    # Patient-selected clinic context; staff continue using tenant_id.
+    active_tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="SET NULL"), nullable=True, index=True)
     role = Column(String(32), nullable=False, default="patient")
     # Custom clinic role (tenant-defined, optional — supplements the base role)
     clinic_role_id = Column(Integer, ForeignKey("clinic_roles.id", ondelete="SET NULL"))

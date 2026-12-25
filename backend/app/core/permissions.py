@@ -6,9 +6,11 @@ class Role(StrEnum):
     ADMIN = "admin"
     DOCTOR = "doctor"
     RECEPTIONIST = "receptionist"
+    PHARMACIST = "pharmacist"
+    NURSE = "nurse"
     PATIENT = "patient"
 
 
-STAFF_ROLES = {Role.ADMIN, Role.DOCTOR, Role.RECEPTIONIST}
+STAFF_ROLES = {Role.ADMIN, Role.DOCTOR, Role.RECEPTIONIST, Role.NURSE, Role.PHARMACIST}
 PLATFORM_ROLES = {Role.SUPERADMIN}
-ALL_INTERNAL_ROLES = {Role.SUPERADMIN, Role.ADMIN, Role.DOCTOR, Role.RECEPTIONIST}
+ALL_INTERNAL_ROLES = {Role.SUPERADMIN, Role.ADMIN, Role.DOCTOR, Role.RECEPTIONIST, Role.NURSE, Role.PHARMACIST}

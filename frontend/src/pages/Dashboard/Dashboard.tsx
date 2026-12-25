@@ -20,14 +20,16 @@ function StatCard({ label, value, icon: Icon, tone, sub }: {
   label: string; value: string | number; icon: React.FC<any>; tone: string; sub?: string;
 }) {
   return (
-    <div className="card relative overflow-hidden group">
-      <div className={`absolute -right-4 -top-4 w-20 h-20 rounded-full bg-gradient-to-br ${tone} opacity-10 group-hover:opacity-20 transition`} />
-      <div className={`w-10 h-10 rounded-xl bg-gradient-to-br ${tone} grid place-items-center shadow mb-3`}>
-        <Icon className="w-5 h-5 text-white" />
+    <div className="card dashboard-stat-card relative overflow-hidden group">
+      <div className={`absolute -right-4 -top-4 w-20 h-20 rounded-full bg-gradient-to-br ${tone} opacity-10 group-hover:opacity-20 transition`} aria-hidden="true" />
+      <div className="relative flex items-center justify-between gap-3 mb-4">
+        <div className="text-xs font-semibold text-ink-500 uppercase tracking-wide">{label}</div>
+        <div className={`w-9 h-9 rounded-xl bg-gradient-to-br ${tone} grid place-items-center shadow-sm shrink-0`}>
+          <Icon className="w-4 h-4 text-white" aria-hidden="true" />
+        </div>
       </div>
-      <div className="text-2xl font-extrabold">{value}</div>
-      <div className="text-xs text-ink-500 uppercase tracking-wide">{label}</div>
-      {sub && <div className="text-xs text-emerald-600 font-semibold mt-1 flex items-center gap-1"><TrendingUp className="w-3 h-3" />{sub}</div>}
+      <div className="relative text-2xl sm:text-3xl font-extrabold text-ink-900 tabular-nums break-words">{value}</div>
+      {sub && <div className="relative text-xs text-emerald-700 font-semibold mt-2 flex items-center gap-1"><TrendingUp className="w-3 h-3" aria-hidden="true" />{sub}</div>}
     </div>
   );
 }
@@ -53,12 +55,12 @@ function AdminDashboard({ user }: { user: any }) {
 
   return (
     <div className="space-y-8">
-      <header className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
+      <header className="dashboard-header flex flex-col md:flex-row md:items-end md:justify-between gap-4">
         <div>
           <p className="text-sm text-ink-500">
             {new Date().toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long" })}
           </p>
-          <h1 className="text-3xl font-extrabold tracking-tight">
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight break-words">
             {t("dashboard.greeting", { name: firstName })}
           </h1>
           <p className="text-ink-500">{t("dashboard.summary")}</p>
@@ -75,8 +77,8 @@ function AdminDashboard({ user }: { user: any }) {
         </div>
       </header>
 
-      {hasReports ? (metrics.isLoading ? <div className="flex justify-center py-8"><Spinner /></div> : metrics.data && (
-        <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
+      {hasReports ? (metrics.isLoading ? <div className="flex justify-center py-8"><Spinner /></div> : metrics.isError ? <div role="alert" className="card text-sm text-rose-600">No se pudieron cargar las métricas. Intenta actualizar la página.</div> : metrics.data && (
+        <div className="grid grid-cols-1 min-[420px]:grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
           <StatCard label={t("dashboard.stat.patients")} value={metrics.data.total_patients} icon={Users} tone="from-brand-500 to-brand-700" sub={t("dashboard.stat.realtime")} />
           <StatCard label={t("dashboard.stat.doctors")} value={metrics.data.total_doctors} icon={Stethoscope} tone="from-accent-500 to-accent-700" />
           <StatCard label={t("dashboard.stat.today")} value={metrics.data.appointments_today} icon={CalendarClock} tone="from-emerald-500 to-emerald-700" />
@@ -91,8 +93,8 @@ function AdminDashboard({ user }: { user: any }) {
         </div>
       )}
 
-      <section>
-        <div className="flex items-center justify-between mb-3">
+      <section className="dashboard-section">
+        <div className="flex items-center justify-between gap-3 mb-3">
           <h2 className="text-lg font-bold">{t("dashboard.weekly_agenda")}</h2>
           <Link to="/appointments" className="text-sm text-brand-600 hover:underline font-semibold">{t("dashboard.view_all")}</Link>
         </div>
@@ -101,7 +103,7 @@ function AdminDashboard({ user }: { user: any }) {
         </div>
       </section>
 
-      <section className="grid sm:grid-cols-3 gap-4">
+      <section className="dashboard-section grid sm:grid-cols-3 gap-3 sm:gap-4">
         {[
           { to: "/appointments/new", icon: Plus, label: t("dashboard.action.new_appointment"), sub: t("dashboard.action.new_appointment_sub"), color: "text-brand-600 bg-brand-50" },
           { to: "/medical-records", icon: FileText, label: t("dashboard.action.records"), sub: t("dashboard.action.records_sub"), color: "text-accent-600 bg-accent-50" },
@@ -130,13 +132,13 @@ function DoctorDashboard({ user }: { user: any }) {
   const metrics = useQuery({ queryKey: ["doctor-dashboard"], queryFn: getDoctorDashboard, enabled: hasAppts });
   const appts   = useQuery({ queryKey: ["appointments", "doctor"], queryFn: () => listAppointments({ status: "confirmed" }), enabled: hasAppts });
 
-  const nextAppt = (appts.data ?? []).sort((a, b) => a.starts_at.localeCompare(b.starts_at)).find(a => a.starts_at >= new Date().toISOString());
+  const nextAppt = [...(appts.data ?? [])].sort((a, b) => a.starts_at.localeCompare(b.starts_at)).find(a => a.starts_at >= new Date().toISOString());
 
   const lastName = user?.full_name?.split(" ").pop() ?? "";
 
   return (
     <div className="space-y-8">
-      <header className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
+      <header className="dashboard-header flex flex-col md:flex-row md:items-end md:justify-between gap-4">
         <div>
           <p className="text-sm text-ink-500">
             {new Date().toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long" })}
@@ -146,14 +148,14 @@ function DoctorDashboard({ user }: { user: any }) {
           </h1>
           <p className="text-ink-500">{t("dashboard.today_activity")}</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Link to="/my-schedule" className="btn-secondary"><CalendarDays className="w-4 h-4" /> {t("dashboard.action.schedule_btn")}</Link>
           <Link to="/medical-records" className="btn-gradient"><FileText className="w-4 h-4" /> {t("dashboard.action.records_btn")}</Link>
         </div>
       </header>
 
-      {metrics.isLoading ? <Spinner /> : metrics.data && (
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
+      {metrics.isLoading ? <Spinner /> : metrics.isError ? <div role="alert" className="card text-sm text-rose-600">No se pudieron cargar tus métricas.</div> : metrics.data && (
+        <div className="grid grid-cols-1 min-[420px]:grid-cols-2 xl:grid-cols-5 gap-3 sm:gap-4">
           <StatCard label={t("dashboard.stat.today")} value={metrics.data.appointments_today} icon={CalendarClock} tone="from-brand-500 to-brand-700" />
           <StatCard label={t("dashboard.stat.this_week")} value={metrics.data.appointments_this_week} icon={CalendarDays} tone="from-accent-500 to-accent-700" />
           <StatCard label={t("dashboard.stat.my_patients")} value={metrics.data.total_patients} icon={Users} tone="from-emerald-500 to-emerald-700" />
@@ -165,7 +167,7 @@ function DoctorDashboard({ user }: { user: any }) {
       {nextAppt && (
         <div className="card bg-gradient-to-r from-brand-500 to-brand-700 text-white">
           <div className="text-xs font-bold uppercase tracking-wider text-white/70 mb-2">{t("dashboard.next_appointment")}</div>
-          <div className="flex items-center gap-4">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4">
             <div className="w-12 h-12 rounded-xl bg-white/20 grid place-items-center flex-shrink-0">
               <span className="text-xl">{APPOINTMENT_TYPE_ICON[nextAppt.appointment_type] ?? "🩺"}</span>
             </div>
@@ -222,30 +224,31 @@ function PatientDashboard({ user }: { user: any }) {
   return (
     <div className="space-y-8">
       <header className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
-        <div>
+        <div className="min-w-0">
           <p className="text-sm text-ink-500">
             {new Date().toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long" })}
           </p>
-          <h1 className="text-3xl font-extrabold tracking-tight">
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight break-words">
             {t("dashboard.greeting", { name: firstName })}
           </h1>
           <p className="text-ink-500">{t("dashboard.patient.subtitle")}</p>
         </div>
         <div className="flex gap-2 flex-wrap">
           <Link to="/appointments/new" className="btn-gradient"><Plus className="w-4 h-4" /> {t("dashboard.patient.book")}</Link>
+          <Link to="/my-health" className="btn-secondary"><Activity className="w-4 h-4" /> Mi salud</Link>
           <Link to="/medical-records" className="btn-secondary"><FileText className="w-4 h-4" /> {t("dashboard.patient.records")}</Link>
         </div>
       </header>
 
       {appts.isLoading ? <Spinner /> : (
-        <div className="grid grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
           <StatCard label={t("dashboard.patient.stat.total")} value={appts.data?.length ?? 0} icon={CalendarClock} tone="from-brand-500 to-brand-700" />
           <StatCard label={t("dashboard.patient.stat.telemedicine")} value={(appts.data ?? []).filter(a => a.is_telemedicine).length} icon={Video} tone="from-accent-500 to-accent-700" />
           <StatCard label={t("dashboard.patient.stat.specialties")} value={new Set((appts.data ?? []).map(a => a.appointment_type).filter(Boolean)).size} icon={Stethoscope} tone="from-emerald-500 to-emerald-700" />
         </div>
       )}
 
-      <section>
+      <section className="dashboard-section">
         <h2 className="text-lg font-bold mb-3">{t("dashboard.patient.upcoming")}</h2>
         {upcoming.length === 0 ? (
           <div className="card text-center py-10 text-ink-500">
@@ -257,7 +260,7 @@ function PatientDashboard({ user }: { user: any }) {
         ) : (
           <div className="space-y-3">
             {upcoming.map(appt => (
-              <div key={appt.id} className="card flex items-center gap-4">
+              <div key={appt.id} className="card flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4">
                 <div className="w-12 h-12 rounded-xl bg-brand-50 grid place-items-center flex-shrink-0">
                   <span className="text-2xl">{appt.is_telemedicine ? "💻" : "🩺"}</span>
                 </div>
@@ -271,7 +274,7 @@ function PatientDashboard({ user }: { user: any }) {
                   </div>
                 </div>
                 {appt.is_telemedicine && appt.telemedicine_url && (
-                  <a href={appt.telemedicine_url} target="_blank" rel="noreferrer" className="btn-gradient btn-sm">
+                  <a href={appt.telemedicine_url} target="_blank" rel="noreferrer" className="btn-gradient btn-sm self-start sm:self-auto">
                     <Video className="w-3.5 h-3.5" /> {t("dashboard.patient.join")}
                   </a>
                 )}
@@ -288,7 +291,7 @@ function PatientDashboard({ user }: { user: any }) {
         ) : (
           <div className="space-y-2">
             {past.slice(0, 5).map(appt => (
-              <div key={appt.id} className="card flex items-center gap-3 py-3">
+              <div key={appt.id} className="card flex items-start sm:items-center gap-3 py-3">
                 <div className="text-lg">🩺</div>
                 <div className="flex-1 text-sm">
                   <span className="font-semibold">{appt.doctor_name ?? `Dr. #${appt.doctor_id}`}</span>
@@ -329,8 +332,10 @@ function SuperAdminDashboard({ user }: { user: any }) {
 
       {stats.isLoading ? (
         <div className="flex justify-center py-8"><Spinner /></div>
+      ) : stats.isError ? (
+        <div role="alert" className="card text-sm text-rose-600">No se pudieron cargar las métricas globales.</div>
       ) : stats.data ? (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 min-[420px]:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
           <StatCard
             label="Tenants totales"
             value={stats.data.total_tenants}
@@ -394,7 +399,7 @@ function StaffDashboard({ user }: { user: any }) {
 
   return (
     <div className="space-y-8">
-      <header>
+      <header className="dashboard-header">
         <p className="text-sm text-ink-500">
           {new Date().toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long" })}
         </p>
@@ -435,12 +440,12 @@ export default function Dashboard() {
 
   if (!user) return <div className="flex justify-center py-12"><Spinner /></div>;
 
-  if (user.role === "superadmin") return <div className="p-6 max-w-7xl mx-auto"><SuperAdminDashboard user={user} /></div>;
-  if (user.role === "patient")   return <div className="p-6 max-w-5xl mx-auto"><PatientDashboard user={user} /></div>;
-  if (user.role === "doctor")    return <div className="p-6 max-w-7xl mx-auto"><DoctorDashboard user={user} /></div>;
-  if (user.role === "receptionist") return <div className="p-6 max-w-7xl mx-auto"><AdminDashboard user={user} /></div>;
+  if (user.role === "superadmin") return <div className="page-shell"><SuperAdminDashboard user={user} /></div>;
+  if (user.role === "patient")   return <div className="page-shell"><PatientDashboard user={user} /></div>;
+  if (user.role === "doctor")    return <div className="page-shell"><DoctorDashboard user={user} /></div>;
+  if (user.role === "receptionist") return <div className="page-shell"><AdminDashboard user={user} /></div>;
   if (user.role === "nurse" || user.role === "pharmacist") {
-    return <div className="p-6 max-w-7xl mx-auto"><StaffDashboard user={user} /></div>;
+    return <div className="page-shell"><StaffDashboard user={user} /></div>;
   }
-  return <div className="p-6 max-w-7xl mx-auto"><AdminDashboard user={user} /></div>;
+  return <div className="page-shell"><AdminDashboard user={user} /></div>;
 }

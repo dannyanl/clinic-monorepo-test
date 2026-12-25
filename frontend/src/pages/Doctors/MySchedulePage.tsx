@@ -108,7 +108,7 @@ export default function MySchedulePage() {
   );
 
   return (
-    <div className="p-6 md:p-10 max-w-5xl mx-auto animate-fade-in space-y-6">
+    <div className="page-shell max-w-5xl animate-fade-in space-y-6">
       <header className="flex items-start justify-between gap-4">
         <div>
           <h1 className="text-3xl font-extrabold">Mi agenda</h1>

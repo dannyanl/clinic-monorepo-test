@@ -28,7 +28,7 @@ export default class ErrorBoundary extends Component<Props, State> {
   render() {
     if (this.state.hasError) {
       return (
-        <div className="flex flex-col items-center justify-center min-h-screen p-8 text-center bg-ink-50">
+        <div role="alert" aria-live="assertive" className="flex flex-col items-center justify-center min-h-screen p-8 text-center bg-ink-50">
           <div className="w-20 h-20 rounded-2xl bg-rose-100 grid place-items-center mb-6 shadow">
             <span className="text-4xl">⚠️</span>
           </div>
@@ -36,7 +36,7 @@ export default class ErrorBoundary extends Component<Props, State> {
             Algo salió mal
           </h1>
           <p className="text-ink-500 text-sm mb-1 max-w-sm">
-            {this.state.error?.message ?? "Error inesperado en la aplicación."}
+            La aplicación encontró un problema inesperado y no pudo completar esta pantalla.
           </p>
           <p className="text-ink-400 text-xs mb-6 max-w-sm">
             Si el problema persiste, recargá la página o contactá soporte.

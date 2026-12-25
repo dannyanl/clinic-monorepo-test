@@ -1,6 +1,10 @@
 """Tests for the unified role model: custom roles, base-role overrides and
 granular-overrides-allowlist authorisation semantics."""
 
+from types import SimpleNamespace
+
+from app.api.v1.dependencies.auth import get_role_permission_map
+
 
 def _login(client, email, password):
     r = client.post(
@@ -133,3 +137,177 @@ class TestBaseRoleOverrides:
         # Pharmacist base role is not in the dashboard allowlist -> 403 without override.
         r = client.get("/api/v1/reports/dashboard", headers=_auth_headers(token))
         assert r.status_code == 403, r.text
+
+
+class TestRoleIsolation:
+    def test_tenant_admin_cannot_promote_user_to_admin(self, client, admin_token):
+        member = _create_staff(client, admin_token, email="promotion-target@test.app")
+        r = client.patch(
+            f"/api/v1/users/{member['id']}",
+            json={"role": "admin"},
+            headers=_auth_headers(admin_token),
+        )
+        assert r.status_code == 403, r.text
+
+    def test_assigned_role_from_another_tenant_is_ignored(self):
+        permission = SimpleNamespace(
+            resource="reports", can_read=True, can_write=True,
+            can_delete=True, can_export=True,
+        )
+        foreign_role = SimpleNamespace(
+            tenant_id=99, is_active=True, permissions=[permission],
+        )
+
+        class FakeDB:
+            def get(self, model, role_id):
+                return foreign_role
+
+        user = SimpleNamespace(
+            clinic_role_id=7, tenant_id=1, role="doctor",
+        )
+        assert get_role_permission_map(user, FakeDB()) == {}
+
+    def test_patient_cannot_receive_staff_permission_override(self):
+        permission = SimpleNamespace(
+            resource="reports", can_read=True, can_write=True,
+            can_delete=True, can_export=True,
+        )
+        assigned_role = SimpleNamespace(
+            tenant_id=1, is_active=True, permissions=[permission],
+        )
+
+        class FakeDB:
+            def get(self, model, role_id):
+                return assigned_role
+
+        patient = SimpleNamespace(
+            clinic_role_id=7, tenant_id=1, role="patient",
+        )
+        assert get_role_permission_map(patient, FakeDB()) == {}
+
+    def test_admin_uses_system_permissions_not_custom_staff_override(self):
+        permission = SimpleNamespace(
+            resource="admin", can_read=True, can_write=True,
+            can_delete=True, can_export=True,
+        )
+        assigned_role = SimpleNamespace(
+            tenant_id=1, is_active=True, permissions=[permission],
+        )
+
+        class FakeDB:
+            def get(self, model, role_id):
+                return assigned_role
+
+        admin = SimpleNamespace(
+            clinic_role_id=7, tenant_id=1, role="admin",
+        )
+        assert get_role_permission_map(admin, FakeDB()) == {}
+
+    def test_last_active_admin_cannot_disable_themselves(self, client, admin_token):
+        users = client.get("/api/v1/users/", headers=_auth_headers(admin_token))
+        assert users.status_code == 200, users.text
+        admin = next(user for user in users.json() if user["role"] == "admin")
+        response = client.patch(
+            f"/api/v1/users/{admin['id']}",
+            json={"is_active": False},
+            headers=_auth_headers(admin_token),
+        )
+        assert response.status_code == 409, response.text
+
+
+
+def test_receptionist_without_patient_export_permission_cannot_export_patient_csv(client):
+    from uuid import uuid4
+    from app.core.security import hash_password
+    from app.database.database import SessionLocal
+    from app.models import Tenant, User
+
+    suffix = uuid4().hex[:10]
+    db = SessionLocal()
+    try:
+        tenant = Tenant(
+            slug=f"export-guard-{suffix}", name="Export Guard Clinic", status="active"
+        )
+        db.add(tenant)
+        db.flush()
+        receptionist = User(
+            email=f"receptionist-export-{suffix}@example.com",
+            full_name="Receptionist Export Guard",
+            hashed_password=hash_password("SecurePass123!"),
+            role="receptionist",
+            tenant_id=tenant.id,
+            is_active=True,
+        )
+        db.add(receptionist)
+        db.commit()
+        email = receptionist.email
+    finally:
+        db.close()
+
+    login = client.post("/api/v1/auth/login", json={
+        "email": email, "password": "SecurePass123!",
+    })
+    assert login.status_code == 200, login.text
+    response = client.get(
+        "/api/v1/export/patients.csv",
+        headers={"Authorization": f"Bearer {login.json()['access_token']}"},
+    )
+    assert response.status_code == 403, response.text
+
+
+
+def test_staff_endpoint_cannot_create_or_promote_clinic_admin(client, admin_token):
+    create = client.post(
+        "/api/v1/staff",
+        headers=_auth_headers(admin_token),
+        json={
+            "email": "staff-admin-escalation@example.com",
+            "full_name": "Forbidden Clinic Admin",
+            "password": "StrongPass123!",
+            "role": "admin",
+        },
+    )
+    assert create.status_code == 422, create.text
+
+    staff = _create_staff(
+        client, admin_token, email="staff-promotion@example.com", role="nurse"
+    )
+    promote = client.patch(
+        f"/api/v1/staff/{staff['id']}",
+        headers=_auth_headers(admin_token),
+        json={"role": "admin"},
+    )
+    assert promote.status_code == 422, promote.text
+
+
+
+def test_changing_custom_clinic_role_invalidates_existing_sessions(client, admin_token):
+    first_role = _create_role(client, admin_token, "Role inicial", ROLE_NO_REPORTS)
+    second_role = _create_role(client, admin_token, "Role actualizado", ROLE_WITH_REPORTS)
+    member = _create_staff(
+        client, admin_token,
+        email="clinic-role-session-revocation@test.app",
+        clinic_role_id=first_role["id"],
+    )
+    login = client.post("/api/v1/auth/login", json={
+        "email": member["email"], "password": "Contrasena!123",
+    })
+    assert login.status_code == 200, login.text
+    access = login.json()["access_token"]
+    refresh = login.json()["refresh_token"]
+
+    changed = client.patch(
+        f"/api/v1/users/{member['id']}",
+        json={"clinic_role_id": second_role["id"]},
+        headers=_auth_headers(admin_token),
+    )
+    assert changed.status_code == 200, changed.text
+
+    stale_access = client.get(
+        "/api/v1/auth/me", headers=_auth_headers(access)
+    )
+    assert stale_access.status_code == 401
+    stale_refresh = client.post(
+        "/api/v1/auth/refresh", json={"refresh_token": refresh}
+    )
+    assert stale_refresh.status_code == 401

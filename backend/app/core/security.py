@@ -58,12 +58,13 @@ def _create_token(subject: str | int, expires_delta: timedelta, token_type: str,
 
 def create_access_token(subject: str | int, role: str,
                         tenant_id: int | None = None,
-                        token_version: int = 0) -> str:
+                        token_version: int = 0,
+                        tenant_slug: str | None = None) -> str:
     return _create_token(
         subject,
         timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES),
         "access",
-        {"role": role, "tid": tenant_id, "tv": token_version},
+        {"role": role, "tid": tenant_id, "tv": token_version, "ts": tenant_slug},
     )
 
 
@@ -81,6 +82,11 @@ def create_refresh_token(subject: str | int, jti: str,
 
 def decode_token(token: str) -> dict[str, Any]:
     return jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
+
+
+def hash_opaque_token(token: str) -> str:
+    """Store only a one-way digest of emailed verification/reset tokens."""
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
 def new_jti() -> str:

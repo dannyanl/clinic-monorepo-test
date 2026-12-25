@@ -78,3 +78,175 @@ h1, h2, h3, h4 { font-family: theme("fontFamily.display"); @apply tracking-tight
 *::-webkit-scrollbar { width: 10px; height: 10px; }
 *::-webkit-scrollbar-thumb { @apply bg-ink-200 rounded-full; }
 *::-webkit-scrollbar-thumb:hover { @apply bg-ink-300; }
+
+
+/* Accessibility and small-screen interaction polish */
+.skip-link {
+  position: fixed;
+  top: 0.75rem;
+  left: 0.75rem;
+  z-index: 100;
+  transform: translateY(-180%);
+  border-radius: 0.75rem;
+  background: #0f172a;
+  color: #fff;
+  padding: 0.75rem 1rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+  box-shadow: 0 8px 24px rgb(15 23 42 / 0.2);
+}
+.skip-link:focus { transform: translateY(0); }
+
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 3px solid #0284c7;
+  outline-offset: 2px;
+}
+
+button, [role="button"] { touch-action: manipulation; }
+
+@media (max-width: 640px) {
+  .card { padding: 1rem; border-radius: 1rem; }
+  .input, .select, .textarea { font-size: 16px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+
+/* Responsive application primitives */
+html { min-width: 320px; }
+body { min-width: 320px; overflow-x: hidden; }
+#main-content { min-width: 0; }
+.table-scroll {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.table-scroll table { min-width: 42rem; }
+.table-actions { display: flex; align-items: center; justify-content: flex-end; gap: .25rem; flex-wrap: wrap; }
+.page-shell { width: 100%; max-width: 88rem; margin-inline: auto; padding: clamp(1rem, 2.5vw, 2.5rem); }
+.page-heading { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 1rem; }
+.page-heading > :first-child { min-width: 0; }
+.page-heading h1 { overflow-wrap: anywhere; }
+.form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+@media (max-width: 640px) {
+  .page-shell { padding: 1rem; }
+  .page-heading { align-items: stretch; }
+  .page-heading > :last-child { width: 100%; }
+  .page-heading > :last-child .btn,
+  .page-heading > :last-child a.btn,
+  .page-heading > a.btn,
+  .page-heading > button { width: 100%; }
+  .form-grid { grid-template-columns: minmax(0, 1fr); }
+  .table-actions { justify-content: flex-start; }
+  .table-actions button, .table-actions a { min-width: 2.5rem; min-height: 2.5rem; }
+  .modal-panel { max-height: calc(100dvh - 1rem); }
+}
+@media (hover: none) {
+  .group .table-actions { opacity: 1 !important; }
+}
+
+/* Native data tables remain usable on narrow viewports, including admin tabs. */
+table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Preserve page-specific width constraints alongside the shared shell. */
+.page-shell.max-w-6xl { max-width: 72rem; }
+.page-shell.max-w-5xl { max-width: 64rem; }
+.page-shell.max-w-4xl { max-width: 56rem; }
+.page-shell.max-w-3xl { max-width: 48rem; }
+.page-shell.max-w-2xl { max-width: 42rem; }
+.table-scroll table { overflow: visible; }
+
+.page-shell.max-w-7xl { max-width: 80rem; }
+.modal-panel { max-height: min(92vh, 56rem); }
+@supports (height: 100dvh) {
+  .modal-panel { max-height: min(92dvh, 56rem); }
+}
+@media (max-width: 640px) {
+  .modal-panel { max-height: calc(100vh - 1rem); }
+  @supports (height: 100dvh) {
+    .modal-panel { max-height: calc(100dvh - 1rem); }
+  }
+}
+
+
+/* Phase 26 — shared workspace polish */
+.workspace-topbar {
+  min-height: 3.5rem;
+  box-shadow: 0 1px 2px rgb(15 23 42 / 0.025);
+}
+#app-sidebar {
+  box-shadow: 8px 0 28px -26px rgb(15 23 42 / 0.28);
+}
+#app-sidebar nav a {
+  min-height: 2.5rem;
+  border: 1px solid transparent;
+}
+#app-sidebar nav a[aria-current="page"] {
+  border-color: rgb(2 132 199 / 0.12);
+  background: linear-gradient(100deg, rgb(224 242 254 / 0.9), rgb(240 249 255 / 0.55));
+  color: #075985;
+  font-weight: 700;
+}
+#app-sidebar nav a:focus-visible {
+  outline-offset: 1px;
+}
+.card {
+  box-shadow: 0 1px 2px rgb(15 23 42 / 0.035), 0 8px 24px -18px rgb(15 23 42 / 0.22);
+}
+.card-hover,
+.card[class~="hover:shadow-lg"] {
+  transition: box-shadow 180ms ease, border-color 180ms ease, transform 180ms ease;
+}
+.card-hover:hover,
+.card[class~="hover:shadow-lg"]:hover {
+  border-color: rgb(148 163 184 / 0.48);
+  box-shadow: 0 12px 30px -20px rgb(15 23 42 / 0.32);
+}
+:where(.btn, .input, .select, .textarea) {
+  min-height: 2.625rem;
+}
+@media (max-width: 1023px) {
+  .workspace-topbar { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .card-hover,
+  .card[class~="hover:shadow-lg"] { transition: none; }
+}
+
+.dashboard-header {
+  padding-bottom: 1.25rem;
+  border-bottom: 1px solid rgb(226 232 240 / 0.8);
+}
+.dashboard-header h1 {
+  line-height: 1.15;
+}
+.dashboard-section > h2,
+.dashboard-section > div > h2 {
+  letter-spacing: -0.02em;
+}
+.dashboard-stat-card {
+  min-width: 0;
+  padding: 1.125rem;
+}
+@media (min-width: 640px) {
+  .dashboard-stat-card { padding: 1.375rem; }
+}
+@media (max-width: 420px) {
+  .dashboard-header h1 { font-size: 1.5rem; }
+  .dashboard-stat-card { padding: 1rem; }
+}

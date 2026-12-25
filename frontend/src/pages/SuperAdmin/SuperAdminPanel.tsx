@@ -13,12 +13,9 @@ import {
 } from "../../services/superadmin";
 import type { Tenant } from "../../types";
 import { useI18n } from "../../i18n";
-
-const PLAN_OPTIONS = [
-  { value: "starter", label: "Starter" },
-  { value: "pro", label: "Pro" },
-  { value: "enterprise", label: "Enterprise" },
-];
+import SuperAdminSaaSPanel from "./SuperAdminSaaSPanel";
+import SuperAdminConsole from "./SuperAdminConsole";
+import { listAdminPlans } from "../../services/superadminConsole";
 
 function StatCard({ label, value, icon: Icon, tone }: { label: string; value: string | number; icon: React.FC<any>; tone: string }) {
   return (
@@ -27,7 +24,7 @@ function StatCard({ label, value, icon: Icon, tone }: { label: string; value: st
       <div className={`w-10 h-10 rounded-xl bg-gradient-to-br ${tone} grid place-items-center shadow mb-3`}>
         <Icon className="w-5 h-5 text-white" />
       </div>
-      <div className="text-2xl font-extrabold">{value}</div>
+      <div className="text-xl sm:text-2xl font-extrabold tabular-nums break-words">{value}</div>
       <div className="text-xs text-ink-500 uppercase tracking-wide">{label}</div>
     </div>
   );
@@ -48,11 +45,12 @@ export default function SuperAdminPanel() {
   const [editForm, setEditForm] = useState({ name: "", plan: "pro", support_email: "", is_active: true });
 
   const stats = useQuery({ queryKey: ["superadmin-stats"], queryFn: getSuperAdminStats });
+  const planCatalog = useQuery({ queryKey: ["sa-console-plans"], queryFn: listAdminPlans });
   const tenants = useQuery({ queryKey: ["all-tenants"], queryFn: listAllTenants });
 
   const create = useMutation({
     mutationFn: () => createTenant(form),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["all-tenants", "superadmin-stats"] }); setCreateModal(false); setErr(null); },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["all-tenants"] }); qc.invalidateQueries({ queryKey: ["superadmin-stats"] }); setCreateModal(false); setErr(null); },
     onError: (e: any) => setErr(e?.response?.data?.detail ?? t("common.error")),
   });
 
@@ -64,7 +62,7 @@ export default function SuperAdminPanel() {
 
   const suspend = useMutation({
     mutationFn: suspendTenant,
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["all-tenants", "superadmin-stats"] }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["all-tenants"] }); qc.invalidateQueries({ queryKey: ["superadmin-stats"] }); },
     onError: (e: any) => alert(e?.response?.data?.detail || t("common.error")),
   });
 
@@ -100,44 +98,50 @@ export default function SuperAdminPanel() {
   const activeCount = (tenants.data ?? []).filter((ten) => ten.is_active).length;
 
   return (
-    <div className="p-6 md:p-10 max-w-7xl mx-auto animate-fade-in space-y-8">
-      <header className="flex items-start justify-between gap-4">
+    <div className="page-shell animate-fade-in space-y-8">
+      <header className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
         <div>
           <div className="flex items-center gap-3 mb-1">
             <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-500 to-orange-600 grid place-items-center shadow-lg">
               <Globe className="w-5 h-5 text-white" />
             </div>
-            <h1 className="text-3xl font-extrabold">{t("superadmin.title")}</h1>
+            <h1 className="text-2xl sm:text-3xl font-extrabold break-words">{t("superadmin.title")}</h1>
           </div>
-          <p className="text-sm text-ink-500 ml-13">{t("superadmin.subtitle")}</p>
+          <p className="text-sm text-ink-500 sm:ml-13">{t("superadmin.subtitle")}</p>
         </div>
-        <button className="btn-gradient flex items-center gap-2 flex-shrink-0" onClick={() => { setErr(null); setCreateModal(true); }}>
+        <button className="btn-gradient flex items-center justify-center gap-2 w-full sm:w-auto sm:flex-shrink-0" onClick={() => { setErr(null); setForm({ ...form, plan: planCatalog.data?.find((plan) => plan.is_active)?.code ?? "starter" }); setCreateModal(true); }}>
           <Plus className="w-4 h-4" /> {t("superadmin.addTenant")}
         </button>
       </header>
 
-      <div className="grid grid-cols-3 gap-4">
+      <SuperAdminSaaSPanel />
+      <SuperAdminConsole />
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
         <StatCard label={t("superadmin.total")} value={total} icon={Globe} tone="from-accent-500 to-accent-700" />
         <StatCard label={t("superadmin.active")} value={activeCount} icon={Building2} tone="from-brand-500 to-brand-700" />
         <StatCard label={t("superadmin.inactive")} value={total - activeCount} icon={XCircle} tone="from-rose-500 to-rose-700" />
       </div>
 
       {s && (
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
-          <StatCard label={t("superadmin.patients")} value={s.total_users} icon={Users} tone="from-emerald-500 to-emerald-700" />
-          <StatCard label="Appts / hoy" value={s.total_appointments_today} icon={BarChart3} tone="from-amber-500 to-amber-700" />
-          <StatCard label="Rev / mes" value={`$${Number(s.total_revenue_month || 0).toFixed(0)}`} icon={DollarSign} tone="from-rose-500 to-rose-700" />
+        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4">
+          <StatCard label="Usuarios registrados" value={s.total_users} icon={Users} tone="from-emerald-500 to-emerald-700" />
+          <StatCard label="Pacientes" value={s.total_patients} icon={Users} tone="from-emerald-500 to-emerald-700" />
+          <StatCard label="Médicos" value={s.total_doctors} icon={Users} tone="from-brand-500 to-brand-700" />
+          <StatCard label="Citas hoy" value={s.total_appointments_today} icon={BarChart3} tone="from-amber-500 to-amber-700" />
+          <StatCard label="Citas del mes" value={s.total_appointments_month} icon={BarChart3} tone="from-accent-500 to-accent-700" />
+          {Object.entries(s.revenue_month_by_currency || {}).length ? Object.entries(s.revenue_month_by_currency).map(([currency, amount]) => <StatCard key={currency} label={`Cobros clínicos · ${currency}`} value={new Intl.NumberFormat(undefined, { style: "currency", currency, maximumFractionDigits: 2 }).format(amount)} icon={DollarSign} tone="from-rose-500 to-rose-700" />) : <StatCard label="Cobros clínicos del mes" value="Sin datos" icon={DollarSign} tone="from-rose-500 to-rose-700" />}
         </div>
       )}
 
       <section>
-        <div className="flex items-center justify-between mb-4 gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between mb-4 gap-3">
           <h2 className="text-xl font-bold flex items-center gap-2">
             <Building2 className="w-5 h-5 text-brand-600" /> {t("superadmin.title")}
           </h2>
-          <input className="input max-w-xs" placeholder={t("superadmin.searchPh")} value={q} onChange={(e) => setQ(e.target.value)} />
+          <input className="input w-full sm:max-w-xs" placeholder={t("superadmin.searchPh")} value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
-        {tenants.isLoading ? <Spinner /> : (
+        {tenants.isLoading ? <Spinner /> : tenants.isError ? <div role="alert" className="card text-sm text-rose-600">No se pudieron cargar las clínicas. Intenta actualizar.</div> : (
           <div className="space-y-3">
             {filtered.map((ten) => (
               <div key={ten.id} className="card flex flex-col md:flex-row md:items-center gap-4">
@@ -159,14 +163,14 @@ export default function SuperAdminPanel() {
                     <span>{t("superadmin.name")}: {new Date(ten.created_at).toLocaleDateString()}</span>
                   </div>
                   {(ten as any).stats && (
-                    <div className="flex gap-4 mt-2 text-xs text-ink-500">
+                    <div className="flex flex-wrap gap-x-4 gap-y-2 mt-2 text-xs text-ink-500">
                       <span className="flex items-center gap-1"><Users className="w-3 h-3" /> {(ten as any).stats.total_patients} {t("superadmin.patients")}</span>
                       <span className="flex items-center gap-1"><Zap className="w-3 h-3" /> {(ten as any).stats.total_doctors} {t("superadmin.doctors")}</span>
                       <span className="flex items-center gap-1"><TrendingUp className="w-3 h-3" /> {(ten as any).stats.appointments_this_month} {t("superadmin.thisMonth")}</span>
                     </div>
                   )}
                 </div>
-                <div className="flex gap-2 flex-shrink-0 flex-wrap">
+                <div className="flex gap-2 flex-shrink-0 flex-wrap w-full md:w-auto">
                   {ten.status === "deletion_pending" ? (
                     <button className="btn-secondary btn-sm flex items-center gap-1.5 text-emerald-700 border-emerald-300"
                       disabled={restore.isPending} onClick={() => window.confirm("¿Restaurar esta clínica y permitir nuevamente el acceso?") && restore.mutate(ten.id)}>
@@ -229,7 +233,7 @@ export default function SuperAdminPanel() {
             <div>
               <label className="label">{t("superadmin.planLabel")}</label>
               <select className="select" value={form.plan} onChange={(e) => setForm({ ...form, plan: e.target.value })}>
-                {PLAN_OPTIONS.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
+                {(planCatalog.data ?? []).filter((p) => p.is_active).map((p) => <option key={p.code} value={p.code}>{p.name}</option>)}
               </select>
             </div>
             <div className="sm:col-span-2">
@@ -246,7 +250,7 @@ export default function SuperAdminPanel() {
             </div>
           </div>
           {err && <div className="text-sm text-rose-600 bg-rose-50 rounded-lg px-3 py-2">{err}</div>}
-          <div className="flex gap-2 justify-end">
+          <div className="flex flex-col-reverse sm:flex-row gap-2 justify-end">
             <button className="btn-secondary" onClick={() => setCreateModal(false)}>{t("common.cancel")}</button>
             <button className="btn-gradient" onClick={() => create.mutate()} disabled={create.isPending || !form.name || !form.subdomain || !form.admin_email || !form.admin_password}>
               {create.isPending ? t("superadmin.creating") : <><Plus className="w-4 h-4" /> {t("superadmin.create")}</>}
@@ -264,18 +268,24 @@ export default function SuperAdminPanel() {
           <div>
             <label className="label">{t("superadmin.plan")}</label>
             <select className="select" value={editForm.plan} onChange={(e) => setEditForm({ ...editForm, plan: e.target.value })}>
-              {PLAN_OPTIONS.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
+              {(planCatalog.data ?? []).filter((p) => p.is_active).map((p) => <option key={p.code} value={p.code}>{p.name}</option>)}
             </select>
           </div>
-          <label className="flex items-center gap-3 cursor-pointer select-none text-sm font-semibold">
-            <div onClick={() => setEditForm({ ...editForm, is_active: !editForm.is_active })}
-              className={`w-11 h-6 rounded-full relative transition-colors cursor-pointer ${editForm.is_active ? "bg-brand-600" : "bg-ink-300"}`}>
-              <div className={`absolute top-1 w-4 h-4 rounded-full bg-white shadow transition-all ${editForm.is_active ? "left-6" : "left-1"}`} />
-            </div>
-            {t("superadmin.active")}
-          </label>
+          <div className="flex items-center gap-3 text-sm font-semibold">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={editForm.is_active}
+              aria-label={t("superadmin.active")}
+              onClick={() => setEditForm({ ...editForm, is_active: !editForm.is_active })}
+              className={`w-11 h-6 rounded-full relative transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-500/25 ${editForm.is_active ? "bg-brand-600" : "bg-ink-300"}`}
+            >
+              <span className={`absolute top-1 w-4 h-4 rounded-full bg-white shadow transition-all ${editForm.is_active ? "left-6" : "left-1"}`} />
+            </button>
+            <span>{t("superadmin.active")}</span>
+          </div>
           {err && <div className="text-sm text-rose-600 bg-rose-50 rounded-lg px-3 py-2">{err}</div>}
-          <div className="flex gap-2 justify-end">
+          <div className="flex flex-col-reverse sm:flex-row gap-2 justify-end">
             <button className="btn-secondary" onClick={() => setEditModal(null)}>{t("common.cancel")}</button>
             <button className="btn-primary" onClick={() => update.mutate()} disabled={update.isPending}>
               {update.isPending ? t("patients.saving") : t("common.save")}

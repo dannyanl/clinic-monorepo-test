@@ -11,9 +11,21 @@ from app.core.audit import log_activity
 from app.core.tenant_guard import tenant_scope_ids
 from app.database.database import get_db
 from app.models import Doctor, InventoryItem, InventoryMovement, MedicalRecord, Patient, Prescription, User
+from app.services.saas_billing_service import assert_plan_feature
 
-router = APIRouter(dependencies=[Depends(require_permission("inventory", "read",
-                                                           "admin", "receptionist", "doctor", "pharmacist"))])
+
+def _require_inventory_plan(
+    db: Session = Depends(get_db),
+    me: User = Depends(get_current_active_user),
+):
+    if me.tenant_id is not None:
+        assert_plan_feature(db, me.tenant_id, "inventory")
+
+
+router = APIRouter(dependencies=[
+    Depends(_require_inventory_plan),
+    Depends(require_permission("inventory", "read", "admin", "receptionist", "doctor", "pharmacist")),
+])
 
 def _lock_inventory_stock(db: Session, item_id: int) -> None:
     """Serialize stock checks and updates for one item within this transaction."""

@@ -36,6 +36,9 @@ export async function registerPatient(payload: {
   full_name: string;
   phone?: string;
   tenant_id?: number;
+  dni?: string;
+  identity_country_code?: string;
+  birth_date?: string;
 }): Promise<AuthTokens> {
   const { data } = await api.post<AuthTokens>("/auth/register/patient", payload);
   return data;
@@ -53,8 +56,11 @@ export async function registerAdmin(payload: {
   clinic_phone?: string;
   clinic_lat?: number;
   clinic_lng?: number;
-}): Promise<AuthTokens> {
-  const { data } = await api.post<AuthTokens>("/auth/register/admin", payload);
+  timezone?: string;
+  default_currency?: string;
+  default_lang?: string;
+}): Promise<{ detail: string }> {
+  const { data } = await api.post<{ detail: string }>("/auth/register/admin", payload);
   return data;
 }
 
@@ -67,6 +73,11 @@ export async function registerStaff(payload: {
   clinic_role_id?: number;
 }): Promise<AuthTokens> {
   const { data } = await api.post<AuthTokens>("/auth/register/staff", payload);
+  return data;
+}
+
+export async function resendEmailVerification(email: string): Promise<{ detail: string }> {
+  const { data } = await api.post<{ detail: string }>("/auth/email/resend", { email });
   return data;
 }
 

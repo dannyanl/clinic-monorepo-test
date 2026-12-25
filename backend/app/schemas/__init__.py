@@ -22,3 +22,5 @@ from .ehr import (
 )
 from .payment import PaymentOut, PaymentCreate
 from .pagination import Page
+
+from .clinic_service import ClinicServiceCreate, ClinicServiceUpdate, ClinicServiceOut

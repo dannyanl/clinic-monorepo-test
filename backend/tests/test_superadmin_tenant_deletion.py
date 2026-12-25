@@ -90,7 +90,8 @@ def test_deletion_pending_clinic_blocks_existing_user_tokens_and_can_be_restored
     assert deleted.status_code == 204, deleted.text
 
     blocked = client.get("/api/v1/auth/me", headers=admin_headers)
-    assert blocked.status_code == 403, blocked.text
+    # Tenant deletion increments token_version, invalidating existing access tokens.
+    assert blocked.status_code == 401, blocked.text
 
     db = SessionLocal()
     try:
@@ -108,7 +109,19 @@ def test_deletion_pending_clinic_blocks_existing_user_tokens_and_can_be_restored
     assert restored.json()["status"] == "active"
     assert restored.json()["deletion_requested_at"] is None
 
-    allowed = client.get("/api/v1/auth/me", headers=admin_headers)
+    # Restoration re-enables the tenant but never revives previously revoked tokens.
+    still_blocked = client.get("/api/v1/auth/me", headers=admin_headers)
+    assert still_blocked.status_code == 401, still_blocked.text
+
+    fresh_login = client.post(
+        "/api/v1/auth/login",
+        json={"email": email, "password": "ClinicAdmin123!"},
+    )
+    assert fresh_login.status_code == 200, fresh_login.text
+    fresh_headers = {
+        "Authorization": f"Bearer {fresh_login.json()['access_token']}"
+    }
+    allowed = client.get("/api/v1/auth/me", headers=fresh_headers)
     assert allowed.status_code == 200, allowed.text
 
     db = SessionLocal()

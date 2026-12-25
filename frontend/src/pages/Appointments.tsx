@@ -11,6 +11,7 @@ import { Spinner } from "../components/ui/Spinner";
 import { api } from "../services/api";
 import { useAuthStore } from "../store/authStore";
 import { useI18n } from "../i18n";
+import PostConsultationModal from "../components/consultation/PostConsultationModal";
 
 const APPT_STATUS_LABEL: Record<string, string> = {
   pending: "Pendiente", confirmed: "Confirmado", cancelled: "Cancelado",
@@ -49,11 +50,13 @@ export default function Appointments() {
   const role = useAuthStore((s) => s.user?.role);
   const isPatient = role === "patient";
   const isAdmin = role === "admin" || role === "receptionist";
+  const isDoctor = role === "doctor";
   const qc = useQueryClient();
 
   const [statusFilter, setStatusFilter] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
   const [expanded, setExpanded] = useState<number | null>(null);
+  const [consultationAppointment, setConsultationAppointment] = useState<Appointment | null>(null);
 
   // Booking form
   const [form, setForm] = useState({
@@ -150,7 +153,7 @@ export default function Appointments() {
   const isTeleType = form.appointment_type === "telemedicine";
 
   return (
-    <div className="p-6 md:p-10 max-w-5xl mx-auto animate-fade-in space-y-6">
+    <div className="page-shell max-w-5xl animate-fade-in space-y-6">
       <header className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
         <div>
           <h1 className="text-3xl font-extrabold">{t("nav.appointments")}</h1>
@@ -173,8 +176,9 @@ export default function Appointments() {
         </div>
       </header>
 
-      {appointments.isLoading && <Spinner />}
-      {!appointments.isLoading && filtered.length === 0 && (
+      {appointments.isLoading && <div className="card flex justify-center py-8"><Spinner /></div>}
+      {appointments.isError && <div role="alert" className="card text-sm text-rose-600">No se pudieron cargar los turnos. Actualiza la página e inténtalo de nuevo.</div>}
+      {!appointments.isLoading && !appointments.isError && filtered.length === 0 && (
         <div className="card text-center py-12 text-ink-400">
           <Calendar className="w-10 h-10 mx-auto mb-3 text-ink-300" />
           <div className="font-semibold mb-1">Sin turnos</div>
@@ -183,7 +187,7 @@ export default function Appointments() {
       )}
 
       <div className="space-y-3">
-        {filtered.map((a) => {
+        {!appointments.isError && filtered.map((a) => {
           const starts = parseISO(a.starts_at);
           const isPastAppt = isPast(parseISO(a.ends_at));
           // Show join button if telemedicine and appointment is upcoming (within 15 min or started)
@@ -252,12 +256,30 @@ export default function Appointments() {
                     </a>
                   )}
                   {/* Staff-only quick actions */}
-                  {isAdmin && a.status === "pending" && (
+                  {(isAdmin || isDoctor) && a.status === "pending" && (
                     <button
                       className="btn-secondary btn-sm"
+                      disabled={updateStatus.isPending}
+                      onClick={() => updateStatus.mutate({ id: a.id, status: "confirmed" })}
+                    >
+                      <Check className="w-3.5 h-3.5" /> Confirmar
+                    </button>
+                  )}
+                  {(isAdmin || isDoctor) && a.status === "confirmed" && (
+                    <button
+                      className="btn-secondary btn-sm"
+                      disabled={checkIn.isPending}
                       onClick={() => checkIn.mutate(a.id)}
                     >
                       <Check className="w-3.5 h-3.5" /> Check-in
+                    </button>
+                  )}
+                  {isDoctor && a.status === "checked_in" && (
+                    <button
+                      className="btn-primary btn-sm"
+                      onClick={() => setConsultationAppointment(a)}
+                    >
+                      <Check className="w-3.5 h-3.5" /> Atender
                     </button>
                   )}
                   <button
@@ -308,14 +330,7 @@ export default function Appointments() {
                         <X className="w-3.5 h-3.5" /> Cancelar turno
                       </button>
                     )}
-                    {isAdmin && a.status === "confirmed" && (
-                      <button
-                        className="btn-secondary btn-sm"
-                        onClick={() => updateStatus.mutate({ id: a.id, status: "completed" })}
-                      >
-                        <Check className="w-3.5 h-3.5" /> Marcar completado
-                      </button>
-                    )}
+
                   </div>
                 </div>
               )}
@@ -323,6 +338,12 @@ export default function Appointments() {
           );
         })}
       </div>
+
+      <PostConsultationModal
+        key={consultationAppointment?.id ?? "closed"}
+        appointment={consultationAppointment}
+        onClose={() => setConsultationAppointment(null)}
+      />
 
       {/* Create appointment modal */}
       <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Reservar turno" size="lg">

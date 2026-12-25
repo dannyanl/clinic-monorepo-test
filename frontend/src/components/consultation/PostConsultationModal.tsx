@@ -2,8 +2,8 @@
  * PostConsultationModal — aparece cuando el médico completa una consulta.
  * Permite registrar historia clínica, recetas y emitir certificados médicos.
  */
-import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ClipboardList, Pill, FileCheck, Plus, Trash2, Check,
   Printer, ExternalLink, AlertCircle,
@@ -26,6 +26,7 @@ interface Appointment {
   patient_id: number;
   patient_name?: string;
   appointment_type?: string;
+  status?: string;
 }
 
 interface Props {
@@ -77,6 +78,24 @@ export default function PostConsultationModal({ appointment, onClose }: Props) {
 
   const [err, setErr] = useState<string | null>(null);
 
+  const existingRecord = useQuery({
+    queryKey: ["ehr-appointment", appointment?.id],
+    queryFn: async () => {
+      const { data } = await api.get<{ id: number; appointment_id?: number | null }[]>(
+        `/medical-records/patient/${appointment!.patient_id}`,
+      );
+      return data.find((record) => record.appointment_id === appointment!.id) ?? null;
+    },
+    enabled: !!appointment,
+  });
+
+  useEffect(() => {
+    if (existingRecord.data) {
+      setSavedEhrId(existingRecord.data.id);
+      setTab("rx");
+    }
+  }, [existingRecord.data]);
+
   // ── Save EHR record ────────────────────────────────────────────────────────
   const saveEhr = useMutation({
     mutationFn: async () => {
@@ -92,6 +111,7 @@ export default function PostConsultationModal({ appointment, onClose }: Props) {
     onSuccess: (data) => {
       setSavedEhrId(data.id);
       qc.invalidateQueries({ queryKey: ["medical-records"] });
+      qc.invalidateQueries({ queryKey: ["ehr-appointment", appointment?.id] });
       setTab("rx");
     },
     onError: (e: any) => setErr(e?.response?.data?.detail ?? "Error al guardar la historia clínica"),
@@ -121,10 +141,36 @@ export default function PostConsultationModal({ appointment, onClose }: Props) {
 
   // ── Mark appointment complete ──────────────────────────────────────────────
   const completeAppt = useMutation({
-    mutationFn: () => api.patch(`/appointments/${appointment!.id}`, { status: "completed" }),
+    mutationFn: async () => {
+      // Re-read the authoritative server state immediately before completion.
+      // The modal may have stayed open while another user changed the appointment.
+      const { data: current } = await api.get<{ id: number; status: string }>(
+        `/appointments/${appointment!.id}`,
+      );
+      if (current.status === "completed") {
+        return current;
+      }
+      if (current.status !== "checked_in") {
+        const labels: Record<string, string> = {
+          pending: "pendiente",
+          confirmed: "confirmada (falta el check-in de recepción)",
+          cancelled: "cancelada",
+          no_show: "marcada como inasistencia",
+        };
+        throw new Error(
+          `La cita ya no está en atención: ${labels[current.status] ?? current.status}. Actualiza la lista y vuelve a abrir la consulta.`,
+        );
+      }
+      return api.patch(`/appointments/${appointment!.id}`, { status: "completed" });
+    },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["appointments"] });
+      qc.invalidateQueries({ queryKey: ["ehr", appointment?.patient_id] });
       onClose();
+    },
+    onError: (e: any) => {
+      qc.invalidateQueries({ queryKey: ["appointments"] });
+      setErr(e?.response?.data?.detail ?? e?.message ?? "No se pudo finalizar la consulta");
     },
   });
 
@@ -263,9 +309,9 @@ export default function PostConsultationModal({ appointment, onClose }: Props) {
             )}
             <div className="flex gap-2 justify-end">
               <button className="btn-secondary" onClick={onClose}>Cancelar</button>
-              <button className="btn-primary" disabled={saveEhr.isPending || !!savedEhrId}
+              <button className="btn-primary" disabled={saveEhr.isPending || !!savedEhrId || existingRecord.isLoading || existingRecord.isError}
                 onClick={() => saveEhr.mutate()}>
-                {saveEhr.isPending ? <><Spinner /> Guardando…</> :
+                {existingRecord.isLoading ? <><Spinner /> Comprobando expediente…</> : saveEhr.isPending ? <><Spinner /> Guardando…</> :
                  savedEhrId ? <><Check className="w-4 h-4" /> Guardado</> :
                  <><ClipboardList className="w-4 h-4" /> Guardar HC y continuar</>}
               </button>
@@ -369,7 +415,8 @@ export default function PostConsultationModal({ appointment, onClose }: Props) {
                    <><FileCheck className="w-4 h-4" /> Emitir certificado</>}
                 </button>
               )}
-              <button className="btn-primary" disabled={completeAppt.isPending}
+              <button className="btn-primary" disabled={!savedEhrId || completeAppt.isPending}
+                title={!savedEhrId ? "Guarda primero la historia clínica" : undefined}
                 onClick={() => completeAppt.mutate()}>
                 {completeAppt.isPending ? <Spinner /> :
                  <><Check className="w-4 h-4" /> Finalizar consulta</>}

@@ -91,7 +91,7 @@ export default function MyAppointments() {
   ];
 
   return (
-    <div className="p-6 md:p-10 max-w-7xl mx-auto animate-fade-in space-y-6">
+    <div className="page-shell animate-fade-in space-y-6">
       <header className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
         <div>
           <h1 className="text-3xl font-extrabold">Turnos</h1>
@@ -151,7 +151,8 @@ export default function MyAppointments() {
       {isLoading && <Spinner />}
 
       <div className="card p-0 overflow-hidden">
-        <table className="w-full text-sm">
+        <div className="overflow-x-auto" role="region" aria-label="Tabla de turnos" tabIndex={0}>
+        <table className="w-full min-w-[760px] text-sm">
           <thead className="bg-ink-50 text-ink-600 text-xs uppercase">
             <tr>
               <th className="text-left px-4 py-3">Tipo / Fecha</th>
@@ -213,30 +214,22 @@ export default function MyAppointments() {
                             <CheckCircle className="w-4 h-4 text-emerald-600" />
                           </button>
                         )}
-                        {(a.status === "confirmed" || a.status === "checked_in") && (
-                          <>
-                            {/* Doctor sees "Complete with EHR" button */}
-                            {isDoctor ? (
-                              <button
-                                title="Completar consulta — registrar historia clínica"
-                                className="btn-gradient btn-sm flex items-center gap-1"
-                                onClick={() => setPostConsult(a)}
-                              >
-                                <ClipboardList className="w-3.5 h-3.5" />
-                                <span className="hidden sm:inline">Completar</span>
-                              </button>
-                            ) : (
-                              <button title="Completar" className="btn-ghost btn-sm p-1.5"
-                                onClick={() => changeStatus.mutate({ id: a.id, status: "completed" })}>
-                                <CheckCircle className="w-4 h-4 text-brand-600" />
-                              </button>
-                            )}
-                          </>
+                        {isDoctor && a.status === "checked_in" && (
+                          <button
+                            title="Completar consulta — registrar historia clínica"
+                            className="btn-gradient btn-sm flex items-center gap-1"
+                            onClick={() => setPostConsult(a)}
+                          >
+                            <ClipboardList className="w-3.5 h-3.5" />
+                            <span className="hidden sm:inline">Completar consulta</span>
+                          </button>
                         )}
-                        <button title="No asistió" className="btn-ghost btn-sm p-1.5"
-                          onClick={() => changeStatus.mutate({ id: a.id, status: "no_show" })}>
-                          <AlertCircle className="w-4 h-4 text-amber-600" />
-                        </button>
+                        {role !== "receptionist" && (a.status === "confirmed" || a.status === "checked_in") && (
+                          <button title="No asistió" className="btn-ghost btn-sm p-1.5"
+                            onClick={() => changeStatus.mutate({ id: a.id, status: "no_show" })}>
+                            <AlertCircle className="w-4 h-4 text-amber-600" />
+                          </button>
+                        )}
                       </>
                     )}
                     {canManage && (
@@ -263,6 +256,7 @@ export default function MyAppointments() {
             )}
           </tbody>
         </table>
+        </div>
       </div>
 
       {/* Notes modal */}

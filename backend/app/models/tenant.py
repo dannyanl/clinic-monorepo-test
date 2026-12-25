@@ -11,7 +11,8 @@ class Tenant(Base):
     slug = Column(String(64), unique=True, nullable=False, index=True)
     name = Column(String(160), nullable=False)
     plan = Column(String(32), nullable=False, default="starter")
-    status = Column(String(16), nullable=False, default="active")
+    status = Column(String(32), nullable=False, default="active")
+    onboarding_completed = Column(Boolean, nullable=False, default=True, server_default="true")
     contact_email = Column(String(255))
     custom_domain = Column(String(255), unique=True)
     trial_ends_at = Column(DateTime(timezone=True))
@@ -23,6 +24,7 @@ class Tenant(Base):
     # Internationalization per tenant
     timezone = Column(String(64), nullable=False, server_default="UTC")
     default_currency = Column(String(8), nullable=False, server_default="USD")
+    pharmacy_jurisdiction_code = Column(String(8))
     default_lang = Column(String(8), nullable=False, server_default="en")
 
     # Branding
@@ -34,6 +36,8 @@ class Tenant(Base):
     telemedicine_enabled = Column(Boolean, nullable=False, server_default="true")
     inventory_enabled = Column(Boolean, nullable=False, server_default="true")
     insurance_enabled = Column(Boolean, nullable=False, server_default="true")
+    # Clinical PHI transmission is a separate, clinic-specific opt-in. Defaults to off.
+    ai_phi_enabled = Column(Boolean, nullable=False, server_default="false")
 
     # Physical location of the clinic
     address_line = Column(String(500))

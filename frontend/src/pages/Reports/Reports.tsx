@@ -6,6 +6,7 @@ import { BarChart3, TrendingUp, DollarSign, CalendarX, Download, Star, ThumbsUp,
 import { Spinner } from "../../components/ui/Spinner";
 import { getCancellations, getOccupancy, getRevenue, getNpsAggregate, buildExportUrl } from "../../services/reports";
 import { useAuthStore } from "../../store/authStore";
+import { api } from "../../services/api";
 import { useI18n } from "../../i18n";
 
 function Bar({ value, max, color = "bg-brand-500" }: { value: number; max: number; color?: string }) {
@@ -42,6 +43,11 @@ export default function Reports() {
   const cancel = useQuery({ queryKey: ["canc", from, to], queryFn: () => getCancellations(from, to) });
   const revenue = useQuery({ queryKey: ["rev", from, to], queryFn: () => getRevenue(from, to), enabled: isAdmin });
   const nps = useQuery({ queryKey: ["nps-agg"], queryFn: getNpsAggregate, enabled: isAdmin });
+  const executive = useQuery({
+    queryKey: ["executive-analytics", from, to],
+    queryFn: async () => (await api.get("/reports/executive", { params: { date_from: from, date_to: to } })).data,
+    enabled: isAdmin,
+  });
 
   const maxRev = Math.max(...Object.values((revenue.data?.by_doctor ?? {}) as Record<string, number>), 1);
 
@@ -53,7 +59,7 @@ export default function Reports() {
   const dayCount = Math.round((new Date(to).getTime() - new Date(from).getTime()) / 86_400_000);
 
   return (
-    <div className="p-6 md:p-10 max-w-6xl mx-auto animate-fade-in space-y-6">
+    <div className="page-shell max-w-6xl animate-fade-in space-y-6">
       <header className="flex items-start justify-between gap-4 flex-wrap">
         <div>
           <h1 className="text-3xl font-extrabold flex items-center gap-2"><BarChart3 className="w-7 h-7 text-brand-600" /> {t("reports.title")}</h1>
@@ -82,6 +88,21 @@ export default function Reports() {
         <div><label className="label">{t("reports.to")}</label><input className="input" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></div>
         <div className="text-sm text-ink-400 self-end pb-2">{dayCount} {t("reports.daysSelected")}</div>
       </div>
+
+
+      {isAdmin && (
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-xl font-bold"> {t("reports.executiveTitle")}</h2><p className="text-sm text-ink-500">{t("reports.executiveSubtitle")}</p></div>{executive.data && <span className={executive.data.appointment_change_pct >= 0 ? "text-emerald-700 font-semibold" : "text-rose-700 font-semibold"}>{executive.data.appointment_change_pct > 0 ? "+" : ""}{executive.data.appointment_change_pct}% {t("reports.vsPrevious")}</span>}</div>
+          {executive.isLoading ? <div className="card"><Spinner /></div> : executive.isError ? <div className="card text-sm text-rose-600">{t("reports.analyticsError")}</div> : executive.data && <>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">{[[t("reports.patientsWithAppointments"), executive.data.current.unique_patients], [t("reports.completed"), executive.data.current.completed], [t("reports.invoicesIssued"), executive.data.current.invoices], [t("reports.appointments"), executive.data.current.appointments]].map(([label, value]) => <div className="card" key={String(label)}><div className="text-2xl font-extrabold">{value}</div><div className="text-xs text-ink-500 uppercase">{label}</div></div>)}</div>
+            <div className="grid lg:grid-cols-2 gap-4">
+              <section className="card"><h3 className="font-bold mb-3">{t("reports.appointmentTrend")}</h3><div className="flex items-end gap-1 h-36" role="img" aria-label={t("reports.appointmentTrend")}>{executive.data.trend.map((point: {date:string;appointments:number}) => { const max = Math.max(...executive.data.trend.map((item: {appointments:number}) => item.appointments), 1); return <div key={point.date} className="flex-1 min-w-0 flex flex-col items-center justify-end gap-1"><span className="text-[10px] text-ink-500">{point.appointments || ""}</span><div title={point.date} className="w-full rounded-t bg-brand-500" style={{height: `${point.appointments ? Math.max(point.appointments / max * 100, 5) : 0}%`}} /></div>; })}</div><p className="text-xs text-ink-400 mt-2">{t("reports.dailyCounts")}</p></section>
+              <section className="card"><h3 className="font-bold mb-3">{t("reports.aiInsights")}</h3>{executive.data.insights.length === 0 ? <p className="text-sm text-ink-500">{t("reports.noInsights")}</p> : <ul className="space-y-3">{executive.data.insights.map((item: {code:string;severity:string;value:number}) => <li key={item.code} className="text-sm flex gap-2"><span className={item.severity === "warning" ? "text-amber-600" : item.severity === "success" ? "text-emerald-600" : "text-brand-600"}>●</span><span>{({high_cancellation:t("reports.insight.high_cancellation"),high_no_show:t("reports.insight.high_no_show"),appointment_drop:t("reports.insight.appointment_drop"),strong_completion:t("reports.insight.strong_completion")} as Record<string,string>)[item.code]} <strong>{item.code === "appointment_drop" ? `${item.value}%` : `${(item.value * 100).toFixed(1)}%`}</strong></span></li>)}</ul>}<p className="text-xs text-ink-400 mt-4">{t("reports.insightDisclaimer")}</p></section>
+            </div>
+            <section className="card"><h3 className="font-bold mb-3">{t("reports.invoiceFinancials")}</h3><div className="grid md:grid-cols-2 gap-4"><div><div className="text-xs text-ink-500 mb-2">{t("reports.billed")}</div>{Object.entries(executive.data.current.billed_by_currency).length ? Object.entries(executive.data.current.billed_by_currency).map(([currency, amount]) => <div key={currency} className="font-semibold">{currency} {Number(amount).toFixed(2)}</div>) : "—"}</div><div><div className="text-xs text-ink-500 mb-2">{t("reports.collected")}</div>{Object.entries(executive.data.current.collected_by_currency).length ? Object.entries(executive.data.current.collected_by_currency).map(([currency, amount]) => <div key={currency} className="font-semibold">{currency} {Number(amount).toFixed(2)}</div>) : "—"}</div></div></section>
+          </>}
+        </section>
+      )}
 
       {isAdmin && (
         <section className="card">

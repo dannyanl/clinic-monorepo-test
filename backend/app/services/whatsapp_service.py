@@ -12,13 +12,13 @@ def _store(**kw) -> None:
         db.close()
 
 
-async def send_whatsapp(to: str, body: str, *, user_id: int | None = None) -> None:
+async def send_whatsapp(to: str, body: str, *, user_id: int | None = None) -> bool:
     if not (settings.TWILIO_ACCOUNT_SID and settings.TWILIO_AUTH_TOKEN
             and settings.TWILIO_WHATSAPP_FROM):
         log.warning("twilio_whatsapp_not_configured", to=to)
         _store(user_id=user_id, type="whatsapp", recipient=to, body=body,
                status="skipped", error="WhatsApp not configured")
-        return
+        return False
     try:
         from twilio.rest import Client  # type: ignore
 
@@ -29,7 +29,9 @@ async def send_whatsapp(to: str, body: str, *, user_id: int | None = None) -> No
         )
         _store(user_id=user_id, type="whatsapp", recipient=to,
                body=body, status="sent")
+        return True
     except Exception as exc:
         log.exception("whatsapp_failed", error=str(exc))
         _store(user_id=user_id, type="whatsapp", recipient=to, body=body,
                status="failed", error=str(exc))
+        return False

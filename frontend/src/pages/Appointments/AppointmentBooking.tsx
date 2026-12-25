@@ -8,6 +8,7 @@ import { Spinner } from "../../components/ui/Spinner";
 import { createAppointment, createAppointmentSeries, getSlots } from "../../services/appointments";
 import { listDoctors, listSpecialties } from "../../services/doctors";
 import { listPatients } from "../../services/patients";
+import { listBookingServices } from "../../services/clinicServices";
 import { useAuthStore } from "../../store/authStore";
 import type { AppointmentType } from "../../types";
 
@@ -30,6 +31,7 @@ export default function AppointmentBooking() {
 
   const [specialtyId, setSpecialtyId] = useState("");
   const [doctorId, setDoctorId] = useState("");
+  const [clinicServiceId, setClinicServiceId] = useState("");
   const [day, setDay] = useState(format(new Date(), "yyyy-MM-dd"));
   const [reason, setReason] = useState("");
   const [patientId, setPatientId] = useState(params.get("patient") ?? "");
@@ -48,6 +50,7 @@ export default function AppointmentBooking() {
   }
 
   const specialties = useQuery({ queryKey: ["specialties"], queryFn: listSpecialties });
+  const catalog = useQuery({ queryKey: ["booking-services"], queryFn: listBookingServices });
   const doctors = useQuery({
     queryKey: ["doctors", specialtyId],
     queryFn: () => listDoctors(specialtyId ? { specialty_id: Number(specialtyId) } : undefined),
@@ -59,7 +62,7 @@ export default function AppointmentBooking() {
   });
   const slots = useQuery({
     queryKey: ["slots", doctorId, day],
-    queryFn: () => getSlots(Number(doctorId), day),
+    queryFn: () => getSlots(Number(doctorId), day, clinicServiceId ? Number(clinicServiceId) : undefined),
     enabled: !!doctorId && !!day,
   });
 
@@ -71,6 +74,7 @@ export default function AppointmentBooking() {
         reason: reason || undefined,
         patient_id: patientId ? Number(patientId) : undefined,
         appointment_type: apptType,
+        clinic_service_id: clinicServiceId ? Number(clinicServiceId) : undefined,
         is_telemedicine: isTelemedicine || apptType === "telemedicine" || undefined,
       };
       if (isRecurring) return createAppointmentSeries({ ...payload, recurrence, occurrences }) as Promise<any>;
@@ -84,7 +88,7 @@ export default function AppointmentBooking() {
   });
 
   return (
-    <div className="p-6 md:p-10 max-w-4xl mx-auto animate-fade-in space-y-6">
+    <div className="page-shell max-w-4xl animate-fade-in space-y-6">
       <header>
         <h1 className="text-3xl font-extrabold">Reservar turno</h1>
         <p className="text-sm text-ink-500">Elegí el tipo de atención, especialidad, doctor y horario</p>
@@ -93,7 +97,7 @@ export default function AppointmentBooking() {
       {/* Step 1: Appointment type */}
       <div className="card">
         <h2 className="font-bold text-ink-800 mb-3">¿Qué tipo de atención necesitás?</h2>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+        <div className="grid grid-cols-1 min-[380px]:grid-cols-2 sm:grid-cols-4 gap-2.5">
           {APPT_TYPES.map(t => (
             <button
               key={t.value}
@@ -138,6 +142,18 @@ export default function AppointmentBooking() {
             {apptType === "telemedicine" && !(doctors.data ?? []).some((d) => d.accepts_telemedicine) && (
               <p className="text-xs text-amber-700 mt-1">No hay doctores habilitados para telemedicina en esta especialidad.</p>
             )}
+          </div>
+          <div>
+            <label className="label">Servicio de la clínica (opcional)</label>
+            <select className="select" value={clinicServiceId} onChange={(e) => setClinicServiceId(e.target.value)}>
+              <option value="">Seleccionar según tipo de atención</option>
+              {(catalog.data ?? []).map((service) => (
+                <option key={service.id} value={service.id}>
+                  {service.name} · {service.duration_minutes} min · {service.currency} {Number(service.price).toFixed(2)}
+                </option>
+              ))}
+            </select>
+            {catalog.isError && <p className="text-xs text-rose-600 mt-1">No se pudo cargar el catálogo de servicios.</p>}
           </div>
           <div>
             <label className="label">Día del turno *</label>
@@ -227,7 +243,8 @@ export default function AppointmentBooking() {
         </h2>
         {!doctorId && <p className="text-sm text-ink-500">Elegí un doctor para ver los horarios disponibles.</p>}
         {slots.isLoading && <Spinner />}
-        {slots.data && (
+        {slots.isError && <p role="alert" className="text-sm text-rose-600">No se pudieron consultar los horarios. Cambia el día o vuelve a intentarlo.</p>}
+        {!slots.isError && slots.data && (
           <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 gap-2">
             {slots.data.length === 0 && (
               <div className="col-span-8 text-sm text-ink-500 py-4 text-center">

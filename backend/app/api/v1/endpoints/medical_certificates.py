@@ -7,13 +7,14 @@ import html
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
 from app.api.v1.dependencies.auth import get_current_active_user, require_permission
 from app.core.permissions import Role
+from app.core.phi_audit import log_phi, log_phi_batch
 from app.core.tenant_guard import assert_own_tenant, block_superadmin_phi, tenant_scope_ids
 from app.database.database import get_db
 from app.models import Appointment, AppointmentStatus, Doctor, MedicalCertificate, Patient, Tenant, User
@@ -45,6 +46,14 @@ def _load_cert(cert_id: int, db: Session, user: User) -> MedicalCertificate:
     if not cert:
         raise HTTPException(404, "Certificate not found")
     assert_own_tenant(user, cert.tenant_id, db)
+    if (
+        not cert.patient or cert.patient.deleted_at is not None
+        or cert.patient.tenant_id != cert.tenant_id
+        or not cert.patient.user or cert.patient.user.deleted_at is not None
+        or cert.patient.user.tenant_id != cert.patient.tenant_id
+        or not cert.doctor or cert.doctor.tenant_id != cert.tenant_id
+    ):
+        raise HTTPException(404, "Certificate not found")
     return cert
 
 
@@ -72,34 +81,59 @@ def _to_out(cert: MedicalCertificate, tenant_name: str | None = None) -> Certifi
             dependencies=[Depends(require_permission("medical_records", "read",
                             Role.DOCTOR, Role.ADMIN, Role.RECEPTIONIST))])
 def list_certificates(
+    request: Request,
     db: Session = Depends(get_db),
     me: User = Depends(get_current_active_user),
     patient_id: int | None = Query(None),
 ):
     block_superadmin_phi(me)
-    q = db.query(MedicalCertificate).options(
-        joinedload(MedicalCertificate.patient).joinedload(Patient.user),
-        joinedload(MedicalCertificate.doctor).joinedload(Doctor.user),
+    q = (
+        db.query(MedicalCertificate)
+        .join(Patient, MedicalCertificate.patient_id == Patient.id)
+        .join(Doctor, MedicalCertificate.doctor_id == Doctor.id)
+        .options(
+            joinedload(MedicalCertificate.patient).joinedload(Patient.user),
+            joinedload(MedicalCertificate.doctor).joinedload(Doctor.user),
+        )
+        .filter(
+            MedicalCertificate.tenant_id.in_(tenant_scope_ids(me, db)),
+            Patient.tenant_id == MedicalCertificate.tenant_id,
+            Patient.deleted_at.is_(None),
+            Patient.user.has(User.deleted_at.is_(None) & (User.tenant_id == Patient.tenant_id)),
+            Doctor.tenant_id == MedicalCertificate.tenant_id,
+        )
     )
-    q = q.filter(MedicalCertificate.tenant_id.in_(tenant_scope_ids(me, db)))
     if patient_id:
         # Extra: verify the patient belongs to this clinic
-        p = db.get(Patient, patient_id)
+        p = db.query(Patient).filter(
+            Patient.id == patient_id, Patient.deleted_at.is_(None)
+        ).first()
         if not p:
             raise HTTPException(404, "Patient not found")
         assert_own_tenant(me, p.tenant_id, db)
         q = q.filter(MedicalCertificate.patient_id == patient_id)
     if me.role == Role.DOCTOR:
         doc = db.query(Doctor).filter(Doctor.user_id == me.id).first()
-        if doc:
-            q = q.filter(MedicalCertificate.doctor_id == doc.id)
-    return [_to_out(c) for c in q.order_by(MedicalCertificate.issued_at.desc()).all()]
+        if not doc:
+            raise HTTPException(403, "Doctor profile required")
+        q = q.filter(MedicalCertificate.doctor_id == doc.id)
+    rows = q.order_by(MedicalCertificate.issued_at.desc()).all()
+    log_phi_batch(
+        db, user_id=me.id, action="read", resource="medical_certificate",
+        request=request,
+        accesses=[
+            {"patient_id": cert.patient_id, "tenant_id": cert.tenant_id, "resource_id": cert.id}
+            for cert in rows
+        ],
+    )
+    return [_to_out(c) for c in rows]
 
 
 @router.post("", response_model=CertificateOut, status_code=201,
              dependencies=[Depends(require_permission("medical_records", "write", Role.DOCTOR))])
 def create_certificate(
     payload: CertificateCreate,
+    request: Request,
     db: Session = Depends(get_db),
     me: User = Depends(get_current_active_user),
 ):
@@ -107,7 +141,12 @@ def create_certificate(
     doc = _doctor_for(me, db)
 
     # Verify patient is in same clinic
-    p = db.get(Patient, payload.patient_id)
+    p = db.query(Patient).filter(
+        Patient.id == payload.patient_id,
+        Patient.deleted_at.is_(None),
+        Patient.tenant_id == doc.tenant_id,
+        Patient.user.has(User.deleted_at.is_(None) & (User.tenant_id == Patient.tenant_id)),
+    ).first()
     if not p:
         raise HTTPException(404, "Patient not found")
     assert_own_tenant(me, p.tenant_id, db)
@@ -148,7 +187,12 @@ def create_certificate(
         expires_at=expires,
     )
     db.add(cert)
-    db.commit()
+    db.flush()
+    log_phi(
+        db, user_id=me.id, patient_id=p.id, action="create",
+        resource="medical_certificate", resource_id=cert.id,
+        tenant_id=cert.tenant_id, request=request,
+    )
     db.refresh(cert)
 
     cert = db.execute(
@@ -162,22 +206,33 @@ def create_certificate(
     return _to_out(cert, tenant_name=tenant.name if tenant else None)
 
 
-@router.get("/{cert_id}", response_model=CertificateOut)
+@router.get("/{cert_id}", response_model=CertificateOut,
+            dependencies=[Depends(require_permission("medical_records", "read",
+                            Role.DOCTOR, Role.ADMIN, Role.RECEPTIONIST, Role.PATIENT))])
 def get_certificate(
     cert_id: int,
+    request: Request,
     db: Session = Depends(get_db),
     me: User = Depends(get_current_active_user),
 ):
     block_superadmin_phi(me)
     cert = _load_cert(cert_id, db, me)
     if me.role == Role.PATIENT:
-        p = db.query(Patient).filter(Patient.user_id == me.id).first()
+        p = db.query(Patient).filter(
+            Patient.user_id == me.id, Patient.tenant_id == me.tenant_id,
+            Patient.deleted_at.is_(None),
+        ).first()
         if not p or p.id != cert.patient_id:
             raise HTTPException(403, "Forbidden")
     elif me.role == Role.DOCTOR:
         doc = db.query(Doctor).filter(Doctor.user_id == me.id).first()
         if not doc or doc.id != cert.doctor_id:
             raise HTTPException(403, "Doctors may only view their own certificates")
+    log_phi(
+        db, user_id=me.id, patient_id=cert.patient_id, action="view",
+        resource="medical_certificate", resource_id=cert.id,
+        tenant_id=cert.tenant_id, request=request,
+    )
     tenant = db.get(Tenant, cert.tenant_id) if cert.tenant_id else None
     return _to_out(cert, tenant_name=tenant.name if tenant else None)
 
@@ -188,6 +243,7 @@ def get_certificate(
 def update_certificate(
     cert_id: int,
     payload: CertificateUpdate,
+    request: Request,
     db: Session = Depends(get_db),
     me: User = Depends(get_current_active_user),
 ):
@@ -205,7 +261,11 @@ def update_certificate(
     for k in ("content", "purpose", "valid_days"):
         if k in data:
             setattr(cert, k, data[k])
-    db.commit()
+    log_phi(
+        db, user_id=me.id, patient_id=cert.patient_id, action="edit",
+        resource="medical_certificate", resource_id=cert.id,
+        tenant_id=cert.tenant_id, request=request,
+    )
     db.refresh(cert)
     cert = _load_cert(cert_id, db, me)
     tenant = db.get(Tenant, cert.tenant_id) if cert.tenant_id else None
@@ -217,6 +277,7 @@ def update_certificate(
                              Role.DOCTOR, Role.ADMIN))])
 def revoke_certificate(
     cert_id: int,
+    request: Request,
     db: Session = Depends(get_db),
     me: User = Depends(get_current_active_user),
 ):
@@ -227,14 +288,21 @@ def revoke_certificate(
         if not doc or doc.id != cert.doctor_id:
             raise HTTPException(403, "Doctors may only revoke their own certificates")
     cert.is_revoked = True
-    db.commit()
+    log_phi(
+        db, user_id=me.id, patient_id=cert.patient_id, action="edit",
+        resource="medical_certificate_revoke", resource_id=cert.id,
+        tenant_id=cert.tenant_id, request=request,
+    )
     cert = _load_cert(cert_id, db, me)
     return _to_out(cert)
 
 
-@router.get("/{cert_id}/html", response_class=HTMLResponse)
+@router.get("/{cert_id}/html", response_class=HTMLResponse,
+            dependencies=[Depends(require_permission("medical_records", "read",
+                            Role.DOCTOR, Role.ADMIN, Role.RECEPTIONIST, Role.PATIENT))])
 def certificate_html(
     cert_id: int,
+    request: Request,
     db: Session = Depends(get_db),
     me: User = Depends(get_current_active_user),
 ):
@@ -242,7 +310,10 @@ def certificate_html(
     block_superadmin_phi(me)
     cert = _load_cert(cert_id, db, me)
     if me.role == Role.PATIENT:
-        p = db.query(Patient).filter(Patient.user_id == me.id).first()
+        p = db.query(Patient).filter(
+            Patient.user_id == me.id, Patient.tenant_id == me.tenant_id,
+            Patient.deleted_at.is_(None),
+        ).first()
         if not p or p.id != cert.patient_id:
             raise HTTPException(403, "Forbidden")
     elif me.role == Role.DOCTOR:
@@ -335,4 +406,12 @@ def certificate_html(
   </div>
 </body>
 </html>"""
-    return HTMLResponse(content=html)
+    log_phi(
+        db, user_id=me.id, patient_id=cert.patient_id, action="view",
+        resource="medical_certificate_html", resource_id=cert.id,
+        tenant_id=cert.tenant_id, request=request,
+    )
+    return HTMLResponse(
+        content=html,
+        headers={"Cache-Control": "no-store", "Pragma": "no-cache", "X-Content-Type-Options": "nosniff"},
+    )

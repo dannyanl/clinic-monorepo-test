@@ -54,7 +54,7 @@ export default function DoctorsList() {
   const f = (k: keyof F) => (e: React.ChangeEvent<any>) => setForm((p) => ({ ...p, [k]: e.target.value }));
 
   return (
-    <div className="p-6 md:p-10 max-w-7xl mx-auto animate-fade-in space-y-6">
+    <div className="page-shell animate-fade-in space-y-6">
       <header className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
         <div>
           <h1 className="text-3xl font-extrabold">{t("doctors.title")}</h1>
@@ -86,7 +86,7 @@ export default function DoctorsList() {
                 </div>
               </div>
               {isAdmin && (
-                <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition">
+                <div className="table-actions sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100 transition">
                   <button className="btn-ghost btn-sm p-1.5" onClick={() => openEdit(d)}><Pencil className="w-3.5 h-3.5" /></button>
                   <button className="btn-ghost btn-sm p-1.5 text-rose-500" onClick={() => setDeleting(d)}><Trash2 className="w-3.5 h-3.5" /></button>
                 </div>

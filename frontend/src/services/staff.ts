@@ -11,6 +11,8 @@ export interface StaffMember {
   created_at: string;
   doctor_id?: number;
   specialty?: string;
+  location_id?: number | null;
+  location_name?: string | null;
 }
 
 export interface StaffCreatePayload {
@@ -24,6 +26,7 @@ export interface StaffCreatePayload {
   license_number?: string;
   bio?: string;
   consultation_fee?: number;
+  location_id?: number | null;
 }
 
 export interface StaffUpdatePayload {
@@ -32,6 +35,7 @@ export interface StaffUpdatePayload {
   role?: string;
   clinic_role_id?: number;
   is_active?: boolean;
+  location_id?: number | null;
 }
 
 export const listStaff = (params?: {
@@ -52,3 +56,13 @@ export const toggleStaff = (id: number): Promise<StaffMember> =>
 
 export const removeStaff = (id: number): Promise<void> =>
   api.delete(`/staff/${id}`).then(() => undefined);
+
+export interface DoctorSchedule {
+  id: number; doctor_id: number; weekday: number; start_time: string;
+  end_time: string; slot_minutes: number; location_id: number | null;
+}
+export type DoctorScheduleInput = Omit<DoctorSchedule, "id" | "doctor_id">;
+export const listDoctorSchedules = (doctorId: number): Promise<DoctorSchedule[]> =>
+  api.get<DoctorSchedule[]>(`/doctors/${doctorId}/schedules`).then(r => r.data);
+export const replaceDoctorSchedules = (doctorId: number, schedules: DoctorScheduleInput[]): Promise<DoctorSchedule[]> =>
+  api.put<DoctorSchedule[]>(`/doctors/${doctorId}/schedules`, schedules).then(r => r.data);

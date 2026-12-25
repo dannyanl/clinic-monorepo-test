@@ -44,7 +44,7 @@ export default function Insurance() {
   });
 
   return (
-    <div className="p-6 md:p-10 max-w-5xl mx-auto animate-fade-in space-y-6">
+    <div className="page-shell max-w-5xl animate-fade-in space-y-6">
       <header>
         <h1 className="text-3xl font-extrabold flex items-center gap-2"><Shield className="w-7 h-7 text-brand-600" /> {t("insurance.title")}</h1>
         <p className="text-sm text-ink-500">{t("insurance.subtitle")}</p>

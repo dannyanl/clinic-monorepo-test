@@ -19,7 +19,7 @@ export default function SearchPage() {
   const total = (data?.patients.length ?? 0) + (data?.doctors.length ?? 0);
 
   return (
-    <div className="p-6 md:p-10 max-w-4xl mx-auto animate-fade-in space-y-6">
+    <div className="page-shell max-w-4xl animate-fade-in space-y-6">
       <header>
         <h1 className="text-3xl font-extrabold">Búsqueda global</h1>
         <p className="text-sm text-ink-500">Buscá pacientes y doctores por nombre, email o DNI</p>
